@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Dispatched by release-please.yml on the release PR: its token's events start no workflows.
+  workflow_dispatch:
 
 permissions:
   contents: read
