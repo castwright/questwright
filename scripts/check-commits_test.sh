@@ -64,12 +64,8 @@ commit "chore(deps): bump go-redis" --author "dependabot[bot] <49699333+dependab
 expect pass "bot commit skipped"
 
 new_repo
-commit "chore(main): release 0.1.0"
-SKIP_DCO=1 expect pass "SKIP_DCO: unsigned release commit passes"
-
-new_repo
-commit "release 0.1.0"
-SKIP_DCO=1 expect fail "SKIP_DCO: subject still checked"
+commit "chore(main): release 0.1.0" --author "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+expect pass "release-please commit (github-actions bot) skipped"
 
 new_repo
 commit "Bad subject" -s
