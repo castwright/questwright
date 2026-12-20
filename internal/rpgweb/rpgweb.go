@@ -1,7 +1,7 @@
-// Package rpgweb is a tiny read-only web view of the IdleRPG world. It reads the
-// shared Redis state the bots already fill (rankings, the active quest) and
-// renders a single status page — idlerpg.net's XPM map, reimagined as HTML over
-// the F3 store. It never writes, so it can run anywhere with read access to Redis.
+// Package rpgweb is a tiny read-only web view of the game world. It reads the
+// state the game writes to the shared store (rankings, the active quest, the
+// map) and renders it as HTML — idlerpg.net's XPM map, reimagined. It never
+// writes, so it can run anywhere with read access to the store.
 package rpgweb
 
 import (
@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/castwright/questwright/internal/idlerpg"
-	"github.com/castwright/questwright/internal/state"
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/store"
 )
 
 const boardSize = 25
@@ -23,7 +23,7 @@ const worldDots = 200 // most players to plot on the world map
 
 // Server renders the dashboard from a read-only view of the state store.
 type Server struct {
-	store    state.Store
+	store    store.Store
 	tmpl     *template.Template
 	charTmpl *template.Template
 	mapTmpl  *template.Template
@@ -45,7 +45,7 @@ var tmplFuncs = template.FuncMap{
 }
 
 // New builds a Server over store.
-func New(store state.Store) *Server {
+func New(store store.Store) *Server {
 	return &Server{
 		store:    store,
 		tmpl:     template.Must(template.New("index").Funcs(tmplFuncs).Parse(indexTmpl)),
@@ -76,13 +76,13 @@ func (s *Server) Handler() http.Handler {
 
 // pageData is the template's view model.
 type pageData struct {
-	Board     []idlerpg.CharView
-	Quest     *idlerpg.QuestView
+	Board     []game.CharView
+	Quest     *game.QuestView
 	QuestLeft string
 	Feed      []feedRow
-	Stats     idlerpg.RealmStats
-	Boss      *idlerpg.WorldBossView
-	WEvent    *idlerpg.WorldEventView
+	Stats     game.RealmStats
+	Boss      *game.WorldBossView
+	WEvent    *game.WorldEventView
 }
 
 // feedRow is one rendered activity-feed line: the text plus a relative timestamp.
@@ -101,16 +101,16 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	board, err := idlerpg.ReadLeaderboard(ctx, s.store, boardSize)
+	board, err := game.ReadLeaderboard(ctx, s.store, boardSize)
 	if err != nil {
 		http.Error(w, "the realm is unreachable right now.", http.StatusServiceUnavailable)
 		return
 	}
-	quest, _ := idlerpg.ReadQuest(ctx, s.store)
-	events, _ := idlerpg.ReadFeed(ctx, s.store, feedSize)
-	stats, _ := idlerpg.ReadStats(ctx, s.store)
-	boss, _ := idlerpg.ReadWorldBoss(ctx, s.store)
-	wev, _ := idlerpg.ReadWorldEvent(ctx, s.store, s.now().Unix())
+	quest, _ := game.ReadQuest(ctx, s.store)
+	events, _ := game.ReadFeed(ctx, s.store, feedSize)
+	stats, _ := game.ReadStats(ctx, s.store)
+	boss, _ := game.ReadWorldBoss(ctx, s.store)
+	wev, _ := game.ReadWorldEvent(ctx, s.store, s.now().Unix())
 
 	data := pageData{Board: board, Quest: quest, Stats: stats, Boss: boss, WEvent: wev}
 	if quest != nil && quest.Kind != "map" {
@@ -142,20 +142,20 @@ func humanAgo(secs int64) string {
 
 // mapData is the map page view model: the world plus the current per-biome sky.
 type mapData struct {
-	idlerpg.WorldView
-	Weather []idlerpg.WeatherView
+	game.WorldView
+	Weather []game.WeatherView
 }
 
 // worldMap renders the persistent world map: every placed player + the towns.
 func (s *Server) worldMap(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	world, err := idlerpg.ReadWorld(ctx, s.store, worldDots)
+	world, err := game.ReadWorld(ctx, s.store, worldDots)
 	if err != nil {
 		http.Error(w, "the realm is unreachable right now.", http.StatusServiceUnavailable)
 		return
 	}
-	sky, _ := idlerpg.ReadWeather(ctx, s.store)
+	sky, _ := game.ReadWeather(ctx, s.store)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = s.mapTmpl.Execute(w, mapData{WorldView: world, Weather: sky})
 }
@@ -164,27 +164,27 @@ func (s *Server) worldMap(w http.ResponseWriter, r *http.Request) {
 // admin group, sourced from the idlerpg package so it matches the in-channel
 // !rpg help exactly.
 type helpData struct {
-	Groups     []idlerpg.HelpGroup
-	Admin      idlerpg.HelpGroup
-	Classes    []idlerpg.ClassInfo
-	Races      []idlerpg.RaceInfo
-	Pets       []idlerpg.PetInfo
+	Groups     []game.HelpGroup
+	Admin      game.HelpGroup
+	Classes    []game.ClassInfo
+	Races      []game.RaceInfo
+	Pets       []game.PetInfo
 	Alignments []string
-	Affixes    []idlerpg.HelpItem
+	Affixes    []game.HelpItem
 }
 
 // hallData is everything the Hall of Fame renders: the ranking columns, then the
 // guild table beneath them.
 type hallData struct {
 	Boards []hallBoard
-	Guilds []idlerpg.GuildView
+	Guilds []game.GuildView
 }
 
 // hallBoard is one named ranking column on the Hall of Fame.
 type hallBoard struct {
 	Title string
 	Unit  string
-	Rows  []idlerpg.RankRow
+	Rows  []game.RankRow
 }
 
 const hallSize = 10 // entries per Hall-of-Fame column
@@ -202,9 +202,9 @@ func (s *Server) hall(w http.ResponseWriter, r *http.Request) {
 	}
 	fields := []string{"level", "kills", "gold", "duelw", "reb"}
 	for i := range boards {
-		boards[i].Rows, _ = idlerpg.ReadRanking(ctx, s.store, fields[i], hallSize)
+		boards[i].Rows, _ = game.ReadRanking(ctx, s.store, fields[i], hallSize)
 	}
-	guilds, _ := idlerpg.ReadGuilds(ctx, s.store)
+	guilds, _ := game.ReadGuilds(ctx, s.store)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = s.hallTmpl.Execute(w, hallData{Boards: boards, Guilds: guilds})
 }
@@ -214,7 +214,7 @@ func (s *Server) hall(w http.ResponseWriter, r *http.Request) {
 func (s *Server) bestiary(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	entries, err := idlerpg.ReadBestiary(ctx, s.store)
+	entries, err := game.ReadBestiary(ctx, s.store)
 	if err != nil {
 		http.Error(w, "the realm is unreachable right now.", http.StatusServiceUnavailable)
 		return
@@ -231,7 +231,7 @@ func (s *Server) bestiary(w http.ResponseWriter, r *http.Request) {
 
 // bestData is the field guide's view model.
 type bestData struct {
-	Entries []idlerpg.BestiaryEntry
+	Entries []game.BestiaryEntry
 	Seen    int
 	Total   int
 }
@@ -240,13 +240,13 @@ type bestData struct {
 func (s *Server) help(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = s.helpTmpl.Execute(w, helpData{
-		Groups:     idlerpg.CommandHelp(),
-		Admin:      idlerpg.AdminHelp(),
-		Classes:    idlerpg.Classes(),
-		Races:      idlerpg.Races(),
-		Pets:       idlerpg.Pets(),
-		Alignments: idlerpg.Alignments(),
-		Affixes:    idlerpg.Affixes(),
+		Groups:     game.CommandHelp(),
+		Admin:      game.AdminHelp(),
+		Classes:    game.Classes(),
+		Races:      game.Races(),
+		Pets:       game.Pets(),
+		Alignments: game.Alignments(),
+		Affixes:    game.Affixes(),
 	})
 }
 
@@ -261,13 +261,13 @@ func (s *Server) char(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	cv, ok := idlerpg.ReadChar(ctx, s.store, key)
+	cv, ok := game.ReadChar(ctx, s.store, key)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	data := charData{CharView: cv}
-	events, _ := idlerpg.ReadCharFeed(ctx, s.store, cv.Name, charFeedSize)
+	events, _ := game.ReadCharFeed(ctx, s.store, cv.Name, charFeedSize)
 	now := s.now().Unix()
 	for _, e := range events {
 		data.Recent = append(data.Recent, feedRow{Text: e.Text, Ago: humanAgo(now - e.Ts)})
@@ -279,7 +279,7 @@ func (s *Server) char(w http.ResponseWriter, r *http.Request) {
 // charData is the character page view model: the character plus its recent
 // activity (its slice of the realm feed).
 type charData struct {
-	idlerpg.CharView
+	game.CharView
 	Recent []feedRow
 }
 

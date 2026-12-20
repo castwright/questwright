@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/castwright/questwright/internal/engine"
-	"github.com/castwright/questwright/internal/idlerpg"
-	"github.com/castwright/questwright/internal/state"
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/store"
 )
 
 type noopSender struct{}
@@ -23,18 +23,18 @@ func (noopSender) Action(_, _, _ string) {}
 
 // seed enrolls a couple of players into store via a real idlerpg Manager, so the
 // dashboard reads exactly what the bot writes (no hand-built keys).
-func seed(st state.Store) {
+func seed(st store.Store) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	m := idlerpg.New(st, noopSender{}, nil, time.Second, time.Second, time.Hour, time.Hour, log)
-	msg := func(nick string) engine.Message {
-		return engine.Message{Network: "net", Channel: "#c", Nick: nick, Text: "!rpg"}
+	m := game.New(st, noopSender{}, nil, time.Second, time.Second, time.Hour, time.Hour, log)
+	msg := func(nick string) chat.Message {
+		return chat.Message{Network: "net", Channel: "#c", Nick: nick, Text: "!rpg"}
 	}
 	m.Handle(msg("alice"))
 	m.Handle(msg("bob"))
 }
 
 func TestIndexShowsPlayers(t *testing.T) {
-	st := state.NewMem()
+	st := store.NewMem()
 	seed(st)
 
 	rr := httptest.NewRecorder()
@@ -53,8 +53,8 @@ func TestIndexShowsPlayers(t *testing.T) {
 }
 
 func TestIndexShowsActivityFeed(t *testing.T) {
-	st := state.NewMem()
-	// Seed the activity feed exactly as internal/idlerpg persists it (a JSON entry
+	st := store.NewMem()
+	// Seed the activity feed exactly as package game persists it (a JSON entry
 	// on the "rpg:feed" list). Deterministic — unlike driving a real tick, where a
 	// random monster could down the player and preempt the level-up.
 	entry := `{"ts":1,"text":"✨ alice has attained level 5!"}`
@@ -73,8 +73,8 @@ func TestIndexShowsActivityFeed(t *testing.T) {
 }
 
 func TestIndexShowsWorldBoss(t *testing.T) {
-	st := state.NewMem()
-	// a world boss exactly as internal/idlerpg persists one (key "rpg:wboss").
+	st := store.NewMem()
+	// a world boss exactly as package game persists one (key "rpg:wboss").
 	blob := `{"name":"Bahamut the World-Wyrm","hp":300,"maxhp":600,"net":"net","chan":"#c",` +
 		`"players":{"net|alice":"alice"},"lastpct":50}`
 	if err := st.SetStr(context.Background(), "rpg:wboss", blob); err != nil {
@@ -91,8 +91,8 @@ func TestIndexShowsWorldBoss(t *testing.T) {
 }
 
 func TestIndexShowsMapQuest(t *testing.T) {
-	st := state.NewMem()
-	// A map quest exactly as internal/idlerpg persists one (key "rpg:quest").
+	st := store.NewMem()
+	// A map quest exactly as package game persists one (key "rpg:quest").
 	blob := `{"kind":"map","net":"net","chan":"#c","members":{"net|alice":"alice"},` +
 		`"desc":"recover the lost socks","x":50,"y":60,"x1":200,"y1":220,"x2":400,"y2":450,"stage":1}`
 	if err := st.SetStr(context.Background(), "rpg:quest", blob); err != nil {
@@ -111,7 +111,7 @@ func TestIndexShowsMapQuest(t *testing.T) {
 
 func TestIndexEmptyRealm(t *testing.T) {
 	rr := httptest.NewRecorder()
-	New(state.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+	New(store.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d; want 200", rr.Code)
 	}
@@ -121,7 +121,7 @@ func TestIndexEmptyRealm(t *testing.T) {
 }
 
 func TestCharPage(t *testing.T) {
-	st := state.NewMem()
+	st := store.NewMem()
 	seed(st) // enrolls net|alice, net|bob
 
 	rr := httptest.NewRecorder()
@@ -153,10 +153,10 @@ func TestCharPage(t *testing.T) {
 }
 
 func TestWorldMapPage(t *testing.T) {
-	st := state.NewMem()
+	st := store.NewMem()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	m := idlerpg.New(st, noopSender{}, nil, time.Second, time.Second, time.Hour, time.Hour, log)
-	m.Handle(engine.Message{Network: "net", Channel: "#c", Nick: "alice", Text: "!rpg"})
+	m := game.New(st, noopSender{}, nil, time.Second, time.Second, time.Hour, time.Hour, log)
+	m.Handle(chat.Message{Network: "net", Channel: "#c", Nick: "alice", Text: "!rpg"})
 	m.Tick() // places alice on the map
 
 	rr := httptest.NewRecorder()
@@ -174,7 +174,7 @@ func TestWorldMapPage(t *testing.T) {
 
 func TestHealthz(t *testing.T) {
 	rr := httptest.NewRecorder()
-	New(state.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	New(store.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rr.Code != http.StatusOK || rr.Body.String() != "ok" {
 		t.Fatalf("healthz = %d %q", rr.Code, rr.Body.String())
 	}
@@ -182,7 +182,7 @@ func TestHealthz(t *testing.T) {
 
 func TestHelpPage(t *testing.T) {
 	rr := httptest.NewRecorder()
-	New(state.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/help", nil))
+	New(store.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/help", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("help page status = %d; want 200", rr.Code)
 	}
@@ -198,14 +198,14 @@ func TestHelpPage(t *testing.T) {
 
 func TestUnknownPath404(t *testing.T) {
 	rr := httptest.NewRecorder()
-	New(state.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/nope", nil))
+	New(store.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/nope", nil))
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("unknown path = %d; want 404", rr.Code)
 	}
 }
 
 func TestHallPage(t *testing.T) {
-	st := state.NewMem()
+	st := store.NewMem()
 	seed(st) // alice, bob
 	rr := httptest.NewRecorder()
 	New(st).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/hall", nil))
@@ -221,7 +221,7 @@ func TestHallPage(t *testing.T) {
 }
 
 func TestCharPageShowsItemAffixes(t *testing.T) {
-	st := state.NewMem()
+	st := store.NewMem()
 	seed(st)
 	ctx := context.Background()
 	// Equip alice a legendary vampiric+keen weapon. The affix field is written
@@ -246,7 +246,7 @@ func TestCharPageShowsItemAffixes(t *testing.T) {
 
 func TestHelpPageListsAffixCatalog(t *testing.T) {
 	rr := httptest.NewRecorder()
-	New(state.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/help", nil))
+	New(store.NewMem()).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/help", nil))
 	body := rr.Body.String()
 	for _, want := range []string{"Item affixes", "vampiric", "thorned", "warded"} {
 		if !strings.Contains(body, want) {
@@ -256,7 +256,7 @@ func TestHelpPageListsAffixCatalog(t *testing.T) {
 }
 
 func TestBestiaryPageListsSpecies(t *testing.T) {
-	st := state.NewMem()
+	st := store.NewMem()
 	seed(st)
 	rr := httptest.NewRecorder()
 	New(st).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/bestiary", nil))
