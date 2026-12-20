@@ -3,7 +3,7 @@ package idlerpg
 import (
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Command help is defined once here and rendered two ways — the terse in-channel

@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/engine"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // Guilds are the durable social layer: heroes band together under a name, pool

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/engine"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // noticer is a recorder that also implements engine.Noticer.

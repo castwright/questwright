@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/IamMrCupp/annoybots/internal/idlerpg"
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/idlerpg"
+	"github.com/castwright/questwright/internal/state"
 )
 
 const boardSize = 25

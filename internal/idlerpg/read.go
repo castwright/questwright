@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // This file exposes a read-only projection of the game state for out-of-process

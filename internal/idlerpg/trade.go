@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Trading lets players share the wealth — hand gold or a stashed item to a friend.

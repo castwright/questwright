@@ -1,0 +1,11 @@
+# Build output
+/dashboard
+/questwright
+/dist/
+*.test
+*.out
+coverage.*
+
+# Go workspace files
+go.work
+go.work.sum

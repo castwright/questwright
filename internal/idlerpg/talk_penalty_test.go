@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/state"
 )
 
 func TestTalkPenaltyScalesWithLevel(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // Weather is ambient and per-biome — the coast turns stormy, the peaks snowbound,

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Status effects are temporary conditions measured in ticks. Poison is a

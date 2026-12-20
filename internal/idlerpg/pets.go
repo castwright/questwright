@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Companions are loyal beasts that fight at your side. You earn one rarely — when

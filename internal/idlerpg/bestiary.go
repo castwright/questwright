@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/engine"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // The bestiary is the completionist's thread: every species you slay is recorded,

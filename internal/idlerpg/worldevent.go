@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // World events are periodic realm-wide modifiers — a Blood Moon, a Harvest

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
-	"github.com/IamMrCupp/annoybots/internal/event"
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/engine"
+	"github.com/castwright/questwright/internal/event"
+	"github.com/castwright/questwright/internal/state"
 )
 
 type recorder struct{ lines []string }

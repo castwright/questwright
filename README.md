@@ -1,0 +1,47 @@
+# questwright
+
+[![License: AGPL-3.0](https://img.shields.io/github/license/castwright/questwright)](LICENSE)
+[![Language: Go](https://img.shields.io/badge/language-Go-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-IamMrCupp-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/IamMrCupp)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-IamMrCupp-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/IamMrCupp)
+
+An idle RPG your viewers play while they watch. Each viewer gets a hero that
+levels, fights, loots and quests on its own while they keep the game open in a
+browser tab, and the same hero follows them whether they watch on Twitch,
+YouTube or Kick, or hang out in Discord or IRC.
+
+Part of [Castwright](https://github.com/castwright). Heroes can walk around on
+stream through [Spritewright](https://github.com/castwright/spritewright), but
+questwright doesn't need either.
+
+> **Status: early.** This repo holds the game engine split out of
+> [annoybots](https://github.com/IamMrCupp/annoybots), with its history, and the
+> design brief for what comes next. Nothing here is stream-ready yet. See
+> [docs/DESIGN-BRIEF.md](docs/DESIGN-BRIEF.md) and the issues.
+
+## What's here today
+
+- `internal/idlerpg` — the game: D&D-style heroes (races, classes, alignment),
+  monsters and biomes, bosses, loot and enchanting, towns, quests, guilds, duels,
+  rebirth and leaderboards. It still plays by the classic IRC rules (stay quiet,
+  stay present).
+- `internal/account` — one identity across networks (`!register` / `!link`).
+- `internal/state` — shared state store (Redis or in-memory).
+- `internal/event` — platform-neutral join, part, quit and presence events.
+- `internal/rpgweb`, `cmd/dashboard` — the read-only web dashboard.
+
+Game rules are documented in [docs/idlerpg.md](docs/idlerpg.md) and identity
+linking in [docs/accounts.md](docs/accounts.md). Both still describe the
+annoybots version.
+
+## Build
+
+```bash
+go build ./...
+go test ./...
+```
+
+## License
+
+[AGPL-3.0](LICENSE). The code came from annoybots, which is MIT-licensed; it was
+relicensed here by its author.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Healing draughts are a portable gold sink: buy them at a market, carry a stack,

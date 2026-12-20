@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/IamMrCupp/annoybots/internal/rpgweb"
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/rpgweb"
+	"github.com/castwright/questwright/internal/state"
 )
 
 func main() {
