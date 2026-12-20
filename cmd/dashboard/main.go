@@ -1,6 +1,9 @@
-// Command dashboard serves a read-only web view of the IdleRPG realm (rankings +
-// the active quest) over the shared Redis state store. It is a separate process
+// Command dashboard serves a read-only web view of one world (rankings + the
+// active quest) over the shared Redis state store. It is a separate process
 // from the game and never writes, so it can run wherever it can reach Redis.
+//
+// WORLD picks the world to show (default "default"); STATE_PREFIX is the
+// store-wide key prefix (default "questwright:").
 package main
 
 import (
@@ -18,19 +21,24 @@ func main() {
 
 	addr := envOr("DASHBOARD_ADDR", ":8080")
 	redisAddr := envOr("REDIS_ADDR", "redis:6379")
-	prefix := envOr("STATE_PREFIX", "annoybots:state:")
+	prefix := envOr("STATE_PREFIX", "questwright:")
+	world := envOr("WORLD", store.DefaultWorld)
+	if !store.ValidWorld(world) {
+		log.Error("invalid WORLD: want 1-32 of [a-z0-9-]", "world", world)
+		os.Exit(1)
+	}
 
-	store := store.NewRedis(redisAddr, os.Getenv("REDIS_PASSWORD"), prefix)
-	defer func() { _ = store.Close() }()
+	base := store.NewRedis(redisAddr, os.Getenv("REDIS_PASSWORD"), prefix)
+	defer func() { _ = base.Close() }()
 
-	srv := rpgweb.New(store)
+	srv := rpgweb.New(store.Scoped(base, world))
 	httpSrv := &http.Server{
 		Addr:              addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	log.Info("idlerpg dashboard listening", "addr", addr, "redis", redisAddr)
+	log.Info("dashboard listening", "addr", addr, "redis", redisAddr, "world", world)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Error("dashboard server failed", "err", err)
 		os.Exit(1)

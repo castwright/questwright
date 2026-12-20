@@ -37,8 +37,10 @@ func chanMsg(nick, text string) chat.Message {
 	return chat.Message{Network: "net", Channel: "#chan", Nick: nick, Text: text}
 }
 
+// newMgr runs on a world-scoped store, as a real server does, so the whole
+// suite exercises store.Scoped.
 func newMgr() (*Manager, *recorder, store.Store) {
-	return newMgrOn(store.NewMem())
+	return newMgrOn(store.Scoped(store.NewMem(), store.DefaultWorld))
 }
 
 // newMgrOn builds a Manager over an existing store — for asserting that state

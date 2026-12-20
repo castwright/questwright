@@ -26,6 +26,10 @@ type Manager struct {
 }
 
 // New returns a Manager backed by store, replying via out.
+//
+// Accounts are global: pass the unscoped store, not store.Scoped, so one
+// account and its linked identities serve every world. Each world keeps its own
+// hero for the account.
 func New(store store.Store, out chat.Sender, log *slog.Logger) *Manager {
 	return &Manager{store: store, out: out, log: log}
 }
