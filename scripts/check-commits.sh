@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Check every non-merge commit in BASE..HEAD for a DCO sign-off and a
 # Conventional Commits subject. Bot-authored commits (dependabot,
-# github-actions) are skipped — they can't sign off.
-#
-# SKIP_DCO=1 checks subjects only. The workflow sets it on release-please
-# branches: release-please runs with RELEASE_PLEASE_PAT, so its commits are
-# authored as the token's owner, without a sign-off.
+# github-actions, which authors release-please's commits) are skipped — they
+# can't sign off.
 set -euo pipefail
 
 base="${1:?usage: check-commits.sh <base> <head>}"
@@ -13,8 +10,6 @@ head="${2:?usage: check-commits.sh <base> <head>}"
 
 types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
 pattern="^(${types})(\([a-z0-9._/-]+\))?!?: .+"
-
-skip_dco="${SKIP_DCO:-0}"
 
 fail=0
 for sha in $(git rev-list --no-merges "${base}..${head}"); do
@@ -34,7 +29,7 @@ for sha in $(git rev-list --no-merges "${base}..${head}"); do
     bad=1
   fi
   body=$(git log -1 --format='%B' "$sha")
-  if [[ "$skip_dco" != 1 ]] && ! grep -qF "Signed-off-by: ${author_name} <${author_email}>" <<<"$body"; then
+  if ! grep -qF "Signed-off-by: ${author_name} <${author_email}>" <<<"$body"; then
     echo "FAIL  $short  missing 'Signed-off-by: ${author_name} <${author_email}>' (commit with -s)"
     bad=1
   fi

@@ -1,5 +1,7 @@
 # questwright
 
+[![CI](https://github.com/castwright/questwright/actions/workflows/ci.yml/badge.svg)](https://github.com/castwright/questwright/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/castwright/questwright?display_name=tag&sort=semver)](https://github.com/castwright/questwright/releases)
 [![License: AGPL-3.0](https://img.shields.io/github/license/castwright/questwright)](LICENSE)
 [![Language: Go](https://img.shields.io/badge/language-Go-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-IamMrCupp-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/IamMrCupp)
