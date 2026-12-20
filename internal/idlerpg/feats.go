@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Feats are one-time achievements — milestones a character crosses exactly once

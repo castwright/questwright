@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // foundGuild enrolls nick, funds them, and founds a guild they lead.

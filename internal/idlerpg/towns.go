@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Towns turn the world-map landmarks into real stops: travel to one, and while

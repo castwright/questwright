@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
+	"github.com/castwright/questwright/internal/engine"
 )
 
 // Dungeons are the payoff for wandering the map. While roaming you may stumble on

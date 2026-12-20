@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/IamMrCupp/annoybots/internal/engine"
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/engine"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // Manager handles account commands and resolves identities to accounts.

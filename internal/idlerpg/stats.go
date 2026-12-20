@@ -3,7 +3,7 @@ package idlerpg
 import (
 	"context"
 
-	"github.com/IamMrCupp/annoybots/internal/state"
+	"github.com/castwright/questwright/internal/state"
 )
 
 // Realm stats are lifetime, realm-wide tallies — monsters slain, bosses felled,
