@@ -88,6 +88,9 @@ type Manager struct {
 // New builds a Manager. interval is the tick period; baseTTL is the level 0→1 time.
 // questInterval/questDuration tune the quest cadence (zero → sane defaults).
 // resolve maps senders to canonical player keys (cross-network when linked).
+//
+// One Manager runs one world: pass store.Scoped(base, world) so its heroes and
+// singletons (quest, boss, weather, guilds) live under that world's prefix.
 func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL, questInterval, questDuration time.Duration, log *slog.Logger) *Manager {
 	if interval <= 0 {
 		interval = 30 * time.Second
