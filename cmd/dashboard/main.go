@@ -1,6 +1,6 @@
 // Command dashboard serves a read-only web view of the IdleRPG realm (rankings +
 // the active quest) over the shared Redis state store. It is a separate process
-// from the bots and never writes, so it can run wherever it can reach Redis.
+// from the game and never writes, so it can run wherever it can reach Redis.
 package main
 
 import (
@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/castwright/questwright/internal/rpgweb"
-	"github.com/castwright/questwright/internal/state"
+	"github.com/castwright/questwright/store"
 )
 
 func main() {
@@ -20,7 +20,7 @@ func main() {
 	redisAddr := envOr("REDIS_ADDR", "redis:6379")
 	prefix := envOr("STATE_PREFIX", "annoybots:state:")
 
-	store := state.NewRedis(redisAddr, os.Getenv("REDIS_PASSWORD"), prefix)
+	store := store.NewRedis(redisAddr, os.Getenv("REDIS_PASSWORD"), prefix)
 	defer func() { _ = store.Close() }()
 
 	srv := rpgweb.New(store)

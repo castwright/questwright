@@ -23,14 +23,19 @@ questwright doesn't need either.
 
 ## What's here today
 
-- `internal/idlerpg` — the game: D&D-style heroes (races, classes, alignment),
-  monsters and biomes, bosses, loot and enchanting, towns, quests, guilds, duels,
-  rebirth and leaderboards. It still plays by the classic IRC rules (stay quiet,
-  stay present).
-- `internal/account` — one identity across networks (`!register` / `!link`).
-- `internal/state` — shared state store (Redis or in-memory).
-- `internal/event` — platform-neutral join, part, quit and presence events.
-- `internal/rpgweb`, `cmd/dashboard` — the read-only web dashboard.
+Public packages, importable as `github.com/castwright/questwright/<name>`:
+
+- `game` — the game: D&D-style heroes (races, classes, alignment), monsters and
+  biomes, bosses, loot and enchanting, towns, quests, guilds, duels, rebirth and
+  leaderboards. It still plays by the classic IRC rules (stay quiet, stay
+  present).
+- `account` — one identity across networks (`!register` / `!link`).
+- `store` — shared state store (Redis or in-memory).
+- `event` — platform-neutral join, part, quit and presence events.
+- `chat` — the inbound message and outbound sender types adapters translate to.
+
+Not importable: `internal/rpgweb` and `cmd/dashboard`, the read-only web
+dashboard.
 
 Game rules are documented in [docs/idlerpg.md](docs/idlerpg.md) and identity
 linking in [docs/accounts.md](docs/accounts.md). Both still describe the
