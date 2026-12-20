@@ -43,6 +43,8 @@ go build ./...
 go test ./...
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for commits, PRs and the ground rules.
+
 ## License
 
 [AGPL-3.0](LICENSE). The code came from annoybots, which is MIT-licensed; it was
