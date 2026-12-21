@@ -14,6 +14,7 @@ import (
 	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
@@ -32,37 +33,62 @@ type World struct {
 	activity *presence.Activity // chat-activity presence; nil in classic worlds
 }
 
-// Server runs every configured world.
+// Server runs every configured world and every chat adapter feeding them.
 type Server struct {
 	cfg    *Config
 	log    *slog.Logger
 	base   store.Store
 	worlds []*World
 	byID   map[string]*World
+
+	adapters   []namedAdapter
+	bindings   map[string]*World // bindingKey(network, channel) → world
+	firstWorld map[string]*World // network → its first bound world, for private messages
+
+	restartBase, restartMax time.Duration
 }
 
-// New opens the store and builds every world. senders picks where each
-// world's replies go; nil (or a nil result) logs them instead.
-func New(cfg *Config, senders func(world string) Sender, log *slog.Logger) (*Server, error) {
+type namedAdapter struct {
+	name string
+	a    adapter.Adapter
+}
+
+// New opens the store, builds every adapter in cfg from types, and builds
+// every world. Replies go out through the adapter named by their network;
+// replies for a network with no adapter are logged.
+func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 	var base store.Store
 	if cfg.Store.Memory {
 		base = store.NewMem()
 	} else {
 		base = store.NewRedis(cfg.Store.RedisAddr, os.Getenv(cfg.Store.RedisPasswordEnv), cfg.Store.Prefix)
 	}
-	s := &Server{cfg: cfg, log: log, base: base, byID: map[string]*World{}}
+	s := &Server{
+		cfg: cfg, log: log, base: base, byID: map[string]*World{},
+		bindings: map[string]*World{}, firstWorld: map[string]*World{},
+		restartBase: defaultRestartBase, restartMax: defaultRestartMax,
+	}
+	out := &router{adapters: map[string]adapter.Adapter{}, fallback: logSender{log: log}}
+	for i := range cfg.Adapters {
+		ac := &cfg.Adapters[i]
+		f := types[ac.Type]
+		if f == nil {
+			_ = base.Close()
+			return nil, fmt.Errorf("adapter %s: unknown type %q", ac.Name, ac.Type)
+		}
+		a, err := f(ac.Name, ac.Decode, log.With("adapter", ac.Name))
+		if err != nil {
+			_ = base.Close()
+			return nil, fmt.Errorf("adapter %s: %w", ac.Name, err)
+		}
+		out.adapters[ac.Name] = a
+		s.adapters = append(s.adapters, namedAdapter{name: ac.Name, a: a})
+	}
 	for _, wc := range cfg.Worlds {
 		rules, err := game.RulesetByName(wc.Ruleset)
 		if err != nil {
 			_ = base.Close()
 			return nil, fmt.Errorf("world %s: %w", wc.ID, err)
-		}
-		var out Sender
-		if senders != nil {
-			out = senders(wc.ID)
-		}
-		if out == nil {
-			out = logSender{log: log.With("world", wc.ID)}
 		}
 		// Accounts are global (the unscoped store); each world gets its own
 		// account front end only so replies go out through that world's sender.
@@ -78,6 +104,12 @@ func New(cfg *Config, senders func(world string) Sender, log *slog.Logger) (*Ser
 		}
 		s.worlds = append(s.worlds, w)
 		s.byID[wc.ID] = w
+		for _, b := range wc.Channels {
+			s.bindings[bindingKey(b.Network, b.Channel)] = w
+			if s.firstWorld[b.Network] == nil {
+				s.firstWorld[b.Network] = w
+			}
+		}
 	}
 	return s, nil
 }
@@ -85,14 +117,19 @@ func New(cfg *Config, senders func(world string) Sender, log *slog.Logger) (*Ser
 // World returns the world with id, or nil.
 func (s *Server) World(id string) *World { return s.byID[id] }
 
-// Deliver routes one inbound chat message to a world: account commands first,
-// then presence, then the game.
+// Deliver hands one chat message straight to a world, bypassing channel
+// routing. Adapters go through their Hub instead.
 func (s *Server) Deliver(world string, msg chat.Message) {
 	w := s.byID[world]
 	if w == nil {
 		s.log.Warn("message for unknown world dropped", "world", world)
 		return
 	}
+	s.deliverTo(w, msg)
+}
+
+// deliverTo runs account commands first, then presence, then the game.
+func (s *Server) deliverTo(w *World, msg chat.Message) {
 	if w.accounts.Handle(msg) {
 		return
 	}
@@ -116,7 +153,7 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-// Run ticks every world, runs their presence sources and serves HTTP until ctx
+// Run ticks every world, runs the adapters and presence sources, and serves HTTP until ctx
 // is cancelled, then shuts down cleanly. It returns nil on cancel.
 func (s *Server) Run(ctx context.Context) error {
 	ln, err := net.Listen("tcp", s.cfg.HTTP.Addr)
@@ -126,7 +163,7 @@ func (s *Server) Run(ctx context.Context) error {
 	httpSrv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpSrv.Serve(ln) }()
-	s.log.Info("questwright running", "addr", ln.Addr().String(), "worlds", len(s.worlds))
+	s.log.Info("questwright running", "addr", ln.Addr().String(), "worlds", len(s.worlds), "adapters", len(s.adapters))
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -136,6 +173,9 @@ func (s *Server) Run(ctx context.Context) error {
 		if w.activity != nil {
 			wg.Go(func() { _ = w.activity.Run(ctx, w.Game) })
 		}
+	}
+	for _, na := range s.adapters {
+		wg.Go(func() { s.supervise(ctx, na.name, na.a) })
 	}
 
 	var runErr error

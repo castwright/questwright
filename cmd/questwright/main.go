@@ -10,10 +10,12 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/server"
 )
 
@@ -37,36 +39,28 @@ func run() error {
 	// Logs go to stderr so they don't interleave with a console session.
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	var con *server.Console
-	senders := func(string) server.Sender { return nil }
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// No chat adapters are built in yet; IRC, Discord, Twitch, YouTube and
+	// Kick land as types here.
+	types := adapter.Types{}
 	if *console != "" {
-		con = server.NewConsole(os.Stdin, os.Stdout, *nick, *console)
-		senders = func(world string) server.Sender {
-			if world == *console {
-				return con
-			}
-			return nil
+		con := server.NewConsole(os.Stdin, os.Stdout, *nick, *console)
+		con.OnEnd(stop) // end of input ends the session
+		ct, err := server.AddConsole(cfg, con)
+		if err != nil {
+			return fmt.Errorf("--console %s: %w", *console, err)
 		}
+		maps.Copy(types, ct)
 	}
 
-	srv, err := server.New(cfg, senders, log)
+	srv, err := server.New(cfg, types, log)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = srv.Close() }()
-	if con != nil && srv.World(*console) == nil {
-		return fmt.Errorf("--console %s: no such world in %s", *console, *cfgPath)
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if con != nil {
-		go func() {
-			if err := con.Run(ctx, srv.Deliver); err != nil {
-				log.Error("console input failed", "err", err)
-			}
-			stop() // end of input ends the session
-		}()
+	if *console != "" {
 		fmt.Printf("questwright console: you are %s in world %s. Type !rpg to join; Ctrl-D to quit.\n", *nick, *console)
 	}
 	return srv.Run(ctx)

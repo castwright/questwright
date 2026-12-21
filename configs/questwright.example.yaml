@@ -11,6 +11,14 @@ store: memory
 #   redis_password_env: "REDIS_PASSWORD"
 #   prefix: "questwright:"    # every key starts with this (default questwright:)
 
+# Chat connections. Each adapter's name is the network its messages carry;
+# worlds bind its channels below. The adapter types (irc, discord, twitch,
+# youtube, kick) land through Phase 2 — until then, play with --console.
+# adapters:
+#   - name: libera
+#     type: irc
+#     ...type-specific settings; secrets via *_env fields
+
 # Each world is its own game: its own heroes, leaderboard, quests and bosses.
 # Accounts (!register / !link) are shared across worlds; heroes aren't.
 #   ruleset: classic — IRC IdleRPG. Stay quiet and stay in the channel, or pay for it.
@@ -24,6 +32,10 @@ worlds:
     base_ttl: 2m          # time from level 0 to 1; later levels take longer
     quest_interval: 6h
     quest_duration: 1h
+    # The channels this world plays in. A channel belongs to one world.
+    # channels:
+    #   - network: libera
+    #     channel: "#idlerpg"
 
 # In stream worlds, chatting is presence: anyone who spoke within this window
 # is idling, and they drop out after this long without a word.

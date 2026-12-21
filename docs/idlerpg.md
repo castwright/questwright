@@ -378,7 +378,34 @@ http:
 - **Secrets** never go in the file. `redis_password_env` names the environment
   variable that holds the password.
 
-There are no chat adapters yet. To play a world from your terminal:
+### Adapters and channels
+
+Chat comes in through adapters, one per connection, listed under `adapters:`.
+An adapter's `name` is the network its messages carry, and a world plays in the
+channels it binds:
+
+```yaml
+adapters:
+  - name: libera
+    type: irc
+    # ...type-specific settings, secrets via *_env
+worlds:
+  - id: default
+    channels:
+      - network: libera
+        channel: "#idlerpg"
+```
+
+- A channel belongs to one world. Binding it twice is a config error. Channel
+  names match case-insensitively.
+- Lines from channels no world binds are ignored.
+- A private message has no channel, so it goes to the first world that binds a
+  channel on that adapter.
+- An adapter that fails (a dropped connection, a bad token) is restarted with
+  backoff, from 1s doubling to 1m, while the others keep running.
+
+The adapter types — IRC, Discord, Twitch, YouTube and Kick — land through
+Phase 2. Until then, play a world from your terminal:
 
 ```sh
 questwright --config questwright.yaml --console default
