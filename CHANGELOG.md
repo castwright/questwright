@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/castwright/questwright/compare/v0.5.0...v0.6.0) (2026-12-21)
+
+
+### Features
+
+* **irc:** IRC adapter with channel presence ([f773522](https://github.com/castwright/questwright/commit/f7735223ae0964b05ea9709bd4cfc999cf5c9785))
+* **irc:** IRC adapter with channel presence ([068513b](https://github.com/castwright/questwright/commit/068513ba5479324e39f0b2280c2a2197309c6686))
+
 ## [0.5.0](https://github.com/castwright/questwright/compare/v0.4.0...v0.5.0) (2026-12-21)
 
 
