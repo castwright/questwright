@@ -27,8 +27,8 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
 
 - `game` — the game: D&D-style heroes (races, classes, alignment), monsters and
   biomes, bosses, loot and enchanting, towns, quests, guilds, duels, rebirth and
-  leaderboards. It still plays by the classic IRC rules (stay quiet, stay
-  present).
+  leaderboards. Each world picks a ruleset: `classic` (stay quiet, stay
+  present) or `stream` (chat freely; subs, raids and cheers shake up the world).
 - `account` — one identity across networks (`!register` / `!link`).
 - `store` — shared state store (Redis or in-memory).
 - `event` — platform-neutral join, part, quit and presence events.

@@ -84,6 +84,8 @@ type Manager struct {
 
 	rmu sync.Mutex
 	rng *rand.Rand
+
+	rules Ruleset // what chatting, leaving and stream events do in this world
 }
 
 // Manager is the presence sink for its world.
@@ -118,6 +120,7 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 		now:    time.Now,
 		online: map[string]player{},
 		rng:    rand.New(rand.NewSource(time.Now().UnixNano())),
+		rules:  Classic{},
 	}
 	m.loadQuest(context.Background())
 	m.loadBoss(context.Background())
@@ -167,16 +170,21 @@ func (m *Manager) Handle(msg chat.Message) bool {
 		m.command(msg, fields)
 		return true
 	}
-	// Talking is the cardinal sin — penalize online players. The penalty notice
-	// goes privately to the offender (classic IdleRPG behaviour) so it doesn't
-	// spam the channel; talking during a quest still blows the whole quest.
+	// The ruleset prices talking. In classic it's the cardinal sin: a penalty,
+	// sent privately so it doesn't spam the channel, and a ruined quest. In a
+	// stream world it's free, or earns a small capped bonus.
 	if p, ok := m.onlinePlayer(msg.Network, msg.Nick); ok {
 		ctx := context.Background()
-		sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
-		pen := m.talkPenalty(sheet["level"], int64(len(msg.Text)))
-		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", pen)
-		m.notify(msg.Network, msg.Nick, fmt.Sprintf("🤐 quiet — you broke the silence; +%s added to your next level.", dur(pen)))
-		m.questViolation(ctx, p.key, p.nick, "spoke up")
+		delta, fails := m.rules.OnChat(m.hero(ctx, p), int64(len(msg.Text)))
+		if delta != 0 {
+			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", delta)
+		}
+		if delta > 0 {
+			m.notify(msg.Network, msg.Nick, fmt.Sprintf("🤐 quiet — you broke the silence; +%s added to your next level.", dur(delta)))
+		}
+		if fails {
+			m.questViolation(ctx, p.key, p.nick, "spoke up")
+		}
 	}
 	return false
 }
@@ -189,32 +197,6 @@ func (m *Manager) notify(network, nick, text string) {
 		return
 	}
 	m.out.Say(network, nick, text)
-}
-
-// talkPenalty is the time (seconds) added to a talker's clock for a message of
-// msgLen chars at the given level. It scales with the level's own duration, so it
-// bites proportionally at every level — a few seconds for a newbie, hours for a
-// legend — floored and capped to a small slice of the level so a single slip
-// stings without instantly delevelling you.
-func (m *Manager) talkPenalty(level, msgLen int64) int64 {
-	if msgLen > talkCharCap {
-		msgLen = talkCharCap
-	}
-	if msgLen < 1 {
-		msgLen = 1
-	}
-	pen := msgLen * (1 + level/4)
-	levelTime := m.ttlFor(level)
-	if floor := levelTime / 300; pen < floor { // at least ~0.33% of the level
-		pen = floor
-	}
-	if ceil := levelTime / 20; ceil > 0 && pen > ceil { // never more than ~5% of the level
-		pen = ceil
-	}
-	if pen < 1 {
-		pen = 1
-	}
-	return pen
 }
 
 func (m *Manager) command(msg chat.Message, fields []string) {
@@ -826,35 +808,59 @@ func (m *Manager) Present(network, nick, account, channel string) {
 	}
 }
 
-// Penalties (seconds added to time-to-level) for abandoning the idle, idlerpg.net-style.
-const (
-	partPenalty = 200
-	quitPenalty = 20
-	nickPenalty = 30
-	kickPenalty = 250
-)
-
 // penalizeOnline adds secs to an online player's clock.
 func (m *Manager) penalizeOnline(network, nick string, secs int64) {
+	if secs == 0 {
+		return
+	}
 	if p, ok := m.onlinePlayer(network, nick); ok {
 		_, _ = m.store.HIncr(context.Background(), sheetKey(p.key), "ttl", secs)
 	}
 }
 
-// Absent takes a player offline. Part, quit and kick abandon the idle: they
-// add a penalty and break any quest the player was on. A timeout just stops
-// progress.
+// SetRuleset picks this world's rules. The default is Classic. Call it before
+// the world starts ticking or handling messages.
+func (m *Manager) SetRuleset(r Ruleset) {
+	if r == nil {
+		r = Classic{}
+	}
+	m.rules = r
+}
+
+// Ruleset returns this world's rules.
+func (m *Manager) Ruleset() Ruleset { return m.rules }
+
+// hero builds the Ruleset's view of a player from their sheet.
+func (m *Manager) hero(ctx context.Context, p player) Hero {
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+	return Hero{Key: p.key, Nick: p.nick, Level: sheet["level"], LevelTime: m.ttlFor(sheet["level"])}
+}
+
+// heroFor is hero for (network, nick), online or not.
+func (m *Manager) heroFor(network, nick string) Hero {
+	p, ok := m.onlinePlayer(network, nick)
+	if !ok {
+		p = player{network: network, nick: nick, key: m.resolve(network, "", nick)}
+	}
+	return m.hero(context.Background(), p)
+}
+
+// absentQuestReason is how a ruined quest describes each way of leaving.
+var absentQuestReason = map[presence.AbsentReason]string{
+	presence.Part:    "abandoned the party",
+	presence.Quit:    "vanished from the realm",
+	presence.Kick:    "was hurled from the channel",
+	presence.Timeout: "wandered off",
+}
+
+// Absent takes a player offline. The ruleset decides what leaving costs: in
+// classic, part, quit and kick add a penalty and break any quest the player was
+// on, and a timeout just stops progress.
 func (m *Manager) Absent(network, nick string, reason presence.AbsentReason) {
-	switch reason {
-	case presence.Part:
-		m.penalizeOnline(network, nick, partPenalty)
-		m.failQuestBy(network, nick, "abandoned the party")
-	case presence.Quit:
-		m.penalizeOnline(network, nick, quitPenalty)
-		m.failQuestBy(network, nick, "vanished from the realm")
-	case presence.Kick:
-		m.penalizeOnline(network, nick, kickPenalty)
-		m.failQuestBy(network, nick, "was hurled from the channel")
+	delta, fails := m.rules.OnAbsent(m.heroFor(network, nick), reason)
+	m.penalizeOnline(network, nick, delta) // only bites if they were online
+	if fails {
+		m.failQuestBy(network, nick, absentQuestReason[reason])
 	}
 	m.mu.Lock()
 	delete(m.online, okey(network, nick))
@@ -867,14 +873,17 @@ func (m *Manager) failQuestBy(network, nick, reason string) {
 	m.questViolation(context.Background(), key, nick, reason)
 }
 
-// OnNick penalizes a nick change, breaks any quest, and follows the player to
-// their new nick.
+// OnNick follows the player to their new nick. The ruleset prices the rename:
+// in classic it's a penalty and a ruined quest.
 func (m *Manager) OnNick(ev event.Event) {
 	if ev.Kind != event.Nick {
 		return
 	}
-	m.penalizeOnline(ev.Network, ev.Nick, nickPenalty)
-	m.failQuestBy(ev.Network, ev.Nick, "slipped away under a new name")
+	delta, fails := m.rules.OnRename(m.heroFor(ev.Network, ev.Nick))
+	m.penalizeOnline(ev.Network, ev.Nick, delta) // only bites if they were online
+	if fails {
+		m.failQuestBy(ev.Network, ev.Nick, "slipped away under a new name")
+	}
 	m.mu.Lock()
 	if p, ok := m.online[okey(ev.Network, ev.Nick)]; ok {
 		delete(m.online, okey(ev.Network, ev.Nick))
@@ -1116,8 +1125,8 @@ func (m *Manager) randomOpponent(key string) (player, bool) {
 }
 
 // findItem rolls an item drop on level-up; equips + announces it only if it beats
-// what's in that slot (idlerpg.net behavior).
-func (m *Manager) findItem(ctx context.Context, p player, level int64) {
+// what's in that slot (idlerpg.net behavior). It reports whether it equipped one.
+func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 	slot := itemSlots[m.roll(len(itemSlots))]
 	found := int64(m.roll(int(level)+1) + 1) // 1..level+1
 	rIdx := int64(m.pickRarity(level))
@@ -1126,7 +1135,7 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) {
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 	curPow := sheet[itemField(slot)] * rarityMult(sheet[rarityField(slot)]) / 100
 	if newPow <= curPow {
-		return // the find isn't an upgrade
+		return false // the find isn't an upgrade
 	}
 	// Salvage the old gear instead of discarding it — scrap gold for any item the
 	// new find replaces, so every drop is worth something.
@@ -1167,6 +1176,7 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) {
 		m.awardFeat(ctx, p, 1<<4) // Treasure Hunter
 		m.bumpStat("legendaries", 1)
 	}
+	return true
 }
 
 // itemSum is the character's total equipment power.
