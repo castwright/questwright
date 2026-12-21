@@ -86,17 +86,17 @@ func TestParseRedisPrefixDefault(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	cases := map[string]struct{ yaml, want string }{
-		"unknown ruleset":   {"store: memory\nworlds:\n  - id: a\n    ruleset: chaos\n", "chaos"},
-		"duplicate world":   {"store: memory\nworlds:\n  - id: a\n  - id: a\n", "duplicate world"},
-		"bad world id":      {"store: memory\nworlds:\n  - id: Bad_ID\n", "Bad_ID"},
-		"no worlds":         {"store: memory\n", "at least one world"},
-		"no store":          {"worlds:\n  - id: a\n", "store"},
+		"unknown ruleset":    {"store: memory\nworlds:\n  - id: a\n    ruleset: chaos\n", "chaos"},
+		"duplicate world":    {"store: memory\nworlds:\n  - id: a\n  - id: a\n", "duplicate world"},
+		"bad world id":       {"store: memory\nworlds:\n  - id: Bad_ID\n", "Bad_ID"},
+		"no worlds":          {"store: memory\n", "at least one world"},
+		"no store":           {"worlds:\n  - id: a\n", "store"},
 		"redis without addr": {"store:\n  prefix: x\nworlds:\n  - id: a\n", "redis_addr"},
-		"bad store scalar":  {"store: postgres\nworlds:\n  - id: a\n", "postgres"},
-		"bad duration":      {"store: memory\nworlds:\n  - id: a\n    interval: soon\n", "soon"},
-		"negative duration": {"store: memory\nworlds:\n  - id: a\n    interval: -5s\n", "interval"},
-		"unknown field":     {"store: memory\nworlds:\n  - id: a\n    colour: red\n", "colour"},
-		"secret inline":     {"store:\n  redis_addr: r:6379\n  redis_password: hunter2\nworlds:\n  - id: a\n", "redis_password"},
+		"bad store scalar":   {"store: postgres\nworlds:\n  - id: a\n", "postgres"},
+		"bad duration":       {"store: memory\nworlds:\n  - id: a\n    interval: soon\n", "soon"},
+		"negative duration":  {"store: memory\nworlds:\n  - id: a\n    interval: -5s\n", "interval"},
+		"unknown field":      {"store: memory\nworlds:\n  - id: a\n    colour: red\n", "colour"},
+		"secret inline":      {"store:\n  redis_addr: r:6379\n  redis_password: hunter2\nworlds:\n  - id: a\n", "redis_password"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
