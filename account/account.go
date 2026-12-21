@@ -1,7 +1,10 @@
-// Package account links a person's per-network identities (IRC, Twitch, Discord)
-// into one shared account, so the game treats them as a single player. You
-// !register an account from one network, then !link from the others with the
-// password. State lives in a store.Store.
+// Package account links a person's per-network identities (IRC, Twitch,
+// Discord, YouTube, Kick) into one shared account, so the game treats them as
+// a single player. Viewers sign in on the web with a platform and link the
+// others there (SignIn, PlanLink, Link); IRC links with a one-time code from
+// the web (!link <code>). The older password flow (!register, then !link from
+// other networks) still works, and can be closed to new accounts. State lives
+// in a store.Store.
 //
 // The verbs are !register / !link rather than !login, which bots commonly
 // reserve for admin sessions.
@@ -11,6 +14,8 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -23,6 +28,12 @@ type Manager struct {
 	store store.Store
 	out   chat.Sender
 	log   *slog.Logger
+	now   func() time.Time
+
+	mu     sync.RWMutex
+	types  map[string]string // network name → platform type
+	heroes Heroes
+	closed string // non-empty: !register is closed, and this says where to go
 }
 
 // New returns a Manager backed by store, replying via out.
@@ -31,12 +42,45 @@ type Manager struct {
 // account and its linked identities serve every world. Each world keeps its own
 // hero for the account.
 func New(store store.Store, out chat.Sender, log *slog.Logger) *Manager {
-	return &Manager{store: store, out: out, log: log}
+	return &Manager{store: store, out: out, log: log, now: time.Now, types: map[string]string{}}
 }
 
-// identity is the stable per-network key for a sender: the verified account when
-// present (Discord ID, Twitch login, IRC services account), else the nick.
-func identity(network, account, nick string) string {
+// SetNetworkType records which platform a network (an adapter's name) is. On
+// twitch, youtube, kick and discord, an identity is the platform and its user
+// ID, so two adapters on one platform, and a web sign-in, all agree on who a
+// viewer is.
+func (m *Manager) SetNetworkType(network, typ string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.types[strings.ToLower(network)] = strings.ToLower(typ)
+}
+
+// CloseRegistration stops !register from creating accounts; the reply says
+// where to go instead. Existing password accounts still !link.
+func (m *Manager) CloseRegistration(where string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = where
+}
+
+// platforms have stable, global user IDs.
+var platforms = map[string]bool{"twitch": true, "youtube": true, "kick": true, "discord": true}
+
+// PlatformIdentity is the identity key for a platform user ID: the same key a
+// chat message from that user resolves through.
+func PlatformIdentity(typ, id string) string { return strings.ToLower(typ) + "|" + id }
+
+// identity is the stable per-network key for a sender. On a platform with
+// global user IDs it's the platform and the ID (case kept: YouTube IDs are
+// case-sensitive). Elsewhere it's the network and the verified account (an IRC
+// services account) or else the nick, lowercased.
+func (m *Manager) identity(network, account, nick string) string {
+	m.mu.RLock()
+	typ := m.types[strings.ToLower(network)]
+	m.mu.RUnlock()
+	if platforms[typ] && account != "" {
+		return PlatformIdentity(typ, account)
+	}
 	id := account
 	if id == "" {
 		id = nick
@@ -51,7 +95,7 @@ func memKey(name string) string { return "acct:links:" + name }
 // Resolve returns the canonical player key for a sender: their linked account
 // name if any, else their raw network identity (so unlinked users stay per-network).
 func (m *Manager) Resolve(network, account, nick string) string {
-	id := identity(network, account, nick)
+	id := m.identity(network, account, nick)
 	if acct, err := m.store.GetStr(context.Background(), linkKey(id)); err == nil && acct != "" {
 		return acct
 	}
@@ -83,6 +127,13 @@ func (m *Manager) Handle(msg chat.Message) bool {
 }
 
 func (m *Manager) register(msg chat.Message, fields []string) {
+	m.mu.RLock()
+	closed := m.closed
+	m.mu.RUnlock()
+	if closed != "" {
+		m.reply(msg, "new accounts aren't made here any more: "+closed)
+		return
+	}
 	if len(fields) < 3 {
 		m.reply(msg, "usage: !register <name> <password>")
 		return
@@ -97,7 +148,7 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		m.reply(msg, "that account name is taken.")
 		return
 	}
-	id := identity(msg.Network, msg.Account, msg.Nick)
+	id := m.identity(msg.Network, msg.Account, msg.Nick)
 	if existing, _ := m.store.GetStr(ctx, linkKey(id)); existing != "" {
 		m.reply(msg, "this identity is already linked to '"+existing+"'. !unlink first.")
 		return
@@ -115,12 +166,15 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 }
 
 func (m *Manager) link(msg chat.Message, fields []string) {
+	ctx := context.Background()
+	if len(fields) >= 2 && m.redeemCode(ctx, msg, fields) {
+		return
+	}
 	if len(fields) < 3 {
-		m.reply(msg, "usage: !link <name> <password>")
+		m.reply(msg, "usage: !link <code> (get one on the web), or !link <name> <password>")
 		return
 	}
 	name := normName(fields[1])
-	ctx := context.Background()
 	hash, _ := m.store.GetStr(ctx, pwKey(name))
 	if hash == "" {
 		m.reply(msg, "no such account.")
@@ -130,7 +184,8 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 		m.reply(msg, "wrong password.")
 		return
 	}
-	id := identity(msg.Network, msg.Account, msg.Nick)
+	name = m.Current(ctx, name) // a merged account lives on under its survivor
+	id := m.identity(msg.Network, msg.Account, msg.Nick)
 	_ = m.store.SetStr(ctx, linkKey(id), name)
 	_ = m.store.HSet(ctx, memKey(name), id, 1)
 	m.reply(msg, "linked this identity to '"+name+"'. you're now one player across networks.")
@@ -138,7 +193,7 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 
 func (m *Manager) whoami(msg chat.Message) {
 	ctx := context.Background()
-	id := identity(msg.Network, msg.Account, msg.Nick)
+	id := m.identity(msg.Network, msg.Account, msg.Nick)
 	name, _ := m.store.GetStr(ctx, linkKey(id))
 	if name == "" {
 		m.reply(msg, "this identity isn't linked. !register <name> <password> to start, or !link <name> <password>.")
@@ -156,7 +211,7 @@ func (m *Manager) whoami(msg chat.Message) {
 
 func (m *Manager) unlink(msg chat.Message) {
 	ctx := context.Background()
-	id := identity(msg.Network, msg.Account, msg.Nick)
+	id := m.identity(msg.Network, msg.Account, msg.Nick)
 	name, _ := m.store.GetStr(ctx, linkKey(id))
 	if name == "" {
 		m.reply(msg, "this identity isn't linked.")

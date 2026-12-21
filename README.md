@@ -29,14 +29,15 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
   biomes, bosses, loot and enchanting, towns, quests, guilds, duels, rebirth and
   leaderboards. Each world picks a ruleset: `classic` (stay quiet, stay
   present) or `stream` (chat freely; subs, raids and cheers shake up the world).
-- `account` — one identity across networks (`!register` / `!link`).
+- `account` — one player across platforms: web sign-in links Twitch, YouTube,
+  Kick and Discord; IRC links by code (`!link <code>`).
 - `store` — shared state store (Redis or in-memory).
 - `event` — platform-neutral join, part, quit and presence events.
 - `chat` — the inbound message and outbound sender types adapters translate to.
 - `presence` — who's here in a world: channel membership or chat activity, fed to the game.
 
 The server is `cmd/questwright`: every configured world, each world's
-dashboard at `/w/<id>/`, and `/healthz`. Chat comes in through adapters bound
+dashboard at `/w/<id>/`, viewer sign-in at `/login`, and `/healthz`. Chat comes in through adapters bound
 to each world's channels: IRC, Discord, Twitch, YouTube and Kick. `--console <world>` plays a world from your terminal:
 
 ```bash
@@ -48,7 +49,7 @@ Not importable: `internal/server`, `internal/rpgweb`, and the standalone
 `cmd/dashboard` (deprecated now that the server serves dashboards).
 
 Game rules and running the server are documented in
-[docs/idlerpg.md](docs/idlerpg.md), and identity linking in
+[docs/idlerpg.md](docs/idlerpg.md), and viewer sign-in and identity linking in
 [docs/accounts.md](docs/accounts.md).
 
 ## Build

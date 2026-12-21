@@ -132,3 +132,22 @@ func open(aead cipher.AEAD, sealed string, ad []byte) ([]byte, error) {
 	}
 	return plain, nil
 }
+
+// Sealer seals small values (cookies, flow state) with AES-256-GCM, bound to
+// an additional-data label so a value sealed for one use won't open as another.
+type Sealer struct{ aead cipher.AEAD }
+
+// NewSealer seals with key (32 bytes).
+func NewSealer(key []byte) (*Sealer, error) {
+	aead, err := newAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	return &Sealer{aead: aead}, nil
+}
+
+// Seal returns plain sealed under ad, URL-safe.
+func (s *Sealer) Seal(plain []byte, ad string) string { return seal(s.aead, plain, []byte(ad)) }
+
+// Open reverses Seal.
+func (s *Sealer) Open(sealed, ad string) ([]byte, error) { return open(s.aead, sealed, []byte(ad)) }

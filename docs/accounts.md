@@ -1,39 +1,87 @@
 # Accounts & cross-network identity
 
-The same person often shows up under different names on different networks — a
-nick on IRC, a bouncer nick on another, a Discord handle. Accounts let you tie
-those together so features that track a person (IdleRPG, and more later) see **one
-identity**, not three.
+The same person shows up under different names on different platforms — a
+Twitch login, a Discord handle, a YouTube channel, an IRC nick. Accounts tie
+those together so the game sees **one player**, with one hero per world,
+wherever they type `!rpg` or keep the play tab open.
 
-This is optional. Unlinked, you're tracked per-network — your IRC self and your
-Discord self are separate. Linked, they're one.
+Unlinked, you're tracked per platform. Linked, every platform drives the same hero.
 
 ## How identity is resolved
 
-A sender resolves to a canonical key:
+Every chat message resolves to a key:
 
-- If the network gives a **verified account** (an IRC services account via SASL or
-  the account-tag, a Discord user ID, a Twitch login), that's the anchor.
-- Otherwise it's `network|nick` — your nick on that network.
+- On **Twitch, YouTube, Kick and Discord** it's the platform and your stable
+  user ID — `twitch|12345678`, `youtube|UC…`. Two adapters on the same platform
+  agree, and so does a web sign-in with that platform.
+- On **IRC** (and anything else) it's the network and your services account if
+  the server verifies one, else your nick — `libera|bob`.
 
-If that identity has been linked to an account, the account name wins. So once
-you've linked, every linked identity points at the same character.
+If that identity is linked to an account, the account wins. Your hero lives
+under the account's key.
 
-## Commands (DM the bot)
+## Signing in on the web
 
-| Command | What it does |
+When the server has `login:` configured, viewers sign in at `/login` with the
+platform they watch on. No password, nothing to install.
+
+- **First sign-in** makes an account keyed by that identity. A hero you
+  already grew in that platform's chat is yours straight away.
+- **Signing in with another platform** while signed in links it to the same
+  account.
+- **An identity that's already on someone else's account** (one with other
+  identities, or a password account) can't be pulled over. Proving one
+  identity doesn't prove the rest.
+
+### When both sides have heroes
+
+Linking two identities that each have a hero in the same world means one has
+to go. The side with more total levels stays; the other side's heroes
+**retire** — off the leaderboards, out of their guild, offline. Nothing is
+deleted, but retired heroes don't come back.
+
+Before anything retires, the page lists exactly which heroes (world and level)
+and asks you to confirm. If either side levels up while the confirm page sits
+open, the link is refused and you start again, so you never retire something
+you didn't see.
+
+## IRC: link by code
+
+IRC has no OAuth. Sign in on the web, press **Get a link code**, then DM the bot
+from IRC:
+
+```
+!link k3m9p2xa
+```
+
+Codes work once, for 10 minutes. If your IRC nick already has a hero that
+would retire, the bot says which and asks you to repeat it with `confirm`:
+
+```
+!link k3m9p2xa confirm
+```
+
+## Password accounts (older setup)
+
+Before web sign-in, accounts were made in chat with a password. With `login:`
+configured, `!register` no longer makes new accounts — it points people at
+`/login`. Existing password accounts keep working.
+
+| Command (DM the bot) | What it does |
 |---|---|
-| `!register <name> <password>` | Create an account named `<name>`, bound to your current identity. Password is stored as a bcrypt hash. |
-| `!link <name> <password>` | Link your *current* identity to an existing account (run it from each network/nick you want joined). |
-| `!whoami` | Show which account your current identity resolves to. |
-| `!unlink` | Detach your current identity from its account. |
-
-A typical setup: `!register me hunter2` from your IRC nick, then `!link me hunter2`
-from Discord (and from any other nick/network). Now all of them are the one
-character — your IdleRPG hero levels whether you idle from IRC or Discord.
+| `!link <code> [confirm]` | Link this identity to the account that made the code on the web. |
+| `!register <name> <password>` | Make a password account (only when web sign-in isn't configured). |
+| `!link <name> <password>` | Link this identity to a password account. |
+| `!whoami` | Show which account this identity resolves to. |
+| `!unlink` | Detach this identity from its account. |
 
 ## Where it's stored
 
-Accounts live in the shared state store, so they persist and are visible to every
-bot **only when Redis is on** (`botnet.enabled: true`). With state in-memory,
-links reset on restart.
+Accounts and sessions are global — one store for every world. Use Redis
+(`store: {redis_addr: …}`) for anything you want to keep; with `store: memory`
+they reset on restart.
+
+Sessions are server-side: the browser holds a random ID in an `HttpOnly`,
+`SameSite=Lax` cookie (and `Secure` when `public_url` is https), and the store
+holds only its SHA-256. They last 30 days from last use. Every form post needs
+the session's CSRF token.

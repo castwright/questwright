@@ -1,0 +1,77 @@
+package login
+
+import (
+	"html/template"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+)
+
+const style = `body{font:16px system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem;line-height:1.45}
+a.btn,button{display:inline-block;font:inherit;padding:.45rem .9rem;margin:.2rem .3rem .2rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;text-decoration:none;cursor:pointer}
+.warn{border-left:4px solid #c80;padding:.4rem .9rem;margin:1.2rem 0}
+code{font-size:1.1em}ul{padding-left:1.2rem}`
+
+var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"title": title}).Parse(`<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>questwright — sign in</title><style>` + style + `</style>
+{{if not .SignedIn}}
+<h1>Sign in to play</h1>
+<p>Use the account you watch on. Your hero follows you to every stream that runs questwright.</p>
+<p>{{range .Platforms}}<a class="btn" href="/login/{{.}}">{{title .}}</a>{{end}}</p>
+{{else}}
+<h1>Signed in as {{.Display}}</h1>
+{{with .Pending}}
+<div class="warn">
+<p><strong>Linking {{.Display}} ({{.Identity}}) retires a hero.</strong> Both sides had heroes; the stronger side stays and these stop:</p>
+<ul>{{range $w, $lvl := .Retire}}<li>{{$w}} — level {{$lvl}}</li>{{end}}</ul>
+<form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button>Link and retire</button><button name="cancel" value="1">Cancel</button></form>
+</div>
+{{end}}
+<h2>Linked</h2>
+<ul>{{range .Identities}}<li><code>{{.}}</code></li>{{end}}</ul>
+{{with .Unlinked}}<p>Link another: {{range .}}<a class="btn" href="/login/{{.}}">{{title .}}</a>{{end}}</p>{{end}}
+<h2>Play on IRC</h2>
+<form method="post" action="/login/code"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<button>Get a link code</button></form>
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><p><button>Sign out</button></p></form>
+{{end}}`))
+
+var messagePage = template.Must(template.New("msg").Parse(`<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>questwright — {{.Title}}</title><style>` + style + `</style>
+<h1>{{.Title}}</h1><p>{{.Detail}}</p><p><a class="btn" href="/login">Back</a></p>`))
+
+var titles = map[string]string{"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "discord": "Discord"}
+
+func title(typ string) string {
+	if t, ok := titles[typ]; ok {
+		return t
+	}
+	return typ
+}
+
+type pageView struct {
+	meView
+	Unlinked []string
+}
+
+func (s *Service) page(w http.ResponseWriter, r *http.Request) {
+	v := pageView{meView: s.view(r)}
+	for _, p := range v.Platforms {
+		if !slices.ContainsFunc(v.Identities, func(id string) bool { return strings.HasPrefix(id, p+"|") }) {
+			v.Unlinked = append(v.Unlinked, p)
+		}
+	}
+	sort.Strings(v.Identities)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = loginPage.Execute(w, v)
+}
+
+func (s *Service) message(w http.ResponseWriter, status int, title, detail string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = messagePage.Execute(w, struct{ Title, Detail string }{title, detail})
+}

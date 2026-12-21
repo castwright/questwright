@@ -17,6 +17,7 @@ import (
 
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/store"
 )
 
@@ -29,6 +30,25 @@ type Config struct {
 	Presence    PresenceConfig    `yaml:"presence"`
 	HTTP        HTTPConfig        `yaml:"http"`
 	Connections ConnectionsConfig `yaml:"connections"`
+	Login       LoginConfig       `yaml:"login"`
+}
+
+// LoginConfig is viewer sign-in for the play client. It shares the secrets key
+// (connections.secrets_key_env) and http.public_url with connections, and a
+// platform's OAuth app can be the same one the adapters connect through.
+type LoginConfig struct {
+	// Providers by platform: twitch, youtube, kick, discord.
+	Providers map[string]LoginProviderConfig `yaml:"providers"`
+}
+
+// LoginProviderConfig is one platform's OAuth app for sign-in. The URLs
+// default to the platform's own; override them only for testing or a proxy.
+type LoginProviderConfig struct {
+	ClientID        string `yaml:"client_id"`
+	ClientSecretEnv string `yaml:"client_secret_env"`
+	AuthURL         string `yaml:"auth_url"`
+	TokenURL        string `yaml:"token_url"`
+	APIURL          string `yaml:"api_url"`
 }
 
 // ConnectionsConfig is the OAuth side: the apps adapters sign in through, the
@@ -289,6 +309,9 @@ func (c *Config) validate() error {
 	if err := c.validateConnections(); err != nil {
 		return err
 	}
+	if err := c.validateLogin(); err != nil {
+		return err
+	}
 	if c.Presence.ChatActivityWindow < 0 {
 		return errors.New("presence: chat_activity_window must not be negative")
 	}
@@ -382,6 +405,42 @@ func (c *Config) validateConnections() error {
 			p.ChannelScopes = ep.ChannelScopes
 		}
 		cc.Providers[typ] = p
+	}
+	return nil
+}
+
+func (c *Config) validateLogin() error {
+	lc := &c.Login
+	if len(lc.Providers) == 0 {
+		return nil
+	}
+	switch {
+	case c.Connections.SecretsKeyEnv == "":
+		return errors.New("login: connections.secrets_key_env is required (sign-in seals its cookies with it)")
+	case !strings.HasPrefix(c.HTTP.PublicURL, "https://") && !strings.HasPrefix(c.HTTP.PublicURL, "http://"):
+		return errors.New("login: http.public_url (https://…) is required for sign-in redirects")
+	}
+	c.HTTP.PublicURL = strings.TrimRight(c.HTTP.PublicURL, "/")
+	for typ, p := range lc.Providers {
+		pl, known := login.Platforms[typ]
+		switch {
+		case !known:
+			return fmt.Errorf("login.providers.%s: unknown platform; sign-in supports twitch, youtube, kick and discord", typ)
+		case p.ClientID == "":
+			return fmt.Errorf("login.providers.%s: client_id is required", typ)
+		case p.ClientSecretEnv == "":
+			return fmt.Errorf("login.providers.%s: client_secret_env is required", typ)
+		}
+		if p.AuthURL == "" {
+			p.AuthURL = pl.AuthURL
+		}
+		if p.TokenURL == "" {
+			p.TokenURL = pl.TokenURL
+		}
+		if p.APIURL == "" {
+			p.APIURL = pl.APIURL
+		}
+		lc.Providers[typ] = p
 	}
 	return nil
 }

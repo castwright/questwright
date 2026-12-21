@@ -754,6 +754,32 @@ func (m *Manager) wipeChar(ctx context.Context, key string) {
 	m.mu.Unlock()
 }
 
+// Retire takes the hero under key out of play when account linking merges it
+// away: off the boards, out of its guild and offline. Its sheet and items stay
+// in the store, unreachable, so nothing is destroyed.
+func (m *Manager) Retire(key string) {
+	ctx := context.Background()
+	m.dropFromGuild(ctx, key)
+	_ = m.store.ZRem(ctx, boardKey(), key)
+	m.mu.Lock()
+	for ok, p := range m.online {
+		if p.key == key {
+			delete(m.online, ok)
+		}
+	}
+	m.mu.Unlock()
+}
+
+// HeroLevel is the level of the hero under key, and whether there is one.
+func (m *Manager) HeroLevel(key string) (int64, bool) {
+	sheet, err := m.store.HGetAll(context.Background(), sheetKey(key))
+	if err != nil {
+		return 0, false
+	}
+	lvl, ok := sheet["level"]
+	return lvl, ok
+}
+
 // wipeAll erases every character and clears the active quest. Returns the count.
 func (m *Manager) wipeAll(ctx context.Context) int {
 	top, _ := m.store.ZTop(ctx, boardKey(), 100000)

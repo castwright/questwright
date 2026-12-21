@@ -61,7 +61,7 @@ presence:
 # Dashboards at /w/<world id>/, plus /healthz.
 http:
   addr: ":8080"
-  # public_url: "https://questwright.example"   # needed for sign-ins (connections)
+  # public_url: "https://questwright.example"   # needed for sign-ins (connections, login)
 
 # Platforms that need a sign-in (Twitch, YouTube, Kick) connect at /connect:
 # once for the bot account, once per streamer's channel. Grants are stored
@@ -73,3 +73,17 @@ http:
 #     twitch:
 #       client_id: "your-app-client-id"
 #       client_secret_env: TWITCH_CLIENT_SECRET
+
+# Viewer sign-in at /login: the platform a viewer watches on, linked into one
+# account. Uses connections.secrets_key_env. Register each app's redirect URL
+# as <public_url>/login/callback (one app can serve both /connect and /login).
+# With this on, !register stops making accounts; IRC links with a code from
+# the web (!link <code>).
+# login:
+#   providers:
+#     twitch:
+#       client_id: "your-app-client-id"
+#       client_secret_env: TWITCH_CLIENT_SECRET
+#     discord:
+#       client_id: "your-discord-app-id"
+#       client_secret_env: DISCORD_CLIENT_SECRET
