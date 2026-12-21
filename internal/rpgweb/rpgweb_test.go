@@ -270,3 +270,25 @@ func TestBestiaryPageListsSpecies(t *testing.T) {
 		}
 	}
 }
+
+// Mounted under a world's prefix, every link stays inside that prefix.
+func TestNewAtLinksUnderBase(t *testing.T) {
+	srv := NewAt(store.NewMem(), "/w/default/")
+	h := http.StripPrefix("/w/default", srv.Handler())
+	for _, path := range []string{"/w/default/", "/w/default/map", "/w/default/hall", "/w/default/help", "/w/default/bestiary"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `href="/w/default/map"`) && path != "/w/default/map" {
+			t.Errorf("GET %s: no link to /w/default/map", path)
+		}
+		for _, bad := range []string{`href="/map"`, `href="/hall"`, `href="/help"`, `href="/bestiary"`, `href="/"`, `href="/p/`} {
+			if strings.Contains(body, bad) {
+				t.Errorf("GET %s: root link %s escapes the world prefix", path, bad)
+			}
+		}
+	}
+}

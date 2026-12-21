@@ -59,7 +59,9 @@ jobs:
           mkdir -p "dist/$name"
           for cmd in cmd/*/; do
             cmd="$(basename "$cmd")"
-            go build -trimpath -ldflags "-s -w" -o "dist/$name/questwright-${cmd}${ext}" "./cmd/$cmd"
+            bin="questwright-${cmd}"
+            [ "$cmd" = questwright ] && bin=questwright # the server ships as plain `questwright`
+            go build -trimpath -ldflags "-s -w" -o "dist/$name/${bin}${ext}" "./cmd/$cmd"
           done
           cp LICENSE README.md "dist/$name/"
           cd dist

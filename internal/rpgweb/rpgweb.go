@@ -44,16 +44,28 @@ var tmplFuncs = template.FuncMap{
 	"pathesc": url.PathEscape,
 }
 
-// New builds a Server over store.
-func New(store store.Store) *Server {
+// New builds a Server over store, serving at the site root.
+func New(store store.Store) *Server { return NewAt(store, "") }
+
+// NewAt builds a Server whose pages link under base, for mounting behind
+// http.StripPrefix(base, …) — e.g. one dashboard per world at "/w/<id>".
+func NewAt(store store.Store, base string) *Server {
+	base = strings.TrimSuffix(base, "/")
+	funcs := template.FuncMap{"base": func() string { return base }}
+	for k, v := range tmplFuncs {
+		funcs[k] = v
+	}
+	parse := func(name, text string) *template.Template {
+		return template.Must(template.New(name).Funcs(funcs).Parse(text))
+	}
 	return &Server{
 		store:    store,
-		tmpl:     template.Must(template.New("index").Funcs(tmplFuncs).Parse(indexTmpl)),
-		charTmpl: template.Must(template.New("char").Funcs(tmplFuncs).Parse(charTmpl)),
-		mapTmpl:  template.Must(template.New("map").Funcs(tmplFuncs).Parse(mapTmpl)),
-		helpTmpl: template.Must(template.New("help").Funcs(tmplFuncs).Parse(helpTmpl)),
-		hallTmpl: template.Must(template.New("hall").Funcs(tmplFuncs).Parse(hallTmpl)),
-		bestTmpl: template.Must(template.New("best").Funcs(tmplFuncs).Parse(bestiaryTmpl)),
+		tmpl:     parse("index", indexTmpl),
+		charTmpl: parse("char", charTmpl),
+		mapTmpl:  parse("map", mapTmpl),
+		helpTmpl: parse("help", helpTmpl),
+		hallTmpl: parse("hall", hallTmpl),
+		bestTmpl: parse("best", bestiaryTmpl),
 		now:      time.Now,
 	}
 }
@@ -354,7 +366,7 @@ const indexTmpl = `<!doctype html>
 </style>
 </head>
 <body>
-<nav class="nav"><a href="/">⚔ realm</a><a href="/map">🗺 map</a><a href="/hall">🏆 hall of fame</a><a href="/bestiary">🐾 bestiary</a><a href="/help">📖 how to play</a></nav>
+<nav class="nav"><a href="{{base}}/">⚔ realm</a><a href="{{base}}/map">🗺 map</a><a href="{{base}}/hall">🏆 hall of fame</a><a href="{{base}}/bestiary">🐾 bestiary</a><a href="{{base}}/help">📖 how to play</a></nav>
 <h1>⚔ the idle realm</h1>
 <div class="stats">
   <div class="stat"><span class="num">{{.Stats.Heroes}}</span><span class="lab">heroes</span></div>
@@ -406,7 +418,7 @@ const indexTmpl = `<!doctype html>
   {{range $i, $c := .Board}}
   <tr>
     <td class="rank">{{add $i 1}}</td>
-    <td>{{if $c.Rebirths}}<span class="star">★{{$c.Rebirths}}</span> {{end}}<a href="/p/{{pathesc $c.Key}}">{{$c.Name}}</a>{{if $c.Title}} <span class="ttl">{{$c.Title}}</span>{{end}}</td>
+    <td>{{if $c.Rebirths}}<span class="star">★{{$c.Rebirths}}</span> {{end}}<a href="{{base}}/p/{{pathesc $c.Key}}">{{$c.Name}}</a>{{if $c.Title}} <span class="ttl">{{$c.Title}}</span>{{end}}</td>
     <td class="lvl">{{$c.Level}}</td>
     <td class="muted">{{dur $c.TTL}}</td>
     <td>{{$c.Power}}</td>
@@ -469,7 +481,7 @@ const charTmpl = `<!doctype html>
 </style>
 </head>
 <body>
-<nav class="nav"><a href="/">⚔ realm</a><a href="/map">🗺 map</a><a href="/hall">🏆 hall of fame</a><a href="/bestiary">🐾 bestiary</a><a href="/help">📖 how to play</a></nav>
+<nav class="nav"><a href="{{base}}/">⚔ realm</a><a href="{{base}}/map">🗺 map</a><a href="{{base}}/hall">🏆 hall of fame</a><a href="{{base}}/bestiary">🐾 bestiary</a><a href="{{base}}/help">📖 how to play</a></nav>
 <h1>{{if .Rebirths}}<span class="ttl">★{{.Rebirths}}</span> {{end}}{{.Name}}{{if .Title}} <span class="ttl">{{.Title}}</span>{{end}}</h1>
 <p class="sub">the <span class="{{.AlignClass}}">{{.Align}}{{if .Race}} {{.Race}}{{end}}{{if .Class}} {{.Class}}{{end}}</span></p>
 
@@ -517,7 +529,7 @@ const charTmpl = `<!doctype html>
 </ul>
 {{end}}
 
-<footer><a href="/">&larr; back to the realm</a></footer>
+<footer><a href="{{base}}/">&larr; back to the realm</a></footer>
 </body>
 </html>`
 
@@ -565,7 +577,7 @@ const mapTmpl = `<!doctype html>
 </style>
 </head>
 <body>
-<nav class="nav"><a href="/">⚔ realm</a><a href="/map">🗺 map</a><a href="/hall">🏆 hall of fame</a><a href="/bestiary">🐾 bestiary</a><a href="/help">📖 how to play</a></nav>
+<nav class="nav"><a href="{{base}}/">⚔ realm</a><a href="{{base}}/map">🗺 map</a><a href="{{base}}/hall">🏆 hall of fame</a><a href="{{base}}/bestiary">🐾 bestiary</a><a href="{{base}}/help">📖 how to play</a></nav>
 <h1>🗺 the realm map</h1>
 {{if .Weather}}<p class="sky">the sky — {{range $i, $w := .Weather}}{{if $i}} · {{end}}{{$w.Biome}}: {{$w.Kind}}{{end}}</p>{{end}}
 <p class="sub">{{len .Players}} souls abroad in the realm</p>
@@ -645,7 +657,7 @@ const mapTmpl = `<!doctype html>
   <text class="region-l" x="186" y="248">no souls wander here yet…</text>
   {{end}}
 </svg>
-<footer><a href="/">&larr; back to the realm</a> · auto-refreshes every 30s</footer>
+<footer><a href="{{base}}/">&larr; back to the realm</a> · auto-refreshes every 30s</footer>
 </body>
 </html>`
 
@@ -684,7 +696,7 @@ const helpTmpl = `<!doctype html>
 </style>
 </head>
 <body>
-<nav class="nav"><a href="/">⚔ realm</a><a href="/map">🗺 map</a><a href="/hall">🏆 hall of fame</a><a href="/bestiary">🐾 bestiary</a><a href="/help">📖 how to play</a></nav>
+<nav class="nav"><a href="{{base}}/">⚔ realm</a><a href="{{base}}/map">🗺 map</a><a href="{{base}}/hall">🏆 hall of fame</a><a href="{{base}}/bestiary">🐾 bestiary</a><a href="{{base}}/help">📖 how to play</a></nav>
 <h1>📖 how to play</h1>
 <p class="sub">You "play" IdleRPG by being present and <strong>quiet</strong> in the channel — every tick you idle, you advance toward the next level. Talking sets you back; leaving sets you back more. Everything below is typed <strong>in the channel</strong> as <code>!rpg …</code>.</p>
 {{range .Groups}}
@@ -730,7 +742,7 @@ const helpTmpl = `<!doctype html>
   {{end}}
 </table>
 </div>
-<footer><a href="/">&larr; back to the realm</a> · <a href="/map">the map</a></footer>
+<footer><a href="{{base}}/">&larr; back to the realm</a> · <a href="{{base}}/map">the map</a></footer>
 </body>
 </html>`
 
@@ -775,7 +787,7 @@ const hallTmpl = `<!doctype html>
 </style>
 </head>
 <body>
-<nav class="nav"><a href="/">⚔ realm</a><a href="/map">🗺 map</a><a href="/hall">🏆 hall of fame</a><a href="/bestiary">🐾 bestiary</a><a href="/help">📖 how to play</a></nav>
+<nav class="nav"><a href="{{base}}/">⚔ realm</a><a href="{{base}}/map">🗺 map</a><a href="{{base}}/hall">🏆 hall of fame</a><a href="{{base}}/bestiary">🐾 bestiary</a><a href="{{base}}/help">📖 how to play</a></nav>
 <h1>🏆 Hall of Fame</h1>
 <p class="sub">the realm's greatest — ranked every way that matters.</p>
 <div class="halls">
@@ -785,7 +797,7 @@ const hallTmpl = `<!doctype html>
     <h2>{{.Title}}</h2>
     <table>
       {{range $i, $r := .Rows}}
-      <tr><td class="rank">{{add $i 1}}</td><td><a href="/p/{{pathesc $r.Key}}">{{$r.Name}}</a></td><td class="val">{{$r.Value}}{{if $unit}}<span class="muted"> {{$unit}}</span>{{end}}</td></tr>
+      <tr><td class="rank">{{add $i 1}}</td><td><a href="{{base}}/p/{{pathesc $r.Key}}">{{$r.Name}}</a></td><td class="val">{{$r.Value}}{{if $unit}}<span class="muted"> {{$unit}}</span>{{end}}</td></tr>
       {{else}}
       <tr><td colspan="3" class="muted">no one yet.</td></tr>
       {{end}}
@@ -803,7 +815,7 @@ const hallTmpl = `<!doctype html>
   {{end}}
 </table>
 {{end}}
-<footer>annoybots · auto-refreshes every 60s · <a href="/">&larr; back to the realm</a></footer>
+<footer>annoybots · auto-refreshes every 60s · <a href="{{base}}/">&larr; back to the realm</a></footer>
 </body>
 </html>`
 
@@ -839,7 +851,7 @@ const bestiaryTmpl = `<!doctype html>
 </style>
 </head>
 <body>
-<nav class="nav"><a href="/">⚔ realm</a><a href="/map">🗺 map</a><a href="/hall">🏆 hall of fame</a><a href="/bestiary">🐾 bestiary</a><a href="/help">📖 how to play</a></nav>
+<nav class="nav"><a href="{{base}}/">⚔ realm</a><a href="{{base}}/map">🗺 map</a><a href="{{base}}/hall">🏆 hall of fame</a><a href="{{base}}/bestiary">🐾 bestiary</a><a href="{{base}}/help">📖 how to play</a></nav>
 <h1>🐾 Bestiary</h1>
 <p class="sub">every foe that walks the realm — {{.Seen}} of {{.Total}} have been met. Legends are listed last.</p>
 <table>
@@ -850,6 +862,6 @@ const bestiaryTmpl = `<!doctype html>
   </tr>
   {{end}}
 </table>
-<footer>annoybots · auto-refreshes every 60s · <a href="/">&larr; back to the realm</a></footer>
+<footer>annoybots · auto-refreshes every 60s · <a href="{{base}}/">&larr; back to the realm</a></footer>
 </body>
 </html>`
