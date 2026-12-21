@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/adapter/irc"
 	"github.com/castwright/questwright/internal/server"
 )
 
@@ -42,9 +43,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// No chat adapters are built in yet; IRC, Discord, Twitch, YouTube and
-	// Kick land as types here.
-	types := adapter.Types{}
+	// The chat adapter types a config's `adapters:` can use. Discord, Twitch,
+	// YouTube and Kick land here as they're built.
+	types := adapter.Types{
+		"irc": irc.New(os.Getenv),
+	}
 	if *console != "" {
 		con := server.NewConsole(os.Stdin, os.Stdout, *nick, *console)
 		con.OnEnd(stop) // end of input ends the session

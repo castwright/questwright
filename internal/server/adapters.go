@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/event"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/presence"
@@ -63,6 +65,15 @@ func (h *hub) Presence(channel string) presence.Sink {
 	}
 	return networkSink{sink: w.Game, network: h.name}
 }
+
+func (h *hub) Rename(oldNick, newNick string) {
+	ev := event.Event{Kind: event.Nick, Network: h.name, Nick: oldNick, Text: newNick}
+	for _, w := range h.s.networkWorlds[h.name] {
+		w.Game.OnNick(ev)
+	}
+}
+
+func (h *hub) Channels() []string { return slices.Clone(h.s.channels[h.name]) }
 
 // networkSink stamps the adapter's name as the network on presence calls.
 type networkSink struct {

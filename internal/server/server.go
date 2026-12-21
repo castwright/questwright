@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,9 +42,11 @@ type Server struct {
 	worlds []*World
 	byID   map[string]*World
 
-	adapters   []namedAdapter
-	bindings   map[string]*World // bindingKey(network, channel) → world
-	firstWorld map[string]*World // network → its first bound world, for private messages
+	adapters      []namedAdapter
+	bindings      map[string]*World   // bindingKey(network, channel) → world
+	firstWorld    map[string]*World   // network → its first bound world, for private messages
+	networkWorlds map[string][]*World // network → every world bound on it, once each
+	channels      map[string][]string // network → its bound channels, as configured
 
 	restartBase, restartMax time.Duration
 }
@@ -66,6 +69,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 	s := &Server{
 		cfg: cfg, log: log, base: base, byID: map[string]*World{},
 		bindings: map[string]*World{}, firstWorld: map[string]*World{},
+		networkWorlds: map[string][]*World{}, channels: map[string][]string{},
 		restartBase: defaultRestartBase, restartMax: defaultRestartMax,
 	}
 	out := &router{adapters: map[string]adapter.Adapter{}, fallback: logSender{log: log}}
@@ -109,6 +113,10 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 			if s.firstWorld[b.Network] == nil {
 				s.firstWorld[b.Network] = w
 			}
+			if !slices.Contains(s.networkWorlds[b.Network], w) {
+				s.networkWorlds[b.Network] = append(s.networkWorlds[b.Network], w)
+			}
+			s.channels[b.Network] = append(s.channels[b.Network], b.Channel)
 		}
 	}
 	return s, nil

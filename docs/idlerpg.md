@@ -404,8 +404,38 @@ worlds:
 - An adapter that fails (a dropped connection, a bad token) is restarted with
   backoff, from 1s doubling to 1m, while the others keep running.
 
-The adapter types — IRC, Discord, Twitch, YouTube and Kick — land through
-Phase 2. Until then, play a world from your terminal:
+### IRC
+
+```yaml
+adapters:
+  - name: libera
+    type: irc
+    server: "irc.libera.chat:6697"
+    tls: true
+    nick: questwright
+    sasl_user: questwright
+    sasl_password_env: LIBERA_SASL_PASSWORD
+```
+
+| Setting | Default | |
+|---|---|---|
+| `server` | — | `host:port`, required |
+| `tls` | `false` | `insecure_skip_verify: true` for a self-signed test net |
+| `nick`, `user`, `real_name` | `questwright` | |
+| `password_env` | — | server password (`PASS`) |
+| `sasl_user`, `sasl_password_env` | — | SASL PLAIN login |
+| `nickserv_password_env` | — | `IDENTIFY` on connect, for networks without SASL |
+| `rate` | `{burst: 4, per_second: 0.5}` | outbound pacing |
+
+It joins every channel bound to it and rejoins a bound channel after a kick (at
+most every 20 seconds). Channel membership is presence: JOIN and NAMES put an
+enrolled player online; PART, QUIT, KICK and NICK go through the world's
+ruleset, so in `classic` they cost time and in `stream` they're free. If the
+connection drops, everyone goes offline without a penalty until NAMES re-seeds
+them after the reconnect.
+
+Discord, Twitch, YouTube and Kick adapters are on the way. To play a world
+from your terminal instead:
 
 ```sh
 questwright --config questwright.yaml --console default

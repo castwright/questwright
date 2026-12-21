@@ -12,12 +12,17 @@ store: memory
 #   prefix: "questwright:"    # every key starts with this (default questwright:)
 
 # Chat connections. Each adapter's name is the network its messages carry;
-# worlds bind its channels below. The adapter types (irc, discord, twitch,
-# youtube, kick) land through Phase 2 — until then, play with --console.
+# worlds bind its channels below. Types today: irc. Discord, Twitch, YouTube
+# and Kick are on the way. With none configured, play with --console.
 # adapters:
 #   - name: libera
 #     type: irc
-#     ...type-specific settings; secrets via *_env fields
+#     server: "irc.libera.chat:6697"
+#     tls: true
+#     nick: questwright
+#     sasl_user: questwright              # or nickserv_password_env, or neither
+#     sasl_password_env: LIBERA_SASL_PASSWORD
+#     rate: {burst: 4, per_second: 0.5}   # outbound pacing (these are the defaults)
 
 # Each world is its own game: its own heroes, leaderboard, quests and bosses.
 # Accounts (!register / !link) are shared across worlds; heroes aren't.
