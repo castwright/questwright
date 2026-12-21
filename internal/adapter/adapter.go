@@ -7,6 +7,7 @@ package adapter
 import (
 	"context"
 	"log/slog"
+	"net/http"
 
 	"golang.org/x/oauth2"
 
@@ -52,6 +53,12 @@ type Hub interface {
 	// ChannelGrant is the token source for what a streamer granted for
 	// channel's world.
 	ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSource, error)
+}
+
+// Webhooks is an adapter a platform calls back over HTTP (Kick). The server
+// mounts its handler at /hooks/<adapter name>, reachable at http.public_url.
+type Webhooks interface {
+	Webhook() http.Handler
 }
 
 // Factory builds an adapter from its config entry. name is the entry's name

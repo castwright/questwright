@@ -604,7 +604,62 @@ apply for more quota in the Google Cloud console.
 | `min_poll_interval` | `5s` | the shortest gap between chat polls |
 | `rate` | `{burst: 3, per_second: 0.2}` | reply pacing |
 
-A Kick adapter is on the way. To play a world from your terminal instead:
+### Kick
+
+```yaml
+http:
+  public_url: "https://questwright.example"   # must be reachable by Kick, over HTTPS
+adapters:
+  - name: kick
+    type: kick
+worlds:
+  - id: mystream
+    ruleset: stream
+    channels:
+      - network: kick
+        channel: somestreamer      # the slug in kick.com/somestreamer
+connections:
+  providers:
+    kick:
+      client_id: "your-app-client-id"
+      client_secret_env: KICK_CLIENT_SECRET
+```
+
+Kick only delivers chat by **webhook**, so Kick has to be able to reach this
+server. That's no trouble on a hosted server; self-hosting at home needs a
+tunnel (Cloudflare Tunnel, Tailscale Funnel, ngrok) or a reverse proxy with a
+certificate.
+
+1. Create an app in Kick's developer settings. Set its redirect URL to
+   `<public_url>/connect/callback`, switch on webhooks, and set the webhook URL
+   to `<public_url>/hooks/kick` (the last part is the adapter's `name`).
+2. At `/connect`, connect **kick — channel for world …** signed in as each
+   streamer, and optionally **kick — bot account** for the account that
+   talks; without one, replies come from the streamer's account.
+3. On start, each connected channel is subscribed to the events it needs (and
+   only those it isn't subscribed to yet, so a restart doesn't double them).
+
+Every webhook is checked against Kick's RSA signature, refused when older than
+`max_age` (10m), and delivered once even when Kick retries it. Until the
+adapter is running, webhooks get a 503 so Kick tries again later.
+
+| Kick event | In the game |
+|---|---|
+| New sub / renewal | loot for the subscriber |
+| Gifted subs | a loot drop per gift (up to 5) |
+| Kicks gifted | a godsend, bigger with the amount |
+| Follow | nothing |
+
+| Setting | Default | |
+|---|---|---|
+| `max_age` | `10m` | the oldest webhook accepted |
+| `public_key` | fetched from Kick | pin Kick's webhook key (PEM) instead |
+| `rate` | `{burst: 10, per_second: 1}` | reply pacing |
+
+A player's identity is their Kick user ID. Presence is chat activity: use
+`ruleset: stream`.
+
+To play a world from your terminal instead:
 
 ```sh
 questwright --config questwright.yaml --console default
