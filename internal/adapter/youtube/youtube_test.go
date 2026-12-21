@@ -1,0 +1,355 @@
+package youtube
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/server"
+	"github.com/castwright/questwright/presence"
+)
+
+// fakeYouTube is the Data API: channels, liveBroadcasts and liveChat/messages.
+// Tokens: "streamer-token" owns UCstreamer, "bot-token" owns UCbot,
+// "other-token" owns UCother.
+type fakeYouTube struct {
+	srv *httptest.Server
+
+	mu        sync.Mutex
+	live      bool
+	ended     bool
+	backlog   []map[string]any
+	queue     []map[string]any
+	served    int // message pages served
+	discovers map[string]int
+	inserted  []string // "token chatID text"
+}
+
+var owners = map[string]string{"streamer-token": "UCstreamer", "bot-token": "UCbot", "other-token": "UCother"}
+
+func newFakeYouTube(t *testing.T) *fakeYouTube {
+	f := &fakeYouTube{discovers: map[string]int{}}
+	tokenOf := func(r *http.Request) string { return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") }
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /channels", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := owners[tokenOf(r)]
+		if !ok || r.URL.Query().Get("mine") != "true" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]string{{"id": id}}})
+	})
+	mux.HandleFunc("GET /liveBroadcasts", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.discovers[tokenOf(r)]++
+		items := []any{}
+		if f.live && r.URL.Query().Get("broadcastStatus") == "active" {
+			items = append(items, map[string]any{"snippet": map[string]string{"liveChatId": "chat1"}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+	})
+	mux.HandleFunc("GET /liveChat/messages", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.ended {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"message":"ended","errors":[{"reason":"liveChatEnded"}]}}`)
+			return
+		}
+		var items []map[string]any
+		if r.URL.Query().Get("pageToken") == "" {
+			items = f.backlog
+		} else {
+			items, f.queue = f.queue, nil
+		}
+		f.served++
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "nextPageToken": "next", "pollingIntervalMillis": 1})
+	})
+	mux.HandleFunc("POST /liveChat/messages", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Snippet struct {
+				LiveChatID         string `json:"liveChatId"`
+				TextMessageDetails struct {
+					MessageText string `json:"messageText"`
+				} `json:"textMessageDetails"`
+			} `json:"snippet"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.inserted = append(f.inserted, tokenOf(r)+" "+body.Snippet.LiveChatID+" "+body.Snippet.TextMessageDetails.MessageText)
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, `{}`)
+	})
+	f.srv = httptest.NewServer(mux)
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeYouTube) set(fn func(f *fakeYouTube)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
+func (f *fakeYouTube) get(fn func(f *fakeYouTube) bool) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return fn(f)
+}
+
+func item(typ, author, name string, snippet map[string]any) map[string]any {
+	sn := map[string]any{"type": typ}
+	for k, v := range snippet {
+		sn[k] = v
+	}
+	return map[string]any{"snippet": sn, "authorDetails": map[string]string{"channelId": author, "displayName": name}}
+}
+
+func text(author, name, msg string) map[string]any {
+	return item("textMessageEvent", author, name, map[string]any{"displayMessage": msg})
+}
+
+type fakeHub struct {
+	channels []string
+	grants   map[string]string
+	bot      string
+
+	mu     sync.Mutex
+	lines  []chat.Message
+	events []game.StreamEvent
+}
+
+func (h *fakeHub) Deliver(m chat.Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lines = append(h.lines, m)
+}
+
+func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = append(h.events, ev)
+}
+
+func (h *fakeHub) Presence(string) presence.Sink { return nil }
+func (h *fakeHub) Rename(string, string)         {}
+func (h *fakeHub) Channels() []string            { return h.channels }
+
+func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
+	if h.bot == "" {
+		return nil, errors.New("not connected")
+	}
+	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: h.bot}), nil
+}
+
+func (h *fakeHub) ChannelGrant(_ context.Context, ch string) (oauth2.TokenSource, error) {
+	tok, ok := h.grants[ch]
+	if !ok {
+		return nil, errors.New("not connected")
+	}
+	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok}), nil
+}
+
+func (h *fakeHub) snapshot() ([]chat.Message, []game.StreamEvent) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]chat.Message(nil), h.lines...), append([]game.StreamEvent(nil), h.events...)
+}
+
+var _ adapter.Hub = (*fakeHub)(nil)
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func start(t *testing.T, f *fakeYouTube, hub *fakeHub) *Adapter {
+	t.Helper()
+	decode := func(v any) error {
+		c := v.(*Config)
+		c.APIURL = f.srv.URL
+		c.DiscoverInterval = Duration(10 * time.Millisecond)
+		c.MinPollInterval = Duration(5 * time.Millisecond)
+		c.Rate = Rate{Burst: 100, PerSecond: 100}
+		return nil
+	}
+	a, err := New()("youtube", decode, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx, hub) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Run = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("Run didn't return after cancel")
+		}
+	})
+	return a.(*Adapter)
+}
+
+func streamerHub() *fakeHub {
+	return &fakeHub{channels: []string{"UCstreamer"}, grants: map[string]string{"UCstreamer": "streamer-token"}, bot: "bot-token"}
+}
+
+// Offline until the broadcast starts; then chat and paid events come in, the
+// backlog from before we arrived and our own lines don't.
+func TestLiveChatIn(t *testing.T) {
+	f := newFakeYouTube(t)
+	f.set(func(f *fakeYouTube) { f.backlog = []map[string]any{text("UCold", "Old Timer", "from before")} })
+	hub := streamerHub()
+	start(t, f, hub)
+
+	waitFor(t, "a few offline checks", func() bool { return f.get(func(f *fakeYouTube) bool { return f.discovers["streamer-token"] >= 2 }) })
+	f.set(func(f *fakeYouTube) { f.live = true })
+	waitFor(t, "the backlog page", func() bool { return f.get(func(f *fakeYouTube) bool { return f.served >= 1 }) })
+	f.set(func(f *fakeYouTube) {
+		f.queue = []map[string]any{
+			text("UCviewer", "@Some Viewer", "!rpg"),
+			text("UCbot", "questwright", "welcome to the grind"),
+			item("superChatEvent", "UCfan", "Fan", map[string]any{"superChatDetails": map[string]any{"amountMicros": "5000000", "currency": "USD"}}),
+			item("superStickerEvent", "UCfan", "Fan", map[string]any{"superStickerDetails": map[string]any{"amountMicros": "2000000"}}),
+			item("newSponsorEvent", "UCnew", "Newbie", nil),
+			item("membershipGiftingEvent", "UCgift", "Gifter", map[string]any{"membershipGiftingDetails": map[string]any{"giftMembershipsCount": 3}}),
+			item("chatEndedEvent", "UCstreamer", "Streamer", nil),
+		}
+	})
+	waitFor(t, "five events", func() bool { _, e := hub.snapshot(); return len(e) >= 4 })
+	lines, events := hub.snapshot()
+	if len(lines) != 1 {
+		t.Fatalf("lines = %+v; want only the viewer's (backlog and own line skipped)", lines)
+	}
+	if m := lines[0]; m.Channel != "UCstreamer" || m.Nick != "Some_Viewer" || m.Account != "UCviewer" || m.Text != "!rpg" {
+		t.Fatalf("line = %+v", m)
+	}
+	want := []game.StreamEvent{
+		{Kind: game.SuperChat, Channel: "UCstreamer", Actor: "Fan", Account: "UCfan", Amount: 500, Count: 1},
+		{Kind: game.SuperChat, Channel: "UCstreamer", Actor: "Fan", Account: "UCfan", Amount: 200, Count: 1},
+		{Kind: game.Member, Channel: "UCstreamer", Actor: "Newbie", Account: "UCnew", Count: 1},
+		{Kind: game.Gift, Channel: "UCstreamer", Actor: "Gifter", Account: "UCgift", Count: 3},
+	}
+	if len(events) != len(want) {
+		t.Fatalf("events = %+v", events)
+	}
+	for i := range want {
+		if events[i] != want[i] {
+			t.Errorf("event %d = %+v; want %+v", i, events[i], want[i])
+		}
+	}
+}
+
+// Replies go out as the bot to the live chat; with nothing live they're dropped.
+func TestRepliesAsBotWhileLive(t *testing.T) {
+	f := newFakeYouTube(t)
+	a := start(t, f, streamerHub())
+	a.Say("youtube", "UCstreamer", "too early")
+	f.set(func(f *fakeYouTube) { f.live = true })
+	waitFor(t, "live", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.live["UCstreamer"] != nil })
+	a.Say("youtube", "UCstreamer", strings.Repeat("x", 250))
+	waitFor(t, "a reply", func() bool { return f.get(func(f *fakeYouTube) bool { return len(f.inserted) > 0 }) })
+	f.mu.Lock()
+	got := f.inserted
+	f.mu.Unlock()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "bot-token chat1 xxx") || len([]rune(strings.TrimPrefix(got[0], "bot-token chat1 "))) != maxLen {
+		t.Fatalf("inserted = %q; want one clipped reply as the bot (the offline one dropped)", got)
+	}
+}
+
+// Without a bot account, the streamer's grant replies.
+func TestRepliesAsStreamerWithoutBot(t *testing.T) {
+	f := newFakeYouTube(t)
+	hub := streamerHub()
+	hub.bot = ""
+	f.set(func(f *fakeYouTube) { f.live = true })
+	a := start(t, f, hub)
+	waitFor(t, "live", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.live["UCstreamer"] != nil })
+	a.Say("youtube", "UCstreamer", "hi")
+	waitFor(t, "a reply", func() bool { return f.get(func(f *fakeYouTube) bool { return len(f.inserted) > 0 }) })
+	if got := f.inserted[0]; got != "streamer-token chat1 hi" {
+		t.Fatalf("inserted = %q", got)
+	}
+}
+
+// When the chat ends, the adapter goes back to waiting for the next broadcast.
+func TestChatEndGoesBackToWaiting(t *testing.T) {
+	f := newFakeYouTube(t)
+	f.set(func(f *fakeYouTube) { f.live = true })
+	a := start(t, f, streamerHub())
+	waitFor(t, "live", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.live["UCstreamer"] != nil })
+	f.set(func(f *fakeYouTube) { f.ended, f.live = true, false })
+	waitFor(t, "offline again", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.live["UCstreamer"] == nil })
+	n := 0
+	f.set(func(f *fakeYouTube) { n = f.discovers["streamer-token"] })
+	waitFor(t, "more offline checks", func() bool { return f.get(func(f *fakeYouTube) bool { return f.discovers["streamer-token"] > n }) })
+}
+
+// A channel connected with another YouTube account isn't watched; one with no
+// grant is skipped.
+func TestGrantMismatchAndMissing(t *testing.T) {
+	f := newFakeYouTube(t)
+	f.set(func(f *fakeYouTube) { f.live = true })
+	hub := &fakeHub{channels: []string{"UCstreamer", "UCnobody"}, grants: map[string]string{"UCstreamer": "other-token"}}
+	start(t, f, hub)
+	time.Sleep(50 * time.Millisecond)
+	if f.get(func(f *fakeYouTube) bool { return f.discovers["other-token"] > 0 }) {
+		t.Fatal("watched a channel through another account's grant")
+	}
+}
+
+func TestNickOfAndClip(t *testing.T) {
+	for in, want := range map[string]string{"@Some Handle": "Some_Handle", "plain": "plain", "  spaced  out ": "spaced_out"} {
+		if got := nickOf(in); got != want {
+			t.Errorf("nickOf(%q) = %q; want %q", in, got, want)
+		}
+	}
+	if got := []rune(nickOf(strings.Repeat("é", 50))); len(got) != maxNickLen {
+		t.Errorf("long nick kept %d runes", len(got))
+	}
+	if clip("short") != "short" || len([]rune(clip(strings.Repeat("y", 300)))) != maxLen {
+		t.Error("clip")
+	}
+}
+
+func TestConfig(t *testing.T) {
+	cfg, err := server.Parse([]byte("store: memory\nadapters:\n  - {name: yt, type: youtube, discover_interval: 2m, min_poll_interval: 10s}\nworlds: [{id: a}]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Config
+	if err := cfg.Adapters[0].Decode(&c); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.defaults(); err != nil || time.Duration(c.DiscoverInterval) != 2*time.Minute || time.Duration(c.MinPollInterval) != 10*time.Second || c.APIURL != defaultAPIURL {
+		t.Fatalf("config = %+v, %v", c, err)
+	}
+	bad := Config{MinPollInterval: -1}
+	if bad.defaults() == nil {
+		t.Fatal("negative interval accepted")
+	}
+}

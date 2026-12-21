@@ -12,8 +12,8 @@ store: memory
 #   prefix: "questwright:"    # every key starts with this (default questwright:)
 
 # Chat connections. Each adapter's name is the network its messages carry;
-# worlds bind its channels below. Types today: irc, discord and twitch.
-# YouTube and Kick are on the way. With none configured, play with --console.
+# worlds bind its channels below. Types today: irc, discord, twitch and
+# youtube. Kick is on the way. With none configured, play with --console.
 # adapters:
 #   - name: libera
 #     type: irc
@@ -29,6 +29,9 @@ store: memory
 #   - name: twitch
 #     type: twitch                        # sign in at /connect; see connections below
 #     chatters_interval: 1m               # how often lurkers are counted
+#   - name: youtube
+#     type: youtube                       # sign in at /connect; worlds bind channel IDs (UC…)
+#     min_poll_interval: 5s               # raise it to spend less API quota
 
 # Each world is its own game: its own heroes, leaderboard, quests and bosses.
 # Accounts (!register / !link) are shared across worlds; heroes aren't.
