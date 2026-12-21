@@ -1,0 +1,222 @@
+// Package presence decides who is "here" in a world right now. A Source watches
+// some signal — channel membership, chat activity, later a watch-page heartbeat
+// — and tells a Sink when an identity becomes present or absent. The game is the
+// Sink and doesn't care which signal it came from.
+//
+// One Sink is one world: wire each world's sources to that world's game.
+package presence
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/event"
+)
+
+// AbsentReason says why an identity stopped being present. Rulesets price them
+// differently: classic penalizes part, quit and kick, and nothing penalizes a
+// timeout.
+type AbsentReason int
+
+const (
+	Part    AbsentReason = iota // left the channel
+	Quit                        // disconnected from the network
+	Kick                        // removed by someone else
+	Timeout                     // went quiet or away without doing anything penalty-worthy
+)
+
+// String renders the reason for logs and tests.
+func (r AbsentReason) String() string {
+	switch r {
+	case Part:
+		return "part"
+	case Quit:
+		return "quit"
+	case Kick:
+		return "kick"
+	case Timeout:
+		return "timeout"
+	default:
+		return "unknown"
+	}
+}
+
+// Sink receives presence changes for one world.
+type Sink interface {
+	// Present says (network, nick) is here now. account is the verified
+	// account when known; channel is where they were seen.
+	Present(network, nick, account, channel string)
+	// Absent says (network, nick) is gone, and why.
+	Absent(network, nick string, reason AbsentReason)
+}
+
+// Source feeds a Sink until ctx is cancelled. Run returns nil on cancel.
+type Source interface {
+	Run(ctx context.Context, sink Sink) error
+}
+
+// sinkSlot holds the currently attached Sink, or nothing.
+type sinkSlot struct{ v atomic.Pointer[Sink] }
+
+func (s *sinkSlot) get() Sink {
+	if p := s.v.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// attach sets sink and returns a func that clears it, but only if it's still
+// the one attached.
+func (s *sinkSlot) attach(sink Sink) (detach func()) {
+	p := &sink
+	s.v.Store(p)
+	return func() { s.v.CompareAndSwap(p, nil) }
+}
+
+// Channel is today's IRC behavior: being in the channel is being present. It
+// turns the dispatcher's Join, Present, Part, Quit and Kick events into Sink
+// calls. Nick changes aren't presence and stay with the chat layer.
+type Channel struct{ slot sinkSlot }
+
+// NewChannel subscribes to d. Events are dropped until a Sink is attached.
+func NewChannel(d *event.Dispatcher) *Channel {
+	c := &Channel{}
+	for _, k := range []event.Kind{event.Join, event.Present, event.Part, event.Quit, event.Kick} {
+		d.On(k, c.handle)
+	}
+	return c
+}
+
+func (c *Channel) handle(ev event.Event) {
+	sink := c.slot.get()
+	if sink == nil {
+		return
+	}
+	switch ev.Kind {
+	case event.Join, event.Present:
+		sink.Present(ev.Network, ev.Nick, ev.Account, ev.Channel)
+	case event.Part:
+		sink.Absent(ev.Network, ev.Nick, Part)
+	case event.Quit:
+		sink.Absent(ev.Network, ev.Nick, Quit)
+	case event.Kick:
+		sink.Absent(ev.Network, ev.Nick, Kick)
+	}
+}
+
+// Attach delivers events to sink until the returned detach is called. Events
+// are delivered synchronously on the emitter's goroutine.
+func (c *Channel) Attach(sink Sink) (detach func()) { return c.slot.attach(sink) }
+
+// Run attaches sink and blocks until ctx is cancelled.
+func (c *Channel) Run(ctx context.Context, sink Sink) error {
+	detach := c.Attach(sink)
+	defer detach()
+	<-ctx.Done()
+	return nil
+}
+
+// Activity treats talking as being present: anyone who spoke within the window
+// is here, and they go absent with reason Timeout after a window of silence.
+// Feed it every channel message with Observe.
+type Activity struct {
+	window     time.Duration
+	now        func() time.Time
+	sweepEvery time.Duration
+
+	slot sinkSlot
+	mu   sync.Mutex
+	seen map[string]*speaker
+}
+
+type speaker struct {
+	network, nick string
+	last          time.Time
+}
+
+// NewActivity returns a chat-activity source with the given window. now is the
+// clock (time.Now in production, a fake in tests).
+func NewActivity(window time.Duration, now func() time.Time) *Activity {
+	every := window / 10
+	if every < time.Second {
+		every = time.Second
+	}
+	return &Activity{window: window, now: now, sweepEvery: every, seen: map[string]*speaker{}}
+}
+
+// Observe records a channel message. A speaker who wasn't present becomes
+// present; one who was has their window reset. Private and empty messages
+// don't count.
+func (a *Activity) Observe(msg chat.Message) {
+	if msg.Private || msg.Text == "" {
+		return
+	}
+	key := strings.ToLower(msg.Network) + "|" + strings.ToLower(msg.Nick)
+	a.mu.Lock()
+	sp, ok := a.seen[key]
+	if ok {
+		sp.last = a.now()
+		a.mu.Unlock()
+		return
+	}
+	sink := a.slot.get()
+	if sink == nil {
+		a.mu.Unlock()
+		return
+	}
+	a.seen[key] = &speaker{network: msg.Network, nick: msg.Nick, last: a.now()}
+	a.mu.Unlock()
+	sink.Present(msg.Network, msg.Nick, msg.Account, msg.Channel)
+}
+
+// Sweep marks absent everyone whose last message is a full window old.
+func (a *Activity) Sweep() {
+	sink := a.slot.get()
+	if sink == nil {
+		return
+	}
+	now := a.now()
+	var gone []*speaker
+	a.mu.Lock()
+	for k, sp := range a.seen {
+		if now.Sub(sp.last) >= a.window {
+			gone = append(gone, sp)
+			delete(a.seen, k)
+		}
+	}
+	a.mu.Unlock()
+	for _, sp := range gone {
+		sink.Absent(sp.network, sp.nick, Timeout)
+	}
+}
+
+// Attach delivers presence changes to sink until the returned detach is
+// called. Call Sweep yourself, or use Run.
+func (a *Activity) Attach(sink Sink) (detach func()) { return a.slot.attach(sink) }
+
+func (a *Activity) attached() bool { return a.slot.get() != nil }
+
+// Run attaches sink and sweeps on a ticker until ctx is cancelled.
+func (a *Activity) Run(ctx context.Context, sink Sink) error {
+	detach := a.Attach(sink)
+	defer detach()
+	t := time.NewTicker(a.sweepEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			a.Sweep()
+		}
+	}
+}
+
+var (
+	_ Source = (*Channel)(nil)
+	_ Source = (*Activity)(nil)
+)

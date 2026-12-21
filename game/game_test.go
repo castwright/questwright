@@ -11,6 +11,7 @@ import (
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/event"
+	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 )
 
@@ -53,6 +54,14 @@ func newMgrOn(st store.Store) (*Manager, *recorder, store.Store) {
 	m := New(st, r, nil, time.Second, time.Second, time.Hour, time.Hour, log)
 	m.rng = rand.New(rand.NewSource(1)) // deterministic for item rolls
 	return m, r, st
+}
+
+// channelSource wires m to a channel-membership presence source, the way an IRC
+// world runs, and returns the dispatcher to emit membership events on.
+func channelSource(m *Manager) *event.Dispatcher {
+	d := event.New()
+	presence.NewChannel(d).Attach(m)
+	return d
 }
 
 func TestEnrollThenStatus(t *testing.T) {
@@ -98,7 +107,7 @@ func TestTalkingPenalizes(t *testing.T) {
 func TestLeavingStopsProgress(t *testing.T) {
 	m, r, st := newMgr()
 	m.Handle(chanMsg("alice", "!rpg")) // online
-	m.OnLeave(event.Event{Network: "net", Nick: "alice"})
+	m.Absent("net", "alice", presence.Timeout)
 	m.Tick() // alice is offline -> no progress
 	if r.has("attained level") {
 		t.Fatal("an offline player must not level up")
@@ -236,14 +245,7 @@ func TestLeavePenalties(t *testing.T) {
 			ctx := context.Background()
 			m.Handle(chanMsg("alice", "!rpg"))
 			st.HSet(ctx, sheetKey("net|alice"), "ttl", 1000)
-			switch c.ev.Kind {
-			case event.Part:
-				m.OnPart(c.ev)
-			case event.Quit:
-				m.OnQuit(c.ev)
-			case event.Kick:
-				m.OnKick(c.ev)
-			}
+			channelSource(m).Emit(c.ev)
 			if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); s["ttl"] != 1000+c.penalty {
 				t.Fatalf("%s: ttl = %d; want %d", c.name, s["ttl"], 1000+c.penalty)
 			}
@@ -271,13 +273,13 @@ func TestNickPenaltyAndFollow(t *testing.T) {
 func TestPresenceSeedsOnline(t *testing.T) {
 	m, r, _ := newMgr()
 	m.Handle(chanMsg("alice", "!rpg")) // enroll alice
-	m.OnLeave(event.Event{Network: "net", Nick: "alice"})
+	m.Absent("net", "alice", presence.Timeout)
 	m.Tick() // offline → no progress
 	if r.has("attained level") {
 		t.Fatal("alice should not progress while offline")
 	}
 	// A NAMES sweep re-seeds her as present without a rejoin or a message.
-	m.OnPresent(event.Event{Kind: event.Present, Network: "net", Channel: "#chan", Nick: "alice"})
+	channelSource(m).Emit(event.Event{Kind: event.Present, Network: "net", Channel: "#chan", Nick: "alice"})
 	// Tick until she levels — a random event can add time on any single tick, so
 	// don't depend on the very first one landing the level-up.
 	for i := 0; i < 8 && !r.has("attained level"); i++ {
@@ -291,7 +293,7 @@ func TestPresenceSeedsOnline(t *testing.T) {
 func TestPresenceIgnoresUnenrolled(t *testing.T) {
 	m, _, _ := newMgr()
 	// nobody enrolled; a NAMES sweep must not online a non-player.
-	m.OnPresent(event.Event{Kind: event.Present, Network: "net", Channel: "#chan", Nick: "stranger"})
+	channelSource(m).Emit(event.Event{Kind: event.Present, Network: "net", Channel: "#chan", Nick: "stranger"})
 	if _, ok := m.onlinePlayer("net", "stranger"); ok {
 		t.Fatal("a non-enrolled nick must not be marked online by a NAMES seed")
 	}
@@ -362,7 +364,7 @@ func TestQuestFailsOnPart(t *testing.T) {
 	enrollOnline(m, "alice")
 	enrollOnline(m, "bob")
 	m.startQuest(ctx)
-	m.OnPart(event.Event{Kind: event.Part, Network: "net", Nick: "alice"})
+	channelSource(m).Emit(event.Event{Kind: event.Part, Network: "net", Nick: "alice"})
 	if m.quest != nil {
 		t.Fatal("a quester parting must ruin the quest")
 	}
