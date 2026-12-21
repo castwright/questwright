@@ -13,6 +13,7 @@ import (
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/presence"
 )
 
@@ -73,7 +74,8 @@ func TestLimiterBurstThenPace(t *testing.T) {
 	}
 }
 
-type nopHub struct{}
+// nopHub ignores everything; methods it doesn't define panic if called.
+type nopHub struct{ adapter.Hub }
 
 func (nopHub) Deliver(chat.Message)          {}
 func (nopHub) StreamEvent(game.StreamEvent)  {}

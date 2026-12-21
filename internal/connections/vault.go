@@ -1,0 +1,134 @@
+// Package connections holds the OAuth tokens a streamer grants when they
+// connect a channel, and the bot accounts' own tokens. Tokens are encrypted at
+// rest, refreshed before they expire, and saved again when they change.
+package connections
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/castwright/questwright/store"
+)
+
+// ErrNoKey means no encryption key is configured, so tokens can't be stored.
+var ErrNoKey = errors.New("no secrets key: set secrets_key_env to an environment variable holding a base64 32-byte key")
+
+// Token is one stored grant.
+type Token struct {
+	AccessToken  string    `json:"access_token"`
+	RefreshToken string    `json:"refresh_token,omitempty"`
+	TokenType    string    `json:"token_type,omitempty"`
+	Expiry       time.Time `json:"expiry,omitzero"`
+	Scopes       []string  `json:"scopes,omitempty"`
+}
+
+// ParseKey decodes a base64 (standard or URL, padded or not) 32-byte key.
+func ParseKey(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, ErrNoKey
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if k, err := enc.DecodeString(s); err == nil {
+			if len(k) != 32 {
+				return nil, fmt.Errorf("secrets key is %d bytes; want 32 (e.g. `openssl rand -base64 32`)", len(k))
+			}
+			return k, nil
+		}
+	}
+	return nil, errors.New("secrets key isn't base64")
+}
+
+// Vault stores tokens in a store, sealed with AES-256-GCM. Each token is bound
+// to its storage key, so a sealed token copied to another slot won't open.
+type Vault struct {
+	st   store.Store
+	aead cipher.AEAD
+}
+
+// NewVault seals tokens with key (32 bytes) into st.
+func NewVault(st store.Store, key []byte) (*Vault, error) {
+	if len(key) == 0 {
+		return nil, ErrNoKey
+	}
+	aead, err := newAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	return &Vault{st: st, aead: aead}, nil
+}
+
+func newAEAD(key []byte) (cipher.AEAD, error) {
+	if len(key) != 32 {
+		return nil, fmt.Errorf("secrets key is %d bytes; want 32", len(key))
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// WorldKey is where a world's grant for an adapter lives: under the world's
+// prefix, so it goes wherever the world's state goes.
+func WorldKey(world, adapter string) string { return store.WorldPrefix(world) + "conn:" + adapter }
+
+// BotKey is where an adapter's own bot-account grant lives.
+func BotKey(adapter string) string { return "conn:bot:" + adapter }
+
+// Put seals t and stores it at key.
+func (v *Vault) Put(ctx context.Context, key string, t Token) error {
+	plain, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	return v.st.SetStr(ctx, key, seal(v.aead, plain, []byte(key)))
+}
+
+// Get opens the token at key. ok is false when there's none.
+func (v *Vault) Get(ctx context.Context, key string) (t Token, ok bool, err error) {
+	sealed, err := v.st.GetStr(ctx, key)
+	if err != nil || sealed == "" {
+		return Token{}, false, err
+	}
+	plain, err := open(v.aead, sealed, []byte(key))
+	if err != nil {
+		return Token{}, false, fmt.Errorf("token at %s: %w", key, err)
+	}
+	if err := json.Unmarshal(plain, &t); err != nil {
+		return Token{}, false, fmt.Errorf("token at %s: %w", key, err)
+	}
+	return t, true, nil
+}
+
+// Delete forgets the token at key.
+func (v *Vault) Delete(ctx context.Context, key string) error { return v.st.Del(ctx, key) }
+
+// seal returns base64(nonce ‖ ciphertext) with ad as additional data.
+func seal(aead cipher.AEAD, plain, ad []byte) string {
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		panic(err) // crypto/rand doesn't fail on supported platforms
+	}
+	return base64.RawURLEncoding.EncodeToString(aead.Seal(nonce, nonce, plain, ad))
+}
+
+func open(aead cipher.AEAD, sealed string, ad []byte) ([]byte, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(sealed)
+	if err != nil || len(raw) < aead.NonceSize() {
+		return nil, errors.New("not a sealed value")
+	}
+	plain, err := aead.Open(nil, raw[:aead.NonceSize()], raw[aead.NonceSize():], ad)
+	if err != nil {
+		return nil, errors.New("can't decrypt: wrong key, or it was moved or tampered with")
+	}
+	return plain, nil
+}

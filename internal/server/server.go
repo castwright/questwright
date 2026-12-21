@@ -16,6 +16,7 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
@@ -49,6 +50,10 @@ type Server struct {
 	channels      map[string][]string // network → its bound channels, as configured
 
 	restartBase, restartMax time.Duration
+
+	vault     *connections.Vault              // nil without connections configured
+	providers map[string]connections.Provider // adapter name → its OAuth app
+	flow      *connections.Flow
 }
 
 type namedAdapter struct {
@@ -71,6 +76,10 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		bindings: map[string]*World{}, firstWorld: map[string]*World{},
 		networkWorlds: map[string][]*World{}, channels: map[string][]string{},
 		restartBase: defaultRestartBase, restartMax: defaultRestartMax,
+	}
+	if err := s.setupConnections(); err != nil {
+		_ = base.Close()
+		return nil, err
 	}
 	out := &router{adapters: map[string]adapter.Adapter{}, fallback: logSender{log: log}}
 	for i := range cfg.Adapters {
@@ -157,6 +166,11 @@ func (s *Server) Handler() http.Handler {
 	for _, w := range s.worlds {
 		prefix := "/w/" + w.ID
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, rpgweb.NewAt(w.Store, prefix).Handler()))
+	}
+	if s.flow != nil {
+		h := s.flow.Handler()
+		mux.Handle("/connect", h)
+		mux.Handle("/connect/", h)
 	}
 	return mux
 }

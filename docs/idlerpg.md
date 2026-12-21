@@ -461,6 +461,42 @@ worlds:
   hero online except `!rpg`.
 - `/me`-style lines come out in italics. Other bots' messages are ignored.
 
+### Connecting accounts
+
+Twitch, YouTube and Kick need a sign-in: once for the bot account that chats,
+and once for each streamer's channel, to grant what the game reads (subs,
+raids, cheers, who's watching). Nobody installs anything; it's a one-time
+"allow" on the platform's own page.
+
+```yaml
+http:
+  public_url: "https://questwright.example"
+connections:
+  secrets_key_env: QUESTWRIGHT_SECRETS_KEY   # openssl rand -base64 32
+  admin_token_env: QUESTWRIGHT_ADMIN_TOKEN
+  providers:
+    twitch:
+      client_id: "your-app-client-id"
+      client_secret_env: TWITCH_CLIENT_SECRET
+```
+
+1. Register an app with the platform and set its redirect URL to
+   `<public_url>/connect/callback`.
+2. Open `<public_url>/connect`, pick what to connect — an adapter's bot
+   account, or a world's channel on it — enter the admin token, and sign in.
+3. The grant is stored encrypted (AES-256-GCM, with the secrets key) under the
+   world it belongs to, refreshed five minutes before it expires, and saved
+   again whenever it changes. If a refresh is refused (the grant was revoked),
+   the adapter logs that it needs reconnecting: run step 2 again.
+
+- Without the secrets key or the admin token, the server won't start: there'd
+  be nowhere safe to put a grant, or nothing guarding the page.
+- Each provider's scopes default to what its adapter needs (`bot_scopes`,
+  `channel_scopes` override them). The sign-in uses PKCE, and the round trip
+  is tied to the browser that started it by a short-lived encrypted cookie.
+- Losing the secrets key means signing everything in again. Keep it with your
+  other secrets, not in the config file.
+
 Twitch, YouTube and Kick adapters are on the way. To play a world from your
 terminal instead:
 
