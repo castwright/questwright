@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/castwright/questwright/compare/v0.4.0...v0.5.0) (2026-12-21)
+
+
+### Features
+
+* **server:** adapter framework and channel routing ([ebcf004](https://github.com/castwright/questwright/commit/ebcf00401b7e4b76086c808f8a1a3d586ffd4add))
+* **server:** adapter framework and channel routing ([63554f8](https://github.com/castwright/questwright/commit/63554f81c5309ed708bf102a4f39dedf3b7e72cb))
+
 ## [0.4.0](https://github.com/castwright/questwright/compare/v0.3.0...v0.4.0) (2026-12-21)
 
 
