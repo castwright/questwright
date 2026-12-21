@@ -36,7 +36,8 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
 - `presence` — who's here in a world: channel membership or chat activity, fed to the game.
 
 The server is `cmd/questwright`: every configured world, each world's
-dashboard at `/w/<id>/`, and `/healthz`. There are no chat adapters yet, so
+dashboard at `/w/<id>/`, and `/healthz`. Chat comes in through adapters bound
+to each world's channels; the platform adapters are on their way, so for now
 `--console <world>` plays a world from your terminal:
 
 ```bash

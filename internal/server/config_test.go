@@ -117,3 +117,98 @@ func TestExampleConfigParses(t *testing.T) {
 		t.Fatalf("example config: %v", err)
 	}
 }
+
+const adapterConfig = `
+store: memory
+adapters:
+  - name: libera
+    type: irc
+    server: irc.libera.chat:6697
+    sasl_password_env: LIBERA_PASS
+  - name: twitch-main
+    type: twitch
+worlds:
+  - id: default
+    channels:
+      - network: libera
+        channel: "#idlerpg"
+  - id: stream-1
+    ruleset: stream
+    channels:
+      - {network: twitch-main, channel: somestreamer}
+      - {network: libera, channel: "#stream-1"}
+`
+
+func TestParseAdaptersAndBindings(t *testing.T) {
+	cfg, err := Parse([]byte(adapterConfig))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(cfg.Adapters) != 2 || cfg.Adapters[0].Name != "libera" || cfg.Adapters[0].Type != "irc" ||
+		cfg.Adapters[1].Name != "twitch-main" || cfg.Adapters[1].Type != "twitch" {
+		t.Fatalf("adapters = %+v", cfg.Adapters)
+	}
+	var irc struct {
+		Server          string `yaml:"server"`
+		SASLPasswordEnv string `yaml:"sasl_password_env"`
+	}
+	if err := cfg.Adapters[0].Decode(&irc); err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if irc.Server != "irc.libera.chat:6697" || irc.SASLPasswordEnv != "LIBERA_PASS" {
+		t.Errorf("irc settings = %+v", irc)
+	}
+	var tight struct {
+		Server string `yaml:"server"`
+	}
+	if err := cfg.Adapters[0].Decode(&tight); err == nil || !strings.Contains(err.Error(), "sasl_password_env") {
+		t.Errorf("Decode into a narrower type = %v; want an unknown-field error", err)
+	}
+	if err := cfg.Adapters[1].Decode(nil); err != nil {
+		t.Errorf("Decode(nil) on an adapter with no settings = %v", err)
+	}
+	if err := cfg.Adapters[0].Decode(nil); err == nil {
+		t.Error("Decode(nil) on an adapter with settings should fail: they'd be ignored")
+	}
+	if got := cfg.Worlds[1].Channels; len(got) != 2 || got[0] != (ChannelBinding{Network: "twitch-main", Channel: "somestreamer"}) {
+		t.Errorf("stream-1 channels = %+v", got)
+	}
+}
+
+func TestParseRejectsBadAdapters(t *testing.T) {
+	head := "store: memory\n"
+	cases := map[string]struct{ yaml, want string }{
+		"adapter without name":    {head + "adapters:\n  - type: irc\nworlds:\n  - id: a\n", "name"},
+		"adapter without type":    {head + "adapters:\n  - name: x\nworlds:\n  - id: a\n", "type"},
+		"bad adapter name":        {head + "adapters:\n  - {name: Libera Chat, type: irc}\nworlds:\n  - id: a\n", "Libera Chat"},
+		"duplicate adapter name":  {head + "adapters:\n  - {name: x, type: irc}\n  - {name: x, type: irc}\nworlds:\n  - id: a\n", "duplicate adapter"},
+		"binding to no adapter":   {head + "worlds:\n  - id: a\n    channels:\n      - {network: ghost, channel: \"#a\"}\n", "ghost"},
+		"binding without channel": {head + "adapters:\n  - {name: x, type: irc}\nworlds:\n  - id: a\n    channels:\n      - {network: x}\n", "channel"},
+		"channel bound twice":     {head + "adapters:\n  - {name: x, type: irc}\nworlds:\n  - id: a\n    channels:\n      - {network: x, channel: \"#a\"}\n  - id: b\n    channels:\n      - {network: x, channel: \"#A\"}\n", "already bound"},
+		"adapter not a mapping":   {head + "adapters:\n  - irc\nworlds:\n  - id: a\n", "mapping"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(c.yaml))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Parse error = %v; want it to mention %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestAddAdapter(t *testing.T) {
+	cfg, err := Parse([]byte(adapterConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.AddAdapter(AdapterConfig{Name: "console", Type: "console"}, "default", "#default"); err != nil {
+		t.Fatalf("AddAdapter: %v", err)
+	}
+	if err := cfg.AddAdapter(AdapterConfig{Name: "console", Type: "console"}, "stream-1", "#x"); err == nil {
+		t.Error("a second adapter named console should be rejected")
+	}
+	if err := cfg.AddAdapter(AdapterConfig{Name: "other", Type: "console"}, "nope", "#x"); err == nil {
+		t.Error("binding to a missing world should be rejected")
+	}
+}

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -20,10 +22,11 @@ import (
 // Config is questwright.yaml. Secrets never live in it: *_env fields name the
 // environment variable that holds one.
 type Config struct {
-	Store    StoreConfig    `yaml:"store"`
-	Worlds   []WorldConfig  `yaml:"worlds"`
-	Presence PresenceConfig `yaml:"presence"`
-	HTTP     HTTPConfig     `yaml:"http"`
+	Store    StoreConfig     `yaml:"store"`
+	Adapters []AdapterConfig `yaml:"adapters"`
+	Worlds   []WorldConfig   `yaml:"worlds"`
+	Presence PresenceConfig  `yaml:"presence"`
+	HTTP     HTTPConfig      `yaml:"http"`
 }
 
 // StoreConfig is either the scalar `memory` or a Redis mapping.
@@ -65,6 +68,85 @@ type WorldConfig struct {
 	BaseTTL       Duration `yaml:"base_ttl"`
 	QuestInterval Duration `yaml:"quest_interval"`
 	QuestDuration Duration `yaml:"quest_duration"`
+	// Channels this world plays in. A channel belongs to one world only.
+	Channels []ChannelBinding `yaml:"channels"`
+}
+
+// ChannelBinding puts one channel of one adapter in a world. Network is the
+// adapter's name.
+type ChannelBinding struct {
+	Network string `yaml:"network"`
+	Channel string `yaml:"channel"`
+}
+
+// AdapterConfig is one entry under `adapters:`: a name (which becomes the
+// network on its messages), a type, and the type's own settings, which the
+// type's factory decodes with Decode.
+type AdapterConfig struct {
+	Name string
+	Type string
+
+	settings *yaml.Node // the entry minus name and type; nil when built in code
+}
+
+// UnmarshalYAML splits name and type from the type-specific settings.
+func (a *AdapterConfig) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: an adapter is a mapping with name and type", n.Line)
+	}
+	rest := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		switch k.Value {
+		case "name":
+			a.Name = v.Value
+		case "type":
+			a.Type = v.Value
+		default:
+			rest.Content = append(rest.Content, k, v)
+		}
+	}
+	a.settings = rest
+	return nil
+}
+
+// Decode strictly decodes the adapter's type-specific settings into v. With v
+// nil it insists there are none, so a setting the type doesn't read is an
+// error rather than silently ignored.
+func (a *AdapterConfig) Decode(v any) error {
+	if v == nil {
+		v = &struct{}{}
+	}
+	n := a.settings
+	if n == nil {
+		n = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	}
+	if err := decodeStrict(n, v); err != nil {
+		return fmt.Errorf("adapter %s (%s): %w", a.Name, a.Type, err)
+	}
+	return nil
+}
+
+// AddAdapter adds an adapter built in code (the console) and binds channel to
+// world, with the same checks a config file gets.
+func (c *Config) AddAdapter(a AdapterConfig, world, channel string) error {
+	var w *WorldConfig
+	for i := range c.Worlds {
+		if c.Worlds[i].ID == world {
+			w = &c.Worlds[i]
+		}
+	}
+	if w == nil {
+		return fmt.Errorf("no world %q", world)
+	}
+	c.Adapters = append(c.Adapters, a)
+	w.Channels = append(w.Channels, ChannelBinding{Network: a.Name, Channel: channel})
+	if err := c.validateAdapters(); err != nil {
+		c.Adapters = c.Adapters[:len(c.Adapters)-1]
+		w.Channels = w.Channels[:len(w.Channels)-1]
+		return err
+	}
+	return nil
 }
 
 // PresenceConfig tunes the chat-activity presence source.
@@ -176,6 +258,9 @@ func (c *Config) validate() error {
 			}
 		}
 	}
+	if err := c.validateAdapters(); err != nil {
+		return err
+	}
 	if c.Presence.ChatActivityWindow < 0 {
 		return errors.New("presence: chat_activity_window must not be negative")
 	}
@@ -184,6 +269,50 @@ func (c *Config) validate() error {
 	}
 	if c.HTTP.Addr == "" {
 		c.HTTP.Addr = defaultAddr
+	}
+	return nil
+}
+
+var validAdapterName = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+
+// bindingKey is how a channel is looked up: network plus the channel folded
+// to lower case (IRC and Twitch channel names are case-insensitive).
+func bindingKey(network, channel string) string {
+	return network + "\x00" + strings.ToLower(channel)
+}
+
+func (c *Config) validateAdapters() error {
+	names := map[string]bool{}
+	for i, a := range c.Adapters {
+		switch {
+		case a.Name == "":
+			return fmt.Errorf("adapters[%d]: name is required", i)
+		case !validAdapterName.MatchString(a.Name):
+			return fmt.Errorf("adapters[%d]: name %q: want 1-32 of [a-z0-9-]", i, a.Name)
+		case a.Type == "":
+			return fmt.Errorf("adapters[%d] (%s): type is required", i, a.Name)
+		case names[a.Name]:
+			return fmt.Errorf("adapters[%d]: duplicate adapter name %q", i, a.Name)
+		}
+		names[a.Name] = true
+	}
+	bound := map[string]string{}
+	for _, w := range c.Worlds {
+		for j, b := range w.Channels {
+			switch {
+			case b.Network == "":
+				return fmt.Errorf("worlds (%s): channels[%d]: network is required", w.ID, j)
+			case !names[b.Network]:
+				return fmt.Errorf("worlds (%s): channels[%d]: no adapter named %q", w.ID, j, b.Network)
+			case b.Channel == "":
+				return fmt.Errorf("worlds (%s): channels[%d]: channel is required", w.ID, j)
+			}
+			k := bindingKey(b.Network, b.Channel)
+			if other, ok := bound[k]; ok {
+				return fmt.Errorf("worlds (%s): %s %s is already bound to world %s", w.ID, b.Network, b.Channel, other)
+			}
+			bound[k] = w.ID
+		}
 	}
 	return nil
 }

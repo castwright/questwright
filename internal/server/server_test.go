@@ -132,12 +132,12 @@ func TestConsolePlaysAStreamWorld(t *testing.T) {
 	inR, inW := io.Pipe()
 	con := NewConsole(inR, out, "hero", "default")
 
-	srv, err := New(testConfig("stream"), func(world string) Sender {
-		if world == "default" {
-			return con
-		}
-		return nil
-	}, quietLog())
+	cfg := testConfig("stream")
+	types, err := AddConsole(cfg, con)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(cfg, types, quietLog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +146,6 @@ func TestConsolePlaysAStreamWorld(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
 	go func() { runDone <- srv.Run(ctx) }()
-	conDone := make(chan error, 1)
-	go func() { conDone <- con.Run(ctx, srv.Deliver) }()
 
 	_, _ = io.WriteString(inW, "!rpg\n")
 	waitFor(t, "enrollment", func() bool { return strings.Contains(out.String(), "welcome to the grind") })
@@ -173,8 +171,5 @@ func TestConsolePlaysAStreamWorld(t *testing.T) {
 	_ = inW.Close()
 	if err := <-runDone; err != nil {
 		t.Fatalf("Run = %v; want nil on cancel", err)
-	}
-	if err := <-conDone; err != nil {
-		t.Fatalf("console Run = %v; want nil", err)
 	}
 }
