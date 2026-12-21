@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/castwright/questwright/compare/v0.2.0...v0.3.0) (2026-12-21)
+
+
+### Features
+
+* **game:** per-world rulesets ([5c98878](https://github.com/castwright/questwright/commit/5c98878c43cbfdcaf3bc4170c34ff67157603109))
+
 ## [0.2.0](https://github.com/castwright/questwright/compare/v0.1.0...v0.2.0) (2026-12-21)
 
 
