@@ -1,0 +1,347 @@
+// Package youtube is questwright's YouTube adapter. A world binds a YouTube
+// channel by its channel ID; while that channel is live, the adapter reads the
+// broadcast's live chat, hands Super Chats, Super Stickers and memberships to
+// the game as stream events, and answers in the chat.
+//
+// It needs the streamer's channel grant (from /connect) to find their live
+// broadcast and read its chat. Replies go out as the bot account if one is
+// connected, else as the streamer. Reading polls the chat at the interval
+// YouTube asks for; every poll and every reply spends API quota, so keep an
+// eye on the project's quota in the Google Cloud console.
+package youtube
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/oauth2"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/adapter/pace"
+)
+
+// Config is a `youtube` adapter's settings.
+type Config struct {
+	// DiscoverInterval is how often an offline channel is checked for a live
+	// broadcast. Default 1m.
+	DiscoverInterval Duration `yaml:"discover_interval"`
+	// MinPollInterval is the shortest gap between chat polls, whatever YouTube
+	// suggests. Default 5s; raise it to save quota.
+	MinPollInterval Duration `yaml:"min_poll_interval"`
+	Rate            Rate     `yaml:"rate"`
+	APIURL          string   `yaml:"api_url"` // for tests
+}
+
+// Rate paces replies, which cost the most quota.
+type Rate struct {
+	Burst     int     `yaml:"burst"`
+	PerSecond float64 `yaml:"per_second"`
+}
+
+// Duration is a time.Duration written as "60s".
+type Duration time.Duration
+
+// UnmarshalYAML parses a Go duration.
+func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
+	v, err := time.ParseDuration(n.Value)
+	if err != nil {
+		return fmt.Errorf("line %d: duration %q: want e.g. 60s", n.Line, n.Value)
+	}
+	*d = Duration(v)
+	return nil
+}
+
+const (
+	defaultAPIURL = "https://www.googleapis.com/youtube/v3"
+	maxLen        = 200 // YouTube's live chat message limit
+	outboxSize    = 256
+	errorBackoff  = 30 * time.Second
+	maxNickLen    = 32
+	microsPerCent = 10_000
+)
+
+func (c *Config) defaults() error {
+	if c.DiscoverInterval < 0 || c.MinPollInterval < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
+		return errors.New("durations and rates must not be negative")
+	}
+	if c.DiscoverInterval == 0 {
+		c.DiscoverInterval = Duration(time.Minute)
+	}
+	if c.MinPollInterval == 0 {
+		c.MinPollInterval = Duration(5 * time.Second)
+	}
+	if c.Rate.Burst == 0 {
+		c.Rate.Burst = 3
+	}
+	if c.Rate.PerSecond == 0 {
+		c.Rate.PerSecond = 0.2
+	}
+	if c.APIURL == "" {
+		c.APIURL = defaultAPIURL
+	}
+	return nil
+}
+
+// New returns the `youtube` adapter type.
+func New() adapter.Factory {
+	return func(name string, decode func(any) error, log *slog.Logger) (adapter.Adapter, error) {
+		var cfg Config
+		if err := decode(&cfg); err != nil {
+			return nil, err
+		}
+		if err := cfg.defaults(); err != nil {
+			return nil, fmt.Errorf("adapter %s (youtube): %w", name, err)
+		}
+		return &Adapter{name: name, cfg: cfg, log: log, http: &http.Client{Timeout: 20 * time.Second},
+			out: make(chan outMsg, outboxSize), live: map[string]*liveChat{}}, nil
+	}
+}
+
+type outMsg struct{ channel, text string }
+
+// liveChat is a channel's current broadcast chat.
+type liveChat struct {
+	id     string // liveChatId
+	sender *api   // who replies: the bot if connected, else the streamer
+	self   string // the sender's channel ID, to skip our own lines
+}
+
+// Adapter is one YouTube connection and the channels it watches.
+type Adapter struct {
+	name string
+	cfg  Config
+	log  *slog.Logger
+	http *http.Client
+	out  chan outMsg
+
+	mu   sync.Mutex
+	live map[string]*liveChat // channel ID → its chat, while live
+}
+
+var _ adapter.Adapter = (*Adapter)(nil)
+
+// Say queues a line for a channel's live chat.
+func (a *Adapter) Say(_, target, text string) {
+	select {
+	case a.out <- outMsg{channel: target, text: text}:
+	default:
+		a.log.Warn("outbox full, dropping a line", "channel", target)
+	}
+}
+
+// Action is IRC's /me; YouTube has none.
+func (a *Adapter) Action(network, target, text string) { a.Say(network, target, "* "+text) }
+
+// Run watches every bound channel until ctx ends. A channel without a grant
+// is skipped with a log line; it doesn't stop the others.
+func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
+	var bot *api
+	var botID string
+	if ts, err := hub.BotGrant(ctx); err == nil {
+		bot = a.newAPI(ts)
+		if botID, err = bot.myChannel(ctx); err != nil {
+			a.log.Warn("bot account grant doesn't work; replying as each streamer instead", "err", err)
+			bot = nil
+		}
+	}
+
+	var wg sync.WaitGroup
+	watching := 0
+	for _, ch := range hub.Channels() {
+		ts, err := hub.ChannelGrant(ctx, ch)
+		if err != nil {
+			a.log.Warn("no channel grant: connect it at /connect to play this channel", "channel", ch, "err", err)
+			continue
+		}
+		watching++
+		owner := a.newAPI(ts)
+		wg.Go(func() { a.watch(ctx, hub, ch, owner, bot, botID) })
+	}
+	wg.Go(func() { a.sendLoop(ctx) })
+	if watching == 0 {
+		a.log.Warn("no YouTube channel has a grant yet; nothing to watch")
+	}
+	<-ctx.Done()
+	wg.Wait()
+	return nil
+}
+
+func (a *Adapter) newAPI(ts oauth2.TokenSource) *api {
+	return &api{http: a.http, base: a.cfg.APIURL, tokens: ts}
+}
+
+// watch waits for the channel to go live, reads its chat until the broadcast
+// ends, and repeats.
+func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, owner, bot *api, botID string) {
+	log := a.log.With("channel", channel)
+	ownerID, err := owner.myChannel(ctx)
+	for err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		log.Warn("channel grant doesn't work; reconnect it at /connect", "err", err)
+		if !sleep(ctx, errorBackoff) {
+			return
+		}
+		ownerID, err = owner.myChannel(ctx)
+	}
+	if ownerID != channel {
+		log.Warn("the channel was connected with another YouTube account; reconnect it as the channel owner", "connected_as", ownerID)
+		return
+	}
+	sender, self := owner, ownerID
+	if bot != nil {
+		sender, self = bot, botID
+	}
+	for ctx.Err() == nil {
+		chatID, err := owner.activeChat(ctx)
+		switch {
+		case err != nil:
+			log.Warn("looking for a live broadcast failed", "err", err)
+			if !sleep(ctx, errorBackoff) {
+				return
+			}
+			continue
+		case chatID == "":
+			if !sleep(ctx, time.Duration(a.cfg.DiscoverInterval)) {
+				return
+			}
+			continue
+		}
+		log.Info("live: reading chat", "live_chat", chatID)
+		a.mu.Lock()
+		a.live[channel] = &liveChat{id: chatID, sender: sender, self: self}
+		a.mu.Unlock()
+		a.read(ctx, hub, channel, chatID, owner, self, log)
+		a.mu.Lock()
+		delete(a.live, channel)
+		a.mu.Unlock()
+		log.Info("broadcast over")
+	}
+}
+
+// read polls one live chat until it ends or ctx does. The first page is the
+// backlog from before we arrived, and is skipped.
+func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger) {
+	page := ""
+	first := true
+	for {
+		resp, err := owner.messages(ctx, chatID, page)
+		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, errChatEnded) {
+			return
+		}
+		if err != nil {
+			log.Warn("reading chat failed", "err", err)
+			if !sleep(ctx, errorBackoff) {
+				return
+			}
+			continue
+		}
+		if !first {
+			for _, it := range resp.Items {
+				a.handle(hub, channel, self, it)
+			}
+		}
+		first = false
+		page = resp.NextPageToken
+		if resp.OfflineAt != "" {
+			return
+		}
+		wait := max(time.Duration(resp.PollingIntervalMillis)*time.Millisecond, time.Duration(a.cfg.MinPollInterval))
+		if !sleep(ctx, wait) {
+			return
+		}
+	}
+}
+
+// handle turns one chat item into a chat line or a stream event.
+func (a *Adapter) handle(hub adapter.Hub, channel, self string, it message) {
+	author := it.AuthorDetails
+	if author.ChannelID == self {
+		return // our own line
+	}
+	nick := nickOf(author.DisplayName)
+	sn := it.Snippet
+	ev := game.StreamEvent{Channel: channel, Actor: nick, Account: author.ChannelID, Count: 1}
+	switch sn.Type {
+	case "textMessageEvent":
+		hub.Deliver(chat.Message{Channel: channel, Nick: nick, Text: sn.DisplayMessage, Account: author.ChannelID})
+		return
+	case "superChatEvent":
+		ev.Kind, ev.Amount = game.SuperChat, sn.SuperChatDetails.AmountMicros/microsPerCent
+	case "superStickerEvent":
+		ev.Kind, ev.Amount = game.SuperChat, sn.SuperStickerDetails.AmountMicros/microsPerCent
+	case "newSponsorEvent", "memberMilestoneChatEvent":
+		ev.Kind = game.Member
+	case "membershipGiftingEvent":
+		ev.Kind, ev.Count = game.Gift, max(sn.MembershipGiftingDetails.GiftMembershipsCount, 1)
+	default:
+		return
+	}
+	hub.StreamEvent(ev)
+}
+
+// nickOf makes a display name ("@Some Handle") usable as a game nick.
+func nickOf(display string) string {
+	n := strings.Join(strings.Fields(strings.TrimPrefix(display, "@")), "_")
+	if r := []rune(n); len(r) > maxNickLen {
+		n = string(r[:maxNickLen])
+	}
+	return n
+}
+
+// sendLoop posts queued replies, paced to spare quota.
+func (a *Adapter) sendLoop(ctx context.Context) {
+	lim := pace.New(a.cfg.Rate.Burst, a.cfg.Rate.PerSecond, time.Now)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case m := <-a.out:
+			a.mu.Lock()
+			lc := a.live[m.channel]
+			a.mu.Unlock()
+			if lc == nil {
+				a.log.Debug("reply to a channel that isn't live dropped", "channel", m.channel)
+				continue
+			}
+			if !lim.Wait(ctx) {
+				return
+			}
+			if err := lc.sender.insert(ctx, lc.id, clip(m.text)); err != nil && ctx.Err() == nil {
+				a.log.Warn("reply failed", "channel", m.channel, "err", err)
+			}
+		}
+	}
+}
+
+func clip(s string) string {
+	r := []rune(s)
+	if len(r) <= maxLen {
+		return s
+	}
+	return string(r[:maxLen-1]) + "…"
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}

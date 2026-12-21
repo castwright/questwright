@@ -549,8 +549,62 @@ A player's identity is their Twitch user ID, so a rename keeps their hero.
 Grants are validated hourly, as Twitch requires; one that stops validating
 restarts the adapter, and the log says which to reconnect.
 
-YouTube and Kick adapters are on the way. To play a world from your terminal
-instead:
+### YouTube
+
+```yaml
+adapters:
+  - name: youtube
+    type: youtube
+worlds:
+  - id: mystream
+    ruleset: stream
+    channels:
+      - network: youtube
+        channel: UCxxxxxxxxxxxxxxxxxxxxxx   # the channel ID, not the @handle
+connections:
+  providers:
+    youtube:
+      client_id: "your-client-id.apps.googleusercontent.com"
+      client_secret_env: YOUTUBE_CLIENT_SECRET
+```
+
+1. In the Google Cloud console, enable the **YouTube Data API v3** and create
+   an OAuth client (web application) with the redirect URL
+   `<public_url>/connect/callback`.
+2. At `/connect`, connect **youtube — channel for world …** signed in as the
+   channel owner. Optionally connect **youtube — bot account** with a second
+   channel that should do the talking; without one, replies come from the
+   streamer's channel.
+
+How it plays:
+
+- An offline channel is checked for a live broadcast every
+  `discover_interval` (1m). Once live, its chat is read at the pace YouTube
+  asks for, never faster than `min_poll_interval` (5s). Messages from before
+  questwright started reading are skipped.
+- When the broadcast ends, it goes back to waiting for the next one.
+- A player's identity is their YouTube channel ID. The display name
+  ("@Some Handle") becomes the nick `Some_Handle`.
+- Presence is chat activity: use `ruleset: stream`.
+
+| YouTube event | In the game |
+|---|---|
+| Super Chat / Super Sticker | a godsend, bigger with the amount |
+| New member / milestone | loot for the member |
+| Gifted memberships | a loot drop per gift (up to 5) |
+
+**Quota.** Every chat poll and every reply spends YouTube Data API quota, and
+a project's default allowance runs out partway through a long stream. Raise
+`min_poll_interval`, keep replies down (`rate`, default 3 then one per 5s), or
+apply for more quota in the Google Cloud console.
+
+| Setting | Default | |
+|---|---|---|
+| `discover_interval` | `1m` | how often an offline channel is checked |
+| `min_poll_interval` | `5s` | the shortest gap between chat polls |
+| `rate` | `{burst: 3, per_second: 0.2}` | reply pacing |
+
+A Kick adapter is on the way. To play a world from your terminal instead:
 
 ```sh
 questwright --config questwright.yaml --console default
