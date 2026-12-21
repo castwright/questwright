@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/castwright/questwright/compare/v0.6.0...v0.7.0) (2026-12-21)
+
+
+### Features
+
+* **discord:** Discord adapter ([55bfb85](https://github.com/castwright/questwright/commit/55bfb857ad44767ab498a7a5321b624d0a55f293))
+
 ## [0.6.0](https://github.com/castwright/questwright/compare/v0.5.0...v0.6.0) (2026-12-21)
 
 
