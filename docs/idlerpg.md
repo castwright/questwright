@@ -497,8 +497,60 @@ connections:
 - Losing the secrets key means signing everything in again. Keep it with your
   other secrets, not in the config file.
 
-Twitch, YouTube and Kick adapters are on the way. To play a world from your
-terminal instead:
+### Twitch
+
+```yaml
+adapters:
+  - name: twitch
+    type: twitch
+worlds:
+  - id: mystream
+    ruleset: stream
+    channels:
+      - network: twitch
+        channel: somestreamer      # the login in twitch.tv/somestreamer
+connections:                       # see "Connecting accounts"
+  providers:
+    twitch:
+      client_id: "your-app-client-id"
+      client_secret_env: TWITCH_CLIENT_SECRET
+```
+
+1. Register an app at dev.twitch.tv with the redirect URL
+   `<public_url>/connect/callback`.
+2. At `/connect`, connect **twitch — bot account** signed in as the account
+   that should chat, then **twitch — channel for world …** signed in as each
+   streamer.
+
+What each grant does:
+
+- **The bot account** reads chat (EventSub over a WebSocket, so no public
+  endpoint is needed) and answers through Twitch's chat API.
+- **The streamer's channel grant** lets the bot into their chat
+  (`channel:bot`), reads subs, resubs, gift subs, cheers, raids and follows,
+  and reads the chatters list. Lurkers who never type count as present.
+- A channel with no streamer grant still plays chat if the streamer made the
+  bot a moderator, but gets no stream events and no lurker presence.
+
+| Twitch event | In the game |
+|---|---|
+| Sub / resub | loot for the subscriber |
+| Gift subs | a loot drop per gift (up to 5) |
+| Cheer | a godsend, bigger with more bits |
+| Raid | a world boss scaled to the raid |
+| Follow | nothing (too spammy) |
+
+| Setting | Default | |
+|---|---|---|
+| `chatters_interval` | `1m` | how often the chatters list is read |
+| `rate` | `{burst: 15, per_second: 0.6}` | outbound pacing, under Twitch's 20-per-30s |
+
+A player's identity is their Twitch user ID, so a rename keeps their hero.
+Grants are validated hourly, as Twitch requires; one that stops validating
+restarts the adapter, and the log says which to reconnect.
+
+YouTube and Kick adapters are on the way. To play a world from your terminal
+instead:
 
 ```sh
 questwright --config questwright.yaml --console default

@@ -1,0 +1,549 @@
+package twitch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"golang.org/x/oauth2"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/server"
+	"github.com/castwright/questwright/presence"
+)
+
+// fakeTwitch is id.twitch.tv, the Helix API and the EventSub WebSocket in one
+// httptest server. Tokens are "bot-token" (login qwbot, ID 900) and
+// "streamer-token" (login streamer, ID 100).
+type fakeTwitch struct {
+	t   *testing.T
+	srv *httptest.Server
+
+	mu       sync.Mutex
+	sessions map[string]*websocket.Conn // session ID → conn
+	owner    map[string]string          // session ID → token that subscribed on it
+	subs     []string                   // "type@token"
+	sent     []string                   // "broadcaster sender text"
+	chatters []chatter
+	nextID   int
+}
+
+var identities = map[string]identity{
+	"bot-token":      {ClientID: "cid", Login: "qwbot", UserID: "900"},
+	"streamer-token": {ClientID: "cid", Login: "streamer", UserID: "100"},
+	"other-token":    {ClientID: "cid", Login: "somebodyelse", UserID: "555"},
+}
+
+func newFakeTwitch(t *testing.T) *fakeTwitch {
+	f := &fakeTwitch{t: t, sessions: map[string]*websocket.Conn{}, owner: map[string]string{}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /oauth2/validate", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := identities[strings.TrimPrefix(r.Header.Get("Authorization"), "OAuth ")]
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(id)
+	})
+	mux.HandleFunc("POST /oauth2/token", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		tok := map[string]string{"bot-code": "bot-token", "streamer-code": "streamer-token"}[r.PostForm.Get("code")]
+		if tok == "" || r.PostForm.Get("code_verifier") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "refresh_token": "r", "expires_in": 14400, "token_type": "bearer"})
+	})
+	mux.HandleFunc("GET /helix/users", func(w http.ResponseWriter, r *http.Request) {
+		var data []user
+		for _, l := range r.URL.Query()["login"] {
+			for _, id := range identities {
+				if id.Login == l {
+					data = append(data, user{ID: id.UserID, Login: l})
+				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	})
+	mux.HandleFunc("POST /helix/eventsub/subscriptions", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Type      string `json:"type"`
+			Transport struct {
+				SessionID string `json:"session_id"`
+			} `json:"transport"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if r.Header.Get("Client-Id") != "cid" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		f.mu.Lock()
+		f.subs = append(f.subs, body.Type+"@"+tok)
+		f.owner[body.Transport.SessionID] = tok
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	})
+	mux.HandleFunc("POST /helix/chat/messages", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.sent = append(f.sent, body["broadcaster_id"]+" "+body["sender_id"]+" "+body["message"])
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, `{"data":[{"is_sent":true}]}`)
+	})
+	mux.HandleFunc("GET /helix/chat/chatters", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("moderator_id") != "100" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		f.mu.Lock()
+		list := append([]chatter(nil), f.chatters...)
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": list, "pagination": map[string]string{}})
+	})
+	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		f.mu.Lock()
+		f.nextID++
+		id := fmt.Sprintf("s%d", f.nextID)
+		f.sessions[id] = conn
+		if old := r.URL.Query().Get("from"); old != "" {
+			f.owner[id] = f.owner[old] // a reconnect keeps its subscriptions
+		}
+		f.mu.Unlock()
+		f.write(conn, map[string]any{
+			"metadata": map[string]string{"message_type": "session_welcome", "message_id": "w-" + id},
+			"payload":  map[string]any{"session": map[string]any{"id": id, "keepalive_timeout_seconds": 10}},
+		})
+		for { // drain until the client goes
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	})
+	f.srv = httptest.NewServer(mux)
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeTwitch) write(conn *websocket.Conn, v any) {
+	b, _ := json.Marshal(v)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_ = conn.WriteMessage(websocket.TextMessage, b)
+}
+
+// sessionOf waits for the session the given token subscribed on.
+func (f *fakeTwitch) sessionOf(token string) string {
+	f.t.Helper()
+	var id string
+	waitFor(f.t, "a session subscribed with "+token, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		best := 0
+		for sid, tok := range f.owner {
+			var n int
+			_, _ = fmt.Sscanf(sid, "s%d", &n)
+			if tok == token && n > best && f.sessions[sid] != nil {
+				id, best = sid, n
+			}
+		}
+		return id != ""
+	})
+	return id
+}
+
+func (f *fakeTwitch) notify(session, msgID, typ string, event any) {
+	f.mu.Lock()
+	conn := f.sessions[session]
+	f.mu.Unlock()
+	f.write(conn, map[string]any{
+		"metadata": map[string]string{"message_type": "notification", "message_id": msgID, "subscription_type": typ},
+		"payload":  map[string]any{"subscription": map[string]string{"type": typ}, "event": event},
+	})
+}
+
+func (f *fakeTwitch) subscriptions() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.subs, " ")
+}
+
+func (f *fakeTwitch) sentLines() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.sent, "\n")
+}
+
+func (f *fakeTwitch) setChatters(cs ...chatter) {
+	f.mu.Lock()
+	f.chatters = cs
+	f.mu.Unlock()
+}
+
+// fakeHub records what the adapter hands over.
+type fakeHub struct {
+	channels []string
+	grants   map[string]string // channel → token
+	botToken string
+
+	mu       sync.Mutex
+	lines    []chat.Message
+	events   []game.StreamEvent
+	presence []string
+}
+
+func (h *fakeHub) Deliver(m chat.Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lines = append(h.lines, m)
+}
+
+func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = append(h.events, ev)
+}
+
+func (h *fakeHub) Presence(channel string) presence.Sink { return hubSink{h, channel} }
+func (h *fakeHub) Rename(string, string)                 {}
+func (h *fakeHub) Channels() []string                    { return h.channels }
+
+func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
+	if h.botToken == "" {
+		return nil, errors.New("no grant: needs reconnecting")
+	}
+	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: h.botToken}), nil
+}
+
+func (h *fakeHub) ChannelGrant(_ context.Context, channel string) (oauth2.TokenSource, error) {
+	tok, ok := h.grants[channel]
+	if !ok {
+		return nil, errors.New("no grant")
+	}
+	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok}), nil
+}
+
+type hubSink struct {
+	h       *fakeHub
+	channel string
+}
+
+func (s hubSink) Present(_, nick, account, _ string) {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	s.h.presence = append(s.h.presence, "+"+s.channel+":"+nick+"/"+account)
+}
+
+func (s hubSink) Absent(_, nick string, reason presence.AbsentReason) {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	s.h.presence = append(s.h.presence, "-"+s.channel+":"+nick+"/"+reason.String())
+}
+
+func (h *fakeHub) snapshot() ([]chat.Message, []game.StreamEvent, string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]chat.Message(nil), h.lines...), append([]game.StreamEvent(nil), h.events...), strings.Join(h.presence, " ")
+}
+
+var _ adapter.Hub = (*fakeHub)(nil)
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func newTestAdapter(t *testing.T, f *fakeTwitch) *Adapter {
+	t.Helper()
+	decode := func(v any) error {
+		c := v.(*Config)
+		c.APIURL, c.IDURL = f.srv.URL+"/helix", f.srv.URL
+		c.EventSubURL = "ws" + strings.TrimPrefix(f.srv.URL, "http") + "/ws"
+		c.ChattersInterval = Duration(20 * time.Millisecond)
+		c.Rate = Rate{Burst: 100, PerSecond: 100}
+		return nil
+	}
+	a, err := New()("twitch-main", decode, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.(*Adapter)
+}
+
+func run(t *testing.T, a *Adapter, hub adapter.Hub) (stop func() error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx, hub) }()
+	var once sync.Once
+	var err error
+	stop = func() error {
+		once.Do(func() {
+			cancel()
+			select {
+			case err = <-done:
+			case <-time.After(5 * time.Second):
+				err = errors.New("Run didn't return after cancel")
+			}
+		})
+		return err
+	}
+	t.Cleanup(func() { _ = stop() })
+	return stop
+}
+
+func connectedHub() *fakeHub {
+	return &fakeHub{channels: []string{"Streamer"}, botToken: "bot-token", grants: map[string]string{"Streamer": "streamer-token", "streamer": "streamer-token"}}
+}
+
+// Chat in over EventSub, out through Helix as the bot.
+func TestChatInAndOut(t *testing.T) {
+	f := newFakeTwitch(t)
+	hub := connectedHub()
+	a := newTestAdapter(t, f)
+	stop := run(t, a, hub)
+
+	bot := f.sessionOf("bot-token")
+	if !strings.Contains(f.subscriptions(), "channel.chat.message@bot-token") {
+		t.Fatalf("subscriptions = %s", f.subscriptions())
+	}
+	msg := map[string]any{
+		"broadcaster_user_login": "streamer", "chatter_user_id": "42", "chatter_user_login": "viewer",
+		"message": map[string]string{"text": "!rpg"},
+	}
+	f.notify(bot, "m1", "channel.chat.message", msg)
+	f.notify(bot, "m1", "channel.chat.message", msg) // Twitch may deliver one twice
+	f.notify(bot, "m2", "channel.chat.message", map[string]any{
+		"broadcaster_user_login": "streamer", "chatter_user_id": "900", "chatter_user_login": "qwbot",
+		"message": map[string]string{"text": "my own line"},
+	})
+	f.notify(bot, "m3", "channel.chat.message", map[string]any{
+		"broadcaster_user_login": "streamer", "chatter_user_id": "43", "chatter_user_login": "other",
+		"message": map[string]string{"text": "hi"},
+	})
+	waitFor(t, "two chat lines", func() bool { l, _, _ := hub.snapshot(); return len(l) >= 2 })
+	lines, _, _ := hub.snapshot()
+	if len(lines) != 2 {
+		t.Fatalf("delivered %d lines; want 2 (duplicate and own line dropped): %+v", len(lines), lines)
+	}
+	if m := lines[0]; m.Channel != "streamer" || m.Nick != "viewer" || m.Account != "42" || m.Text != "!rpg" || m.Self != "qwbot" {
+		t.Fatalf("line = %+v", m)
+	}
+
+	a.Say("twitch-main", "Streamer", "welcome to the grind, viewer.")
+	a.Action("twitch-main", "streamer", "waves")
+	waitFor(t, "two sends", func() bool { return strings.Count(f.sentLines(), "\n") >= 1 })
+	if got := f.sentLines(); got != "100 900 welcome to the grind, viewer.\n100 900 * waves" {
+		t.Fatalf("sent =\n%s", got)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("Run = %v; want nil on cancel", err)
+	}
+}
+
+// The streamer's grant reads subs, gifts, cheers, raids and follows.
+func TestStreamEvents(t *testing.T) {
+	f := newFakeTwitch(t)
+	hub := connectedHub()
+	run(t, newTestAdapter(t, f), hub)
+
+	ev := f.sessionOf("streamer-token")
+	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 7 })
+	for _, typ := range []string{"channel.subscribe", "channel.subscription.message", "channel.subscription.gift", "channel.cheer", "channel.raid", "channel.follow"} {
+		if !strings.Contains(f.subscriptions(), typ+"@streamer-token") {
+			t.Fatalf("missing %s; subscriptions = %s", typ, f.subscriptions())
+		}
+	}
+	f.notify(ev, "e1", "channel.subscribe", map[string]any{"user_id": "42", "user_login": "viewer", "is_gift": false})
+	f.notify(ev, "e2", "channel.subscribe", map[string]any{"user_id": "44", "user_login": "giftee", "is_gift": true})
+	f.notify(ev, "e3", "channel.subscription.gift", map[string]any{"user_id": "43", "user_login": "gifter", "total": 5})
+	f.notify(ev, "e4", "channel.cheer", map[string]any{"is_anonymous": true, "bits": 500})
+	f.notify(ev, "e5", "channel.raid", map[string]any{"from_broadcaster_user_id": "77", "from_broadcaster_user_login": "raider", "viewers": 30})
+	f.notify(ev, "e6", "channel.follow", map[string]any{"user_id": "45", "user_login": "follower"})
+	waitFor(t, "five stream events", func() bool { _, e, _ := hub.snapshot(); return len(e) >= 5 })
+	_, events, _ := hub.snapshot()
+	want := []game.StreamEvent{
+		{Kind: game.Sub, Channel: "streamer", Actor: "viewer", Account: "42", Count: 1},
+		{Kind: game.Gift, Channel: "streamer", Actor: "gifter", Account: "43", Count: 5},
+		{Kind: game.Cheer, Channel: "streamer", Amount: 500, Count: 1},
+		{Kind: game.Raid, Channel: "streamer", Actor: "raider", Account: "77", Count: 30},
+		{Kind: game.Follow, Channel: "streamer", Actor: "follower", Account: "45", Count: 1},
+	}
+	if len(events) != len(want) {
+		t.Fatalf("events = %+v; want %d (a gifted sub's own event is skipped)", events, len(want))
+	}
+	for i := range want {
+		if events[i] != want[i] {
+			t.Errorf("event %d = %+v; want %+v", i, events[i], want[i])
+		}
+	}
+}
+
+// The chatters list counts lurkers: arrivals are present, departures time out.
+func TestChattersPresence(t *testing.T) {
+	f := newFakeTwitch(t)
+	f.setChatters(chatter{UserID: "42", UserLogin: "lurker"}, chatter{UserID: "900", UserLogin: "qwbot"}, chatter{UserID: "43", UserLogin: "leaver"})
+	hub := connectedHub()
+	stop := run(t, newTestAdapter(t, f), hub)
+
+	waitFor(t, "both chatters present", func() bool {
+		_, _, p := hub.snapshot()
+		return strings.Contains(p, "+streamer:lurker/42") && strings.Contains(p, "+streamer:leaver/43")
+	})
+	f.setChatters(chatter{UserID: "42", UserLogin: "lurker"})
+	waitFor(t, "the leaver timing out", func() bool { _, _, p := hub.snapshot(); return strings.Contains(p, "-streamer:leaver/timeout") })
+	_ = stop()
+	_, _, p := hub.snapshot()
+	if strings.Contains(p, "qwbot") {
+		t.Errorf("the bot counted itself present: %s", p)
+	}
+	if strings.Count(p, "+streamer:lurker") != 1 {
+		t.Errorf("a steady chatter was marked present more than once: %s", p)
+	}
+	if !strings.Contains(p, "-streamer:lurker/timeout") {
+		t.Errorf("stopping didn't take the lurker offline: %s", p)
+	}
+}
+
+// A session_reconnect moves to the new URL; its subscriptions carry over.
+func TestSessionReconnect(t *testing.T) {
+	f := newFakeTwitch(t)
+	hub := connectedHub()
+	run(t, newTestAdapter(t, f), hub)
+	old := f.sessionOf("bot-token")
+	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 7 })
+	before := f.subscriptions()
+
+	f.mu.Lock()
+	conn := f.sessions[old]
+	f.mu.Unlock()
+	f.write(conn, map[string]any{
+		"metadata": map[string]string{"message_type": "session_reconnect", "message_id": "r1"},
+		"payload": map[string]any{"session": map[string]any{
+			"id": old, "reconnect_url": "ws" + strings.TrimPrefix(f.srv.URL, "http") + "/ws?from=" + old,
+		}},
+	})
+	var moved string
+	waitFor(t, "the new session", func() bool { moved = f.sessionOf("bot-token"); return moved != old })
+	f.notify(moved, "m9", "channel.chat.message", map[string]any{
+		"broadcaster_user_login": "streamer", "chatter_user_id": "42", "chatter_user_login": "viewer",
+		"message": map[string]string{"text": "still here"},
+	})
+	waitFor(t, "a line on the new connection", func() bool { l, _, _ := hub.snapshot(); return len(l) == 1 })
+	if f.subscriptions() != before {
+		t.Errorf("a reconnect re-subscribed: %s → %s", before, f.subscriptions())
+	}
+}
+
+// A silent connection is dead: Run fails, so the server restarts it.
+func TestKeepaliveTimeoutFailsRun(t *testing.T) {
+	old := keepaliveSlack
+	keepaliveSlack = -9800 * time.Millisecond // 10s keepalive → 200ms
+	defer func() { keepaliveSlack = old }()
+	f := newFakeTwitch(t)
+	a := newTestAdapter(t, f)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.Run(ctx, connectedHub()); err == nil || ctx.Err() != nil {
+		t.Fatalf("Run = %v (ctx %v); want a read timeout before the deadline", err, ctx.Err())
+	}
+}
+
+func TestGrantProblems(t *testing.T) {
+	f := newFakeTwitch(t)
+
+	noBot := connectedHub()
+	noBot.botToken = ""
+	if err := newTestAdapter(t, f).Run(context.Background(), noBot); err == nil || !strings.Contains(err.Error(), "bot account") {
+		t.Fatalf("no bot grant: Run = %v", err)
+	}
+
+	// A channel connected with someone else's account gets no event
+	// subscriptions, but chat still runs.
+	wrong := connectedHub()
+	wrong.grants = map[string]string{"streamer": "other-token"}
+	run(t, newTestAdapter(t, f), wrong)
+	f.sessionOf("bot-token")
+	time.Sleep(50 * time.Millisecond)
+	if subs := f.subscriptions(); strings.Contains(subs, "other-token") || strings.Contains(subs, "channel.subscribe") {
+		t.Fatalf("subscribed with the wrong account: %s", subs)
+	}
+}
+
+func TestToStreamEventIgnoresUnknown(t *testing.T) {
+	if _, ok := toStreamEvent("c", "channel.ban", json.RawMessage(`{}`)); ok {
+		t.Fatal("an unknown event type mapped to a stream event")
+	}
+	ev, ok := toStreamEvent("c", "channel.subscription.gift", json.RawMessage(`{"is_anonymous":true,"user_login":"ghost","total":0}`))
+	if !ok || ev.Actor != "" || ev.Count != 1 {
+		t.Fatalf("anonymous gift = %+v", ev)
+	}
+}
+
+func TestRecentForgetsOldest(t *testing.T) {
+	r := newRecent(2)
+	if !r.add("a") || !r.add("b") || r.add("a") {
+		t.Fatal("recent should remember a and b")
+	}
+	r.add("c") // evicts a
+	if !r.add("a") {
+		t.Fatal("a should have been forgotten")
+	}
+}
+
+func TestClipAndConfig(t *testing.T) {
+	if got := []rune(clip(strings.Repeat("x", 600))); len(got) != maxLen {
+		t.Fatalf("clip kept %d runes", len(got))
+	}
+	c := Config{ChattersInterval: -1}
+	if err := c.defaults(); err == nil {
+		t.Fatal("negative interval accepted")
+	}
+	c = Config{}
+	if err := c.defaults(); err != nil || c.APIURL != defaultAPIURL || time.Duration(c.ChattersInterval) != time.Minute {
+		t.Fatalf("defaults = %+v, %v", c, err)
+	}
+}
+
+// The adapter's settings decode from questwright.yaml strictly.
+func TestConfigFromYAML(t *testing.T) {
+	cfg, err := server.Parse([]byte("store: memory\nadapters:\n  - {name: tw, type: twitch, chatters_interval: 30s, rate: {burst: 5}}\nworlds: [{id: a}]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Config
+	if err := cfg.Adapters[0].Decode(&c); err != nil {
+		t.Fatal(err)
+	}
+	if time.Duration(c.ChattersInterval) != 30*time.Second || c.Rate.Burst != 5 {
+		t.Fatalf("decoded = %+v", c)
+	}
+	bad, _ := server.Parse([]byte("store: memory\nadapters:\n  - {name: tw, type: twitch, chatters_interval: soon}\nworlds: [{id: a}]\n"))
+	if err := bad.Adapters[0].Decode(&c); err == nil || !strings.Contains(err.Error(), "soon") {
+		t.Fatalf("bad duration: %v", err)
+	}
+}
