@@ -1,0 +1,90 @@
+package game
+
+import (
+	"context"
+	"fmt"
+)
+
+// StreamEvent is the hook platform adapters call when the audience does
+// something: a sub, a raid, a cheer. The world's Ruleset decides what happens;
+// in classic, nothing does.
+func (m *Manager) StreamEvent(ev StreamEvent) {
+	eff := m.rules.OnStreamEvent(ev)
+	ctx := context.Background()
+	switch eff.Kind {
+	case WorldBoss:
+		m.raidBoss(ctx, ev, eff.Scale)
+	case LootDrop:
+		for i := int64(0); i < eff.Scale; i++ {
+			if p, ok := m.streamTarget(ctx, ev); ok {
+				m.streamLoot(ctx, p, ev)
+			}
+		}
+	case Godsend:
+		if p, ok := m.streamTarget(ctx, ev); ok {
+			m.streamGodsend(ctx, p, ev, eff.Scale)
+		}
+	}
+}
+
+// streamTarget is the hero a stream event rewards: the actor if they're an
+// enrolled hero, else a random present one.
+func (m *Manager) streamTarget(ctx context.Context, ev StreamEvent) (player, bool) {
+	if ev.Actor != "" {
+		if p, ok := m.onlinePlayer(ev.Network, ev.Actor); ok {
+			return p, true
+		}
+		key := m.resolve(ev.Network, ev.Account, ev.Actor)
+		if sheet, _ := m.store.HGetAll(ctx, sheetKey(key)); len(sheet) > 0 {
+			return player{network: ev.Network, nick: ev.Actor, channel: ev.Channel, key: key}, true
+		}
+	}
+	return m.randomOnline()
+}
+
+// raidBoss raises a world boss sized for the present crowd plus the raiders.
+// A boss already in the field keeps its fight; with nobody present, there's
+// nobody to fight it.
+func (m *Manager) raidBoss(ctx context.Context, ev StreamEvent, raiders int64) {
+	m.bmu.Lock()
+	active := m.boss != nil
+	m.bmu.Unlock()
+	if active || len(m.snapshot()) == 0 {
+		return
+	}
+	who := ev.Actor
+	if who == "" {
+		who = "a raid"
+	}
+	m.drama(ev.Network, ev.Channel, fmt.Sprintf("⚔️ %s storms in with %d raiders — and something follows them…", who, raiders))
+	m.spawnRaidBoss(ctx, ev.Network, ev.Channel, raiders)
+}
+
+// streamLoot always gives something: an item if the roll is an upgrade, gold
+// if it isn't.
+func (m *Manager) streamLoot(ctx context.Context, p player, ev StreamEvent) {
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+	level := sheet["level"]
+	m.out.Say(ev.Network, ev.Channel, fmt.Sprintf("🎁 a supply drop for %s!", p.nick))
+	if m.findItem(ctx, p, level+1) {
+		return
+	}
+	gold := 10 + level*5
+	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
+	m.bumpStat("gold", gold)
+	m.out.Say(ev.Network, ev.Channel, fmt.Sprintf("%s finds nothing better to wear and pockets %dg instead.", p.nick, gold))
+}
+
+// streamGodsend pulls a hero toward their next level: 3% of their remaining
+// time plus 1% per dollar, capped at 30%.
+func (m *Manager) streamGodsend(ctx context.Context, p player, ev StreamEvent, cents int64) {
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+	ttl := sheet["ttl"]
+	if ttl <= 0 {
+		return
+	}
+	pct := min(3+cents/100, 30)
+	amt := max(ttl*pct/100, 1)
+	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -amt)
+	m.drama(ev.Network, ev.Channel, fmt.Sprintf("🍀 godsend! the gods smile on %s — %ds closer to the next level.", p.nick, amt))
+}
