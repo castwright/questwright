@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/castwright/questwright/compare/v0.1.0...v0.2.0) (2026-12-21)
+
+
+### Features
+
+* **presence:** pluggable presence sources ([03161b5](https://github.com/castwright/questwright/commit/03161b5b45c83fbbf181203720a0bb3f31a35d18))
+* **presence:** pluggable presence sources ([6f2f073](https://github.com/castwright/questwright/commit/6f2f0736c73b7294cd434fa3a5c7a375abeb6088))
+
 ## 0.1.0 (2026-12-20)
 
 
