@@ -13,7 +13,7 @@ type Message struct {
 	Text    string // message body
 	Private bool   // true if a direct message rather than a channel
 	Self    string // the bot's own current nick on this network
-	Account string // verified identity (IRC services account, Discord user ID, Twitch login); empty if none
+	Account string // verified, stable identity (IRC services account, or the platform user ID on Discord, Twitch, YouTube, Kick); empty if none
 	Ident   string // IRC username/ident from the prefix; empty off-IRC
 	Host    string // IRC hostname/cloak from the prefix; empty off-IRC
 }

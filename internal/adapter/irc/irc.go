@@ -21,6 +21,7 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/event"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/adapter/pace"
 	"github.com/castwright/questwright/presence"
 )
 
@@ -445,18 +446,14 @@ func sinksFor(hub adapter.Hub, chans map[string]string) []presence.Sink {
 
 // sendLoop drains the outbox, pacing lines through the rate limiter.
 func (a *Adapter) sendLoop(ctx context.Context, ic *ircevent.Connection) {
-	lim := newLimiter(a.cfg.Rate.Burst, a.cfg.Rate.PerSecond, time.Now)
+	lim := pace.New(a.cfg.Rate.Burst, a.cfg.Rate.PerSecond, time.Now)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case m := <-a.out:
-			if d := lim.reserve(); d > 0 {
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(d):
-				}
+			if !lim.Wait(ctx) {
+				return
 			}
 			var err error
 			switch {
