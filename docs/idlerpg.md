@@ -434,8 +434,35 @@ ruleset, so in `classic` they cost time and in `stream` they're free. If the
 connection drops, everyone goes offline without a penalty until NAMES re-seeds
 them after the reconnect.
 
-Discord, Twitch, YouTube and Kick adapters are on the way. To play a world
-from your terminal instead:
+### Discord
+
+```yaml
+adapters:
+  - name: discord
+    type: discord
+    token_env: DISCORD_BOT_TOKEN
+worlds:
+  - id: default
+    ruleset: stream
+    channels:
+      - network: discord
+        channel: "123456789012345678"   # the text channel's ID
+```
+
+- Create a bot in the Discord developer portal, switch on the **Message
+  Content** intent (without it every message arrives empty), and invite it to
+  the server with permission to read and send messages.
+- Channels bind by **channel ID** (Developer Mode → right-click the channel →
+  Copy Channel ID), not by name.
+- A player's identity is their Discord user ID, so a rename keeps their hero.
+  The name shown is their server nickname, else their username.
+- Discord has no channel membership to read, so presence is chat activity. Use
+  `ruleset: stream` — in `classic`, talking costs time and nothing else puts a
+  hero online except `!rpg`.
+- `/me`-style lines come out in italics. Other bots' messages are ignored.
+
+Twitch, YouTube and Kick adapters are on the way. To play a world from your
+terminal instead:
 
 ```sh
 questwright --config questwright.yaml --console default
