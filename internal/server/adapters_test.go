@@ -324,3 +324,37 @@ func TestHubChannelsAndRename(t *testing.T) {
 	hub.Deliver(chat.Message{Channel: "#Idle", Nick: "alicia", Text: "!rpg who"})
 	waitFor(t, "who list", func() bool { return strings.Contains(fake.saidTo("#Idle"), "alicia") })
 }
+
+// hookAdapter is a fake adapter a platform calls back over HTTP.
+type hookAdapter struct{ *fakeAdapter }
+
+func (hookAdapter) Webhook() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hooked") })
+}
+
+// An adapter with a webhook is mounted at /hooks/<its name>; others aren't.
+func TestWebhooksMounted(t *testing.T) {
+	cfg := testConfig("stream")
+	cfg.Adapters = []AdapterConfig{{Name: "kicky", Type: "hook"}, {Name: "plain", Type: "fake"}}
+	types := fakeTypes(map[string]*fakeAdapter{"plain": newFake()})
+	types["hook"] = func(string, func(any) error, *slog.Logger) (adapter.Adapter, error) {
+		return hookAdapter{newFake()}, nil
+	}
+	srv, err := New(cfg, types, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	for path, want := range map[string]int{"/hooks/kicky": 200, "/hooks/plain": 404} {
+		resp, err := http.Post(ts.URL+path, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("POST %s = %d; want %d", path, resp.StatusCode, want)
+		}
+	}
+}

@@ -167,6 +167,11 @@ func (s *Server) Handler() http.Handler {
 		prefix := "/w/" + w.ID
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, rpgweb.NewAt(w.Store, prefix).Handler()))
 	}
+	for _, na := range s.adapters {
+		if wh, ok := na.a.(adapter.Webhooks); ok {
+			mux.Handle("/hooks/"+na.name, wh.Webhook())
+		}
+	}
 	if s.flow != nil {
 		h := s.flow.Handler()
 		mux.Handle("/connect", h)

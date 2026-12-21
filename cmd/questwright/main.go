@@ -18,6 +18,7 @@ import (
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/adapter/discord"
 	"github.com/castwright/questwright/internal/adapter/irc"
+	"github.com/castwright/questwright/internal/adapter/kick"
 	"github.com/castwright/questwright/internal/adapter/twitch"
 	"github.com/castwright/questwright/internal/adapter/youtube"
 	"github.com/castwright/questwright/internal/server"
@@ -46,13 +47,13 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// The chat adapter types a config's `adapters:` can use. Kick lands here
-	// next.
+	// The chat adapter types a config's `adapters:` can use.
 	types := adapter.Types{
 		"irc":     irc.New(os.Getenv),
 		"discord": discord.New(os.Getenv),
 		"twitch":  twitch.New(),
 		"youtube": youtube.New(),
+		"kick":    kick.New(),
 	}
 	if *console != "" {
 		con := server.NewConsole(os.Stdin, os.Stdout, *nick, *console)
