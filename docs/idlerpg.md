@@ -324,10 +324,11 @@ true`. With state in-memory there's nothing for the dashboard to read.
 
 ## One character everywhere
 
-Your character is keyed to your **account**, not your nick or platform. Link your
-identities (see [accounts.md](accounts.md)) and you're a single hero whether you
-idle from IRC or Discord — something the original idlerpg never did. Unlinked, you
-get a per-network character, which is fine too.
+Your character is keyed to your **account**, not your nick or platform. Sign in
+at `/login` with one platform, link the others there (IRC links with a code),
+and you're a single hero wherever you play — something the original idlerpg
+never did. Unlinked, you get a per-platform character, which is fine too. See
+[accounts.md](accounts.md).
 
 ## Admin / Dungeon-Master controls
 
@@ -496,6 +497,31 @@ connections:
   is tied to the browser that started it by a short-lived encrypted cookie.
 - Losing the secrets key means signing everything in again. Keep it with your
   other secrets, not in the config file.
+
+### Viewer sign-in
+
+`/login` lets viewers sign in with Twitch, YouTube, Kick or Discord and link the
+rest onto one account ([accounts.md](accounts.md) has the rules).
+
+```yaml
+http:
+  public_url: "https://questwright.example"
+connections:
+  secrets_key_env: QUESTWRIGHT_SECRETS_KEY   # seals the sign-in cookies too
+login:
+  providers:
+    twitch:
+      client_id: "your-app-client-id"
+      client_secret_env: TWITCH_CLIENT_SECRET
+```
+
+1. Add `<public_url>/login/callback` as a redirect URL on each platform's app.
+   The app you use for `/connect` works.
+2. Viewers open `/login`. The grant asks for identity only — no chat, no
+   channel access: nothing on Twitch, `youtube.readonly` on YouTube (to read the
+   channel ID its chat uses), `user:read` on Kick, `identify` on Discord.
+3. With `login:` on, `!register` stops making new accounts and points at
+   `/login`; IRC players get a link code there and DM `!link <code>`.
 
 ### Twitch
 

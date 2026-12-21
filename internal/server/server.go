@@ -17,6 +17,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
@@ -54,6 +55,9 @@ type Server struct {
 	vault     *connections.Vault              // nil without connections configured
 	providers map[string]connections.Provider // adapter name → its OAuth app
 	flow      *connections.Flow
+
+	accounts []*account.Manager // every account front end, all over the one global store
+	login    *login.Service     // nil without login configured
 }
 
 type namedAdapter struct {
@@ -106,6 +110,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		// Accounts are global (the unscoped store); each world gets its own
 		// account front end only so replies go out through that world's sender.
 		accts := account.New(base, out, log)
+		s.accounts = append(s.accounts, accts)
 		scoped := store.Scoped(base, wc.ID)
 		g := game.New(scoped, out, accts.Resolve,
 			wc.Interval.D(), wc.BaseTTL.D(), wc.QuestInterval.D(), wc.QuestDuration.D(),
@@ -127,6 +132,10 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 			}
 			s.channels[b.Network] = append(s.channels[b.Network], b.Channel)
 		}
+	}
+	if err := s.setupAccounts(out); err != nil {
+		_ = base.Close()
+		return nil, err
 	}
 	return s, nil
 }
@@ -176,6 +185,12 @@ func (s *Server) Handler() http.Handler {
 		h := s.flow.Handler()
 		mux.Handle("/connect", h)
 		mux.Handle("/connect/", h)
+	}
+	if s.login != nil {
+		h := s.login.Handler()
+		mux.Handle("/login", h)
+		mux.Handle("/login/", h)
+		mux.Handle("/logout", h)
 	}
 	return mux
 }
