@@ -1,0 +1,86 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+
+	"golang.org/x/oauth2"
+
+	"github.com/castwright/questwright/internal/connections"
+)
+
+// setupConnections opens the grant vault and the /connect flow when any OAuth
+// provider is configured. A missing key or admin token stops the server here,
+// with a clear message, rather than failing on the first sign-in.
+func (s *Server) setupConnections() error {
+	cc := s.cfg.Connections
+	if len(cc.Providers) == 0 {
+		return nil
+	}
+	key, err := connections.ParseKey(os.Getenv(cc.SecretsKeyEnv))
+	if err != nil {
+		return fmt.Errorf("connections: %s: %w", cc.SecretsKeyEnv, err)
+	}
+	admin := os.Getenv(cc.AdminTokenEnv)
+	if admin == "" {
+		return fmt.Errorf("connections: %s is empty: set an admin token to guard /connect", cc.AdminTokenEnv)
+	}
+	if s.vault, err = connections.NewVault(s.base, key); err != nil {
+		return fmt.Errorf("connections: %w", err)
+	}
+	s.providers = map[string]connections.Provider{}
+	var targets []connections.Target
+	for _, a := range s.cfg.Adapters {
+		p, ok := cc.Providers[a.Type]
+		if !ok {
+			continue
+		}
+		s.providers[a.Name] = connections.Provider{
+			ClientID:     p.ClientID,
+			ClientSecret: os.Getenv(p.ClientSecretEnv),
+			Endpoint: connections.Endpoint{
+				AuthURL: p.AuthURL, TokenURL: p.TokenURL,
+				BotScopes: p.BotScopes, ChannelScopes: p.ChannelScopes,
+				AuthParams: connections.Endpoints[a.Type].AuthParams,
+			},
+		}
+		targets = append(targets, connections.Target{Adapter: a.Name})
+		for _, w := range s.cfg.Worlds {
+			if slices.ContainsFunc(w.Channels, func(b ChannelBinding) bool { return b.Network == a.Name }) {
+				targets = append(targets, connections.Target{Adapter: a.Name, World: w.ID})
+			}
+		}
+	}
+	s.flow = &connections.Flow{
+		Vault: s.vault, Key: key, AdminToken: admin, PublicURL: s.cfg.HTTP.PublicURL,
+		Providers: s.providers, Targets: targets, Log: s.log.With("component", "connect"),
+	}
+	return nil
+}
+
+// grant is the token source for the grant at key, through adapter's provider.
+func (s *Server) grant(ctx context.Context, adapter, key string) (oauth2.TokenSource, error) {
+	p, ok := s.providers[adapter]
+	if !ok || s.vault == nil {
+		return nil, fmt.Errorf("adapter %s: no OAuth provider configured under connections.providers", adapter)
+	}
+	cfg := &oauth2.Config{
+		ClientID: p.ClientID, ClientSecret: p.ClientSecret,
+		Endpoint: oauth2.Endpoint{AuthURL: p.Endpoint.AuthURL, TokenURL: p.Endpoint.TokenURL},
+	}
+	return s.vault.TokenSource(ctx, cfg, key)
+}
+
+func (h *hub) BotGrant(ctx context.Context) (oauth2.TokenSource, error) {
+	return h.s.grant(ctx, h.name, connections.BotKey(h.name))
+}
+
+func (h *hub) ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSource, error) {
+	w := h.s.bindings[bindingKey(h.name, channel)]
+	if w == nil {
+		return nil, fmt.Errorf("adapter %s: channel %s isn't bound to a world", h.name, channel)
+	}
+	return h.s.grant(ctx, h.name, connections.WorldKey(w.ID, h.name))
+}

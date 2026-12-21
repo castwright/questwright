@@ -53,3 +53,15 @@ presence:
 # Dashboards at /w/<world id>/, plus /healthz.
 http:
   addr: ":8080"
+  # public_url: "https://questwright.example"   # needed for sign-ins (connections)
+
+# Platforms that need a sign-in (Twitch, YouTube, Kick) connect at /connect:
+# once for the bot account, once per streamer's channel. Grants are stored
+# encrypted and refreshed on their own.
+# connections:
+#   secrets_key_env: QUESTWRIGHT_SECRETS_KEY   # `openssl rand -base64 32`
+#   admin_token_env: QUESTWRIGHT_ADMIN_TOKEN   # guards /connect
+#   providers:
+#     twitch:
+#       client_id: "your-app-client-id"
+#       client_secret_env: TWITCH_CLIENT_SECRET

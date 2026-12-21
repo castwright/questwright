@@ -1,0 +1,127 @@
+package connections
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/oauth2"
+)
+
+// ErrReconnect means a grant is missing or can't be refreshed: the streamer
+// (or the bot's owner) has to connect again.
+var ErrReconnect = errors.New("needs reconnecting")
+
+// RefreshEarly is how long before expiry a token is refreshed.
+const RefreshEarly = 5 * time.Minute
+
+// TokenSource returns live access tokens for the grant at key, refreshing
+// them RefreshEarly before expiry through cfg and saving every new token back
+// to the vault. Errors wrap ErrReconnect when only a new sign-in will help.
+func (v *Vault) TokenSource(ctx context.Context, cfg *oauth2.Config, key string) (oauth2.TokenSource, error) {
+	t, ok, err := v.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("%s: no grant stored: %w", key, ErrReconnect)
+	}
+	ref := &refresher{ctx: ctx, cfg: cfg, refresh: t.RefreshToken}
+	s := &savingSource{
+		base:  oauth2.ReuseTokenSourceWithExpiry(t.oauth2(), ref, RefreshEarly),
+		vault: v, ctx: ctx, key: key, last: t.AccessToken, scopes: t.Scopes,
+	}
+	return s, nil
+}
+
+// refresher trades the refresh token for a new access token every time it's
+// asked; ReuseTokenSourceWithExpiry decides when to ask.
+type refresher struct {
+	ctx     context.Context
+	cfg     *oauth2.Config
+	mu      sync.Mutex
+	refresh string
+}
+
+func (r *refresher) Token() (*oauth2.Token, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refresh == "" {
+		return nil, fmt.Errorf("token expired and there's no refresh token: %w", ErrReconnect)
+	}
+	t, err := r.cfg.TokenSource(r.ctx, &oauth2.Token{RefreshToken: r.refresh}).Token()
+	if err != nil {
+		var re *oauth2.RetrieveError
+		if errors.As(err, &re) && re.Response != nil && re.Response.StatusCode >= 400 && re.Response.StatusCode < 500 {
+			return nil, fmt.Errorf("refresh rejected: %v: %w", err, ErrReconnect)
+		}
+		return nil, fmt.Errorf("refresh: %w", err) // a network blip; try again later
+	}
+	if t.RefreshToken != "" {
+		r.refresh = t.RefreshToken // some providers rotate it
+	} else {
+		t.RefreshToken = r.refresh
+	}
+	return t, nil
+}
+
+// savingSource writes every new token back to the vault.
+type savingSource struct {
+	base   oauth2.TokenSource
+	vault  *Vault
+	ctx    context.Context
+	key    string
+	scopes []string
+
+	mu   sync.Mutex
+	last string
+}
+
+func (s *savingSource) Token() (*oauth2.Token, error) {
+	t, err := s.base.Token()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t.AccessToken != s.last {
+		scopes := scopesOf(t)
+		if scopes == nil {
+			scopes = s.scopes
+		}
+		if err := s.vault.Put(s.ctx, s.key, fromOAuth2(t, scopes)); err != nil {
+			return nil, fmt.Errorf("saving refreshed token: %w", err)
+		}
+		s.last = t.AccessToken
+	}
+	return t, nil
+}
+
+func (t Token) oauth2() *oauth2.Token {
+	return &oauth2.Token{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, TokenType: t.TokenType, Expiry: t.Expiry}
+}
+
+func fromOAuth2(t *oauth2.Token, scopes []string) Token {
+	return Token{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, TokenType: t.TokenType, Expiry: t.Expiry, Scopes: scopes}
+}
+
+// scopesOf reads the granted scopes from a token response, which providers
+// send as a space-separated string or a JSON array.
+func scopesOf(t *oauth2.Token) []string {
+	switch v := t.Extra("scope").(type) {
+	case string:
+		return strings.Fields(v)
+	case []any:
+		var out []string
+		for _, s := range v {
+			if str, ok := s.(string); ok {
+				out = append(out, str)
+			}
+		}
+		return out
+	}
+	return nil
+}

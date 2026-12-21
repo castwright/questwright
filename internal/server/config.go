@@ -16,17 +16,39 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/store"
 )
 
 // Config is questwright.yaml. Secrets never live in it: *_env fields name the
 // environment variable that holds one.
 type Config struct {
-	Store    StoreConfig     `yaml:"store"`
-	Adapters []AdapterConfig `yaml:"adapters"`
-	Worlds   []WorldConfig   `yaml:"worlds"`
-	Presence PresenceConfig  `yaml:"presence"`
-	HTTP     HTTPConfig      `yaml:"http"`
+	Store       StoreConfig       `yaml:"store"`
+	Adapters    []AdapterConfig   `yaml:"adapters"`
+	Worlds      []WorldConfig     `yaml:"worlds"`
+	Presence    PresenceConfig    `yaml:"presence"`
+	HTTP        HTTPConfig        `yaml:"http"`
+	Connections ConnectionsConfig `yaml:"connections"`
+}
+
+// ConnectionsConfig is the OAuth side: the apps adapters sign in through, the
+// key grants are encrypted with, and the token that guards /connect.
+type ConnectionsConfig struct {
+	SecretsKeyEnv string `yaml:"secrets_key_env"` // base64 32-byte key
+	AdminTokenEnv string `yaml:"admin_token_env"`
+	// Providers by adapter type: twitch, youtube, kick.
+	Providers map[string]ProviderConfig `yaml:"providers"`
+}
+
+// ProviderConfig is one platform's OAuth app. The URLs and scopes default to
+// the platform's own; override them only for testing or a proxy.
+type ProviderConfig struct {
+	ClientID        string   `yaml:"client_id"`
+	ClientSecretEnv string   `yaml:"client_secret_env"`
+	AuthURL         string   `yaml:"auth_url"`
+	TokenURL        string   `yaml:"token_url"`
+	BotScopes       []string `yaml:"bot_scopes"`
+	ChannelScopes   []string `yaml:"channel_scopes"`
 }
 
 // StoreConfig is either the scalar `memory` or a Redis mapping.
@@ -157,6 +179,9 @@ type PresenceConfig struct {
 // HTTPConfig is where the dashboards and /healthz listen.
 type HTTPConfig struct {
 	Addr string `yaml:"addr"`
+	// PublicURL is how browsers and platforms reach this server
+	// (https://questwright.example). OAuth redirects and webhooks use it.
+	PublicURL string `yaml:"public_url"`
 }
 
 // Duration is a time.Duration written as "60s" or "5m".
@@ -261,6 +286,9 @@ func (c *Config) validate() error {
 	if err := c.validateAdapters(); err != nil {
 		return err
 	}
+	if err := c.validateConnections(); err != nil {
+		return err
+	}
 	if c.Presence.ChatActivityWindow < 0 {
 		return errors.New("presence: chat_activity_window must not be negative")
 	}
@@ -313,6 +341,47 @@ func (c *Config) validateAdapters() error {
 			}
 			bound[k] = w.ID
 		}
+	}
+	return nil
+}
+
+func (c *Config) validateConnections() error {
+	cc := &c.Connections
+	if len(cc.Providers) == 0 {
+		return nil
+	}
+	switch {
+	case cc.SecretsKeyEnv == "":
+		return errors.New("connections: secrets_key_env is required to store grants")
+	case cc.AdminTokenEnv == "":
+		return errors.New("connections: admin_token_env is required to guard /connect")
+	case !strings.HasPrefix(c.HTTP.PublicURL, "https://") && !strings.HasPrefix(c.HTTP.PublicURL, "http://"):
+		return errors.New("connections: http.public_url (https://…) is required for sign-in redirects")
+	}
+	c.HTTP.PublicURL = strings.TrimRight(c.HTTP.PublicURL, "/")
+	for typ, p := range cc.Providers {
+		ep, known := connections.Endpoints[typ]
+		switch {
+		case p.ClientID == "":
+			return fmt.Errorf("connections.providers.%s: client_id is required", typ)
+		case p.ClientSecretEnv == "":
+			return fmt.Errorf("connections.providers.%s: client_secret_env is required", typ)
+		case !known && (p.AuthURL == "" || p.TokenURL == ""):
+			return fmt.Errorf("connections.providers.%s: unknown platform; give auth_url and token_url", typ)
+		}
+		if p.AuthURL == "" {
+			p.AuthURL = ep.AuthURL
+		}
+		if p.TokenURL == "" {
+			p.TokenURL = ep.TokenURL
+		}
+		if p.BotScopes == nil {
+			p.BotScopes = ep.BotScopes
+		}
+		if p.ChannelScopes == nil {
+			p.ChannelScopes = ep.ChannelScopes
+		}
+		cc.Providers[typ] = p
 	}
 	return nil
 }

@@ -8,6 +8,8 @@ import (
 	"context"
 	"log/slog"
 
+	"golang.org/x/oauth2"
+
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/presence"
@@ -43,6 +45,13 @@ type Hub interface {
 	// Channels lists the channels bound to this adapter, as configured, so it
 	// knows what to join or subscribe to.
 	Channels() []string
+	// BotGrant is the OAuth token source for this adapter's bot account, as
+	// connected at /connect. Errors wrap connections.ErrReconnect when someone
+	// has to sign in (again).
+	BotGrant(ctx context.Context) (oauth2.TokenSource, error)
+	// ChannelGrant is the token source for what a streamer granted for
+	// channel's world.
+	ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSource, error)
 }
 
 // Factory builds an adapter from its config entry. name is the entry's name
