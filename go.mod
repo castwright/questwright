@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/alicebob/miniredis/v2 v2.38.0
+	github.com/ergochat/irc-go v0.6.0
 	github.com/redis/go-redis/v9 v9.20.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.45.0

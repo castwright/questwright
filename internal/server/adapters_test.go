@@ -299,3 +299,28 @@ func TestRouterFallbacks(t *testing.T) {
 		t.Fatalf("notice didn't fall back to Say: %q", got)
 	}
 }
+
+// Channels lists an adapter's bound channels as configured; Rename follows a
+// player to their new nick in every world on the network.
+func TestHubChannelsAndRename(t *testing.T) {
+	cfg := testConfig("classic", "stream")
+	cfg.Adapters = []AdapterConfig{{Name: "net", Type: "fake"}}
+	cfg.Worlds[0].Channels = []ChannelBinding{{Network: "net", Channel: "#Idle"}, {Network: "net", Channel: "#idle2"}}
+	cfg.Worlds[1].Channels = []ChannelBinding{{Network: "net", Channel: "#stream"}}
+	fake := newFake()
+	srv, err := New(cfg, fakeTypes(map[string]*fakeAdapter{"net": fake}), quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startServer(t, srv)
+	hub := hubOf(t, fake)
+
+	if got := strings.Join(hub.Channels(), " "); got != "#Idle #idle2 #stream" {
+		t.Errorf("Channels = %q", got)
+	}
+	hub.Deliver(chat.Message{Channel: "#Idle", Nick: "alice", Text: "!rpg"})
+	waitFor(t, "welcome", func() bool { return fake.saidTo("#Idle") != "" })
+	hub.Rename("alice", "alicia")
+	hub.Deliver(chat.Message{Channel: "#Idle", Nick: "alicia", Text: "!rpg who"})
+	waitFor(t, "who list", func() bool { return strings.Contains(fake.saidTo("#Idle"), "alicia") })
+}

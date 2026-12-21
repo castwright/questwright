@@ -37,8 +37,8 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
 
 The server is `cmd/questwright`: every configured world, each world's
 dashboard at `/w/<id>/`, and `/healthz`. Chat comes in through adapters bound
-to each world's channels; the platform adapters are on their way, so for now
-`--console <world>` plays a world from your terminal:
+to each world's channels — IRC today, with Discord, Twitch, YouTube and Kick on
+the way. `--console <world>` plays a world from your terminal:
 
 ```bash
 cp configs/questwright.example.yaml questwright.yaml

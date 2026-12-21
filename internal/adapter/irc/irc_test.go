@@ -1,0 +1,336 @@
+package irc_test
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/adapter/irc"
+	"github.com/castwright/questwright/internal/server"
+)
+
+// fakeIRCd is just enough of an IRC server for one client: CAP negotiation,
+// registration, JOIN with NAMES, PING. Tests push lines with send and watch
+// what the client sent with waitSent.
+type fakeIRCd struct {
+	t  *testing.T
+	ln net.Listener
+
+	mu    sync.Mutex
+	conn  net.Conn
+	nick  string
+	lines []string
+	conns int
+}
+
+func newFakeIRCd(t *testing.T) *fakeIRCd {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeIRCd{t: t, ln: ln}
+	go f.accept()
+	t.Cleanup(func() { _ = ln.Close() })
+	return f
+}
+
+func (f *fakeIRCd) addr() string { return f.ln.Addr().String() }
+
+func (f *fakeIRCd) accept() {
+	for {
+		c, err := f.ln.Accept()
+		if err != nil {
+			return
+		}
+		f.mu.Lock()
+		f.conn = c
+		f.conns++
+		f.mu.Unlock()
+		go f.serve(c)
+	}
+}
+
+func (f *fakeIRCd) serve(c net.Conn) {
+	defer c.Close()
+	sc := bufio.NewScanner(c)
+	for sc.Scan() {
+		line := sc.Text()
+		f.mu.Lock()
+		f.lines = append(f.lines, line)
+		f.mu.Unlock()
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		switch strings.ToUpper(fields[0]) {
+		case "CAP":
+			switch {
+			case len(fields) > 1 && fields[1] == "LS":
+				f.send(":srv CAP * LS :message-tags server-time account-tag extended-join")
+			case len(fields) > 2 && fields[1] == "REQ":
+				f.send(":srv CAP * ACK :" + strings.TrimPrefix(fields[2], ":"))
+			case len(fields) > 1 && fields[1] == "END":
+				f.send(":srv 001 " + f.currentNick() + " :Welcome")
+				f.send(":srv 422 " + f.currentNick() + " :No MOTD")
+			}
+		case "NICK":
+			f.mu.Lock()
+			f.nick = fields[1]
+			f.mu.Unlock()
+		case "JOIN":
+			ch := fields[1]
+			n := f.currentNick()
+			f.send(fmt.Sprintf(":%s!qw@host JOIN %s * :questwright", n, ch))
+			f.send(fmt.Sprintf(":srv 353 %s = %s :@%s", n, ch, n))
+			f.send(fmt.Sprintf(":srv 366 %s %s :End of NAMES", n, ch))
+		case "QUIT":
+			return // a real server closes the connection on QUIT
+		case "PING":
+			f.send(":srv PONG srv " + strings.Join(fields[1:], " "))
+		}
+	}
+}
+
+func (f *fakeIRCd) currentNick() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nick
+}
+
+func (f *fakeIRCd) send(line string) {
+	f.mu.Lock()
+	c := f.conn
+	f.mu.Unlock()
+	if c != nil {
+		_, _ = io.WriteString(c, line+"\r\n")
+	}
+}
+
+// waitSent waits until the client has sent a line containing all of parts.
+func (f *fakeIRCd) waitSent(parts ...string) string {
+	f.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		f.mu.Lock()
+		for _, l := range f.lines {
+			ok := true
+			for _, p := range parts {
+				ok = ok && strings.Contains(l, p)
+			}
+			if ok {
+				f.mu.Unlock()
+				return l
+			}
+		}
+		f.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.t.Fatalf("client never sent a line with %q; sent:\n%s", parts, f.sent())
+	return ""
+}
+
+// forget clears what's been sent so far, so a later waitSent sees only new lines.
+func (f *fakeIRCd) forget() {
+	f.mu.Lock()
+	f.lines = nil
+	f.mu.Unlock()
+}
+
+func (f *fakeIRCd) sent() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.lines, "\n")
+}
+
+func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// startWorld runs a questwright server with one world of ruleset bound to
+// #idle on a fake IRC network.
+func startWorld(t *testing.T, ruleset string) (*fakeIRCd, *server.Server) {
+	t.Helper()
+	ircd := newFakeIRCd(t)
+	cfg, err := server.Parse(fmt.Appendf(nil, `
+store: memory
+adapters:
+  - name: testnet
+    type: irc
+    server: %q
+    nick: questwright
+    rate: {burst: 100, per_second: 100}
+worlds:
+  - id: default
+    ruleset: %s
+    interval: 1h
+    base_ttl: 1h
+    channels:
+      - {network: testnet, channel: "#idle"}
+http:
+  addr: "127.0.0.1:0"
+`, ircd.addr(), ruleset))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := server.New(cfg, adapter.Types{"irc": irc.New(func(string) string { return "" })}, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run = %v", err)
+		}
+		_ = srv.Close()
+	})
+	ircd.waitSent("JOIN", "#idle")
+	return ircd, srv
+}
+
+func ttlOf(t *testing.T, srv *server.Server, name string) int64 {
+	t.Helper()
+	board, err := game.ReadLeaderboard(context.Background(), srv.World("default").Store, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range board {
+		if c.Name == name {
+			return c.TTL
+		}
+	}
+	t.Fatalf("%s isn't on the leaderboard", name)
+	return 0
+}
+
+// waitTTLUp waits for name's time-to-level to grow past before: a penalty.
+func waitTTLUp(t *testing.T, srv *server.Server, name string, before int64) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for ttlOf(t, srv, name) <= before {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s wasn't penalized (ttl still %d)", name, ttlOf(t, srv, name))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// whoSays asks the world who's online and returns the reply line.
+func whoSays(ircd *fakeIRCd) string {
+	ircd.forget()
+	ircd.send(":carol!c@h PRIVMSG #idle :!rpg who")
+	return ircd.waitSent("PRIVMSG #idle")
+}
+
+// Classic IdleRPG on IRC: !rpg answers in the channel, membership is presence,
+// and leaving costs time.
+func TestClassicWorldOnIRC(t *testing.T) {
+	ircd, srv := startWorld(t, "classic")
+
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	ircd.waitSent("PRIVMSG #idle", "alice")
+	if got := whoSays(ircd); !strings.Contains(got, "alice") {
+		t.Fatalf("after !rpg, who = %q; want alice online", got)
+	}
+
+	before := ttlOf(t, srv, "alice")
+	ircd.send(":alice!a@h QUIT :gone")
+	waitTTLUp(t, srv, "alice", before)
+	if got := whoSays(ircd); strings.Contains(got, "alice") {
+		t.Fatalf("after QUIT, who = %q; alice should be offline", got)
+	}
+
+	// Coming back puts her online without typing anything.
+	ircd.send(":alice!a@h JOIN #idle alice :Alice")
+	if got := whoSays(ircd); !strings.Contains(got, "alice") {
+		t.Fatalf("after JOIN, who = %q; want alice online", got)
+	}
+
+	before = ttlOf(t, srv, "alice")
+	ircd.send(":alice!a@h PART #idle :brb")
+	waitTTLUp(t, srv, "alice", before)
+
+	// NAMES (after the bot reconnects, say) seeds presence too.
+	ircd.send(":srv 353 questwright = #idle :@questwright +alice")
+	if got := whoSays(ircd); !strings.Contains(got, "alice") {
+		t.Fatalf("after NAMES, who = %q; want alice online", got)
+	}
+
+	before = ttlOf(t, srv, "alice")
+	ircd.send(":op!o@h KICK #idle alice :out")
+	waitTTLUp(t, srv, "alice", before)
+}
+
+func TestClassicRenameFollowsAndCosts(t *testing.T) {
+	ircd, srv := startWorld(t, "classic")
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	ircd.waitSent("PRIVMSG #idle", "alice")
+
+	before := ttlOf(t, srv, "alice")
+	ircd.send(":alice!a@h NICK alicia")
+	waitTTLUp(t, srv, "alice", before)
+	if got := whoSays(ircd); !strings.Contains(got, "alicia") {
+		t.Fatalf("after NICK, who = %q; want alicia online", got)
+	}
+}
+
+// In a stream world, talking and leaving are free.
+func TestStreamWorldOnIRCDoesNotPenalize(t *testing.T) {
+	ircd, srv := startWorld(t, "stream")
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	ircd.waitSent("PRIVMSG #idle", "alice")
+	before := ttlOf(t, srv, "alice")
+	ircd.send(":alice!a@h PRIVMSG #idle :just chatting")
+	ircd.send(":alice!a@h QUIT :gone")
+	if got := whoSays(ircd); strings.Contains(got, "alice") {
+		t.Fatalf("after QUIT, who = %q; alice should be offline", got)
+	}
+	if after := ttlOf(t, srv, "alice"); after != before {
+		t.Fatalf("stream world penalized alice: ttl %d → %d", before, after)
+	}
+}
+
+// Notices go out as NOTICE, and the client ignores lines from channels no
+// world binds.
+func TestNoticeAndUnboundChannel(t *testing.T) {
+	ircd, _ := startWorld(t, "classic")
+	ircd.send(":alice!a@h PRIVMSG #elsewhere :!rpg")
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	ircd.waitSent("PRIVMSG #idle", "alice")
+	if strings.Contains(ircd.sent(), "#elsewhere") {
+		t.Fatalf("the adapter answered an unbound channel:\n%s", ircd.sent())
+	}
+	// A classic talker gets a NOTICE about the penalty.
+	ircd.send(":alice!a@h PRIVMSG #idle :hello everyone")
+	ircd.waitSent("NOTICE alice")
+}
+
+func TestConfigValidation(t *testing.T) {
+	cases := map[string]string{
+		"no server":             "adapters:\n  - {name: n, type: irc}\n",
+		"sasl without password": "adapters:\n  - {name: n, type: irc, server: \"x:6667\", sasl_user: me}\n",
+		"unknown field":         "adapters:\n  - {name: n, type: irc, server: \"x:6667\", colour: red}\n",
+		"negative rate":         "adapters:\n  - {name: n, type: irc, server: \"x:6667\", rate: {burst: -1}}\n",
+	}
+	for name, adapters := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := server.Parse([]byte("store: memory\n" + adapters + "worlds:\n  - id: default\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := server.New(cfg, adapter.Types{"irc": irc.New(func(string) string { return "" })}, quietLog()); err == nil {
+				t.Fatal("New accepted a bad irc config")
+			}
+		})
+	}
+}

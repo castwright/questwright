@@ -37,6 +37,12 @@ type Hub interface {
 	// who's in a channel (IRC membership, Twitch chatters). An unbound channel
 	// gets a sink that ignores everything.
 	Presence(channel string) presence.Sink
+	// Rename says a user changed nick on this network. Each world bound here
+	// follows them, and its ruleset prices the rename.
+	Rename(oldNick, newNick string)
+	// Channels lists the channels bound to this adapter, as configured, so it
+	// knows what to join or subscribe to.
+	Channels() []string
 }
 
 // Factory builds an adapter from its config entry. name is the entry's name
