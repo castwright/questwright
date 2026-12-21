@@ -127,6 +127,12 @@ func (m *Manager) maybeWorldBoss(ctx context.Context) {
 
 // spawnWorldBoss raises a colossus scaled to the online crowd.
 func (m *Manager) spawnWorldBoss(ctx context.Context, network, channel string) {
+	m.spawnRaidBoss(ctx, network, channel, 0)
+}
+
+// spawnRaidBoss is spawnWorldBoss with raiders extra level-0 heroes' worth of
+// HP, for a stream raid.
+func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, raiders int64) {
 	online := m.snapshot()
 	if len(online) == 0 {
 		return
@@ -136,7 +142,7 @@ func (m *Manager) spawnWorldBoss(ctx context.Context, network, channel string) {
 		s, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 		lvlSum += s["level"] + 1
 	}
-	hp := 200 + lvlSum*40 // beatable by the present crowd over many ticks
+	hp := 200 + (lvlSum+raiders)*40 // beatable by the present crowd over many ticks
 	b := &worldBoss{
 		Name:     worldBosses[m.roll(len(worldBosses))],
 		HP:       hp,
