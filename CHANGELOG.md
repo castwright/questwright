@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/castwright/questwright/compare/v0.7.0...v0.8.0) (2026-12-21)
+
+
+### Features
+
+* **connections:** OAuth channel connections ([fa09c3d](https://github.com/castwright/questwright/commit/fa09c3db8ae3d68a27b94c882215b709fcb38b95))
+
 ## [0.7.0](https://github.com/castwright/questwright/compare/v0.6.0...v0.7.0) (2026-12-21)
 
 
