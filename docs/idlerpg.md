@@ -26,8 +26,7 @@ about it. Everything below happens on its own.
 - [The web dashboard](#the-web-dashboard)
 - [One character everywhere](#one-character-everywhere)
 - [Admin / Dungeon-Master controls](#admin--dungeon-master-controls)
-- [Running a dedicated IdleRPG bot](#running-a-dedicated-idlerpg-bot)
-- [Configuration](#configuration)
+- [Running questwright](#running-questwright)
 
 The full command list is in [commands.md](commands.md), or type **`!rpg help`** in
 channel (the dashboard mirrors it at `/help`).
@@ -45,8 +44,7 @@ channel (the dashboard mirrors it at `/help`).
 
 That's it. Everything else is discovery.
 
-Turn the game on with the `idlerpg:` config block (off by default) — see
-[Configuration](#configuration).
+Run it with `cmd/questwright` — see [Running questwright](#running-questwright).
 
 ## How leveling works
 
@@ -280,8 +278,9 @@ Every so often the gods draft a party of online idlers onto a **quest**
 
 Either way it's a shared, fragile pact: if *any* quester talks, parts, quits, is
 kicked, or changes nick, the quest collapses and the **entire party** is shoved
-backward. Quests survive a bot restart, and the cadence is tunable (see
-[Configuration](#configuration)).
+backward. Quests survive a restart, and the cadence is tunable per world (see
+[Running questwright](#running-questwright)). That's `classic`; in a `stream`
+world, chatting and leaving are free.
 
 ## Leaderboards
 
@@ -346,42 +345,46 @@ is heeded; everyone else gets a brush-off.
 - `!rpg reset all yes` — wipe the **entire** realm for a fresh start (the `yes` is
   a required guard).
 
-## Running a dedicated IdleRPG bot
+## Running questwright
 
-Want a "legit" game bot that *only* runs IdleRPG — no triggers, no ambient chatter,
-no Markov babble, no karma/dice/8-ball, no quotes? Carve all of that away with two
-switches:
-
-1. **Turn off the optional command subsystems** (each defaults on):
-
-   ```yaml
-   games:    { enabled: false }   # name++ / !karma / !roll / !8ball
-   tell:     { enabled: false }   # !message <nick> …
-   accounts: { enabled: true }    # keep — it's how a player is one character everywhere
-   idlerpg:  { enabled: true }
-   ```
-
-2. **Leave the personality empty / disabled** so the engine never speaks — no
-   triggers, and `enabled: false` on interjections, quotes, banter, and Markov,
-   plus `commands: false`.
-
-The result reacts to `!rpg` and nothing else. A complete, ready-to-edit example is
-in [`configs/idlerpg.yaml`](../configs/idlerpg.yaml) — copy it, point it at your
-network, and run it like any other bot (or as a service in the Compose stack). It
-still needs Redis for game state.
-
-## Configuration
+`cmd/questwright` runs the game. One process hosts every world in its config,
+serves each world's dashboard at `/w/<id>/`, and answers `/healthz`. Start from
+[`configs/questwright.example.yaml`](../configs/questwright.example.yaml):
 
 ```yaml
-idlerpg:
-  enabled: true
-  interval: "60s"        # how often the game ticks
-  base_ttl: "5m"         # time from level 0 to 1 (grows ~1.16x per level after)
-  quest_interval: "6h"   # average gap between quests
-  quest_duration: "1h"   # how long a quest runs
+store: memory             # or a redis mapping — memory resets on restart
+worlds:
+  - id: default
+    ruleset: stream       # or classic
+    interval: 10s         # how often the game ticks
+    base_ttl: 2m          # time from level 0 to 1 (grows ~1.16x per level after)
+    quest_interval: 6h    # average gap between quests
+    quest_duration: 1h    # how long a quest runs
+presence:
+  chat_activity_window: 10m
+http:
+  addr: ":8080"
 ```
 
-For a test channel where you want to *watch* things happen, shrink the timers —
-e.g. `interval: "5s"`, `base_ttl: "30s"`, `quest_interval: "15m"`,
-`quest_duration: "5m"`. Game state lives in the shared store, so set
-`botnet.enabled: true` (Redis) for anything to persist or appear on the dashboard.
+- **Worlds** are separate games: their own heroes, leaderboard, quests and
+  bosses. Accounts (`!register` / `!link`) are shared, so one account has a hero
+  in each world.
+- **`classic`** is IRC IdleRPG: talking, parting, quitting, getting kicked and
+  changing nick all cost time and ruin a quest.
+- **`stream`** is for a streamer's chat. Chatting is free, and chatting is how
+  you count as present: anyone who spoke within `chat_activity_window` idles,
+  and drops out after that long without a word. Subs, gifts, raids and cheers
+  shake up the world (loot drops, world bosses, godsends).
+- **Secrets** never go in the file. `redis_password_env` names the environment
+  variable that holds the password.
+
+There are no chat adapters yet. To play a world from your terminal:
+
+```sh
+questwright --config questwright.yaml --console default
+```
+
+Each line you type is a chat message in that world, and its replies print
+back. Type `!rpg` to join. For a world where you want to *watch* things happen,
+shrink the timers — e.g. `interval: 5s`, `base_ttl: 30s`, `quest_interval: 15m`,
+`quest_duration: 5m`.

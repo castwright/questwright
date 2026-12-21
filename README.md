@@ -35,12 +35,21 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
 - `chat` — the inbound message and outbound sender types adapters translate to.
 - `presence` — who's here in a world: channel membership or chat activity, fed to the game.
 
-Not importable: `internal/rpgweb` and `cmd/dashboard`, the read-only web
-dashboard.
+The server is `cmd/questwright`: every configured world, each world's
+dashboard at `/w/<id>/`, and `/healthz`. There are no chat adapters yet, so
+`--console <world>` plays a world from your terminal:
 
-Game rules are documented in [docs/idlerpg.md](docs/idlerpg.md) and identity
-linking in [docs/accounts.md](docs/accounts.md). Both still describe the
-annoybots version.
+```bash
+cp configs/questwright.example.yaml questwright.yaml
+go run ./cmd/questwright --config questwright.yaml --console default
+```
+
+Not importable: `internal/server`, `internal/rpgweb`, and the standalone
+`cmd/dashboard` (deprecated now that the server serves dashboards).
+
+Game rules and running the server are documented in
+[docs/idlerpg.md](docs/idlerpg.md), and identity linking in
+[docs/accounts.md](docs/accounts.md).
 
 ## Build
 

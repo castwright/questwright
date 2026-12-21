@@ -4,6 +4,9 @@
 //
 // WORLD picks the world to show (default "default"); STATE_PREFIX is the
 // store-wide key prefix (default "questwright:").
+//
+// Deprecated: cmd/questwright serves every world's dashboard at /w/<id>/.
+// This standalone reader stays for deployments that run it apart from the game.
 package main
 
 import (

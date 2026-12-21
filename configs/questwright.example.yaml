@@ -1,0 +1,35 @@
+# questwright server config. Copy it to questwright.yaml and adjust.
+#
+# Secrets never live here: each *_env field names the environment variable
+# that holds the secret.
+
+# Where game state lives. `memory` is for trying it out (it resets on restart);
+# use Redis for anything you want to keep.
+store: memory
+# store:
+#   redis_addr: "redis:6379"
+#   redis_password_env: "REDIS_PASSWORD"
+#   prefix: "questwright:"    # every key starts with this (default questwright:)
+
+# Each world is its own game: its own heroes, leaderboard, quests and bosses.
+# Accounts (!register / !link) are shared across worlds; heroes aren't.
+#   ruleset: classic — IRC IdleRPG. Stay quiet and stay in the channel, or pay for it.
+#   ruleset: stream  — for a streamer's chat. Chat freely; subs, raids and cheers
+#                      shake up the world.
+# Leave a duration out to get the game's default.
+worlds:
+  - id: default
+    ruleset: stream
+    interval: 10s         # one tick
+    base_ttl: 2m          # time from level 0 to 1; later levels take longer
+    quest_interval: 6h
+    quest_duration: 1h
+
+# In stream worlds, chatting is presence: anyone who spoke within this window
+# is idling, and they drop out after this long without a word.
+presence:
+  chat_activity_window: 10m
+
+# Dashboards at /w/<world id>/, plus /healthz.
+http:
+  addr: ":8080"
