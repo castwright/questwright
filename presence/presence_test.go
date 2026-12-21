@@ -1,0 +1,218 @@
+package presence
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/event"
+)
+
+// recSink records every call as a line, in order.
+type recSink struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (s *recSink) Present(network, nick, account, channel string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("present %s %s %s %s", network, nick, account, channel))
+}
+
+func (s *recSink) Absent(network, nick string, reason AbsentReason) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("absent %s %s %s", network, nick, reason))
+}
+
+func (s *recSink) take() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.calls
+	s.calls = nil
+	return c
+}
+
+func eq(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("calls = %q; want %q", got, want)
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Fatalf("calls = %q; want %q", got, want)
+		}
+	}
+}
+
+type fakeClock struct{ t time.Time }
+
+func (c *fakeClock) now() time.Time          { return c.t }
+func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
+func say(nick, text string) chat.Message {
+	return chat.Message{Network: "net", Channel: "#chan", Nick: nick, Account: "acct-" + nick, Text: text}
+}
+
+func TestActivityPresentOnFirstMessageOnly(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(0, 0)}
+	a := NewActivity(10*time.Minute, clk.now)
+	sink := &recSink{}
+	defer a.Attach(sink)()
+
+	a.Observe(say("alice", "hi"))
+	a.Observe(say("alice", "still here"))
+	eq(t, sink.take(), "present net alice acct-alice #chan")
+}
+
+func TestActivityExpiresAfterWindowOfSilence(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(0, 0)}
+	a := NewActivity(10*time.Minute, clk.now)
+	sink := &recSink{}
+	defer a.Attach(sink)()
+
+	a.Observe(say("alice", "hi"))
+	a.Observe(say("bob", "yo"))
+	sink.take()
+
+	clk.advance(6 * time.Minute)
+	a.Observe(say("bob", "still talking")) // resets bob's window
+	clk.advance(4*time.Minute - time.Second)
+	a.Sweep()
+	eq(t, sink.take()) // alice at 9m59s: not yet
+
+	clk.advance(time.Second)
+	a.Sweep()
+	eq(t, sink.take(), "absent net alice timeout") // alice at 10m; bob at 4m
+
+	clk.advance(6 * time.Minute)
+	a.Sweep()
+	eq(t, sink.take(), "absent net bob timeout")
+
+	// Speaking again after expiry makes you present again.
+	a.Observe(say("alice", "back"))
+	eq(t, sink.take(), "present net alice acct-alice #chan")
+}
+
+func TestActivityIgnoresPrivateAndEmpty(t *testing.T) {
+	a := NewActivity(time.Minute, time.Now)
+	sink := &recSink{}
+	defer a.Attach(sink)()
+
+	dm := say("alice", "psst")
+	dm.Private = true
+	a.Observe(dm)
+	a.Observe(say("bob", ""))
+	eq(t, sink.take())
+}
+
+func TestActivityNickCaseFolds(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(0, 0)}
+	a := NewActivity(time.Minute, clk.now)
+	sink := &recSink{}
+	defer a.Attach(sink)()
+
+	a.Observe(say("Alice", "hi"))
+	a.Observe(say("alice", "hi again"))
+	eq(t, sink.take(), "present net Alice acct-Alice #chan")
+}
+
+func TestActivityDetachStopsDelivery(t *testing.T) {
+	a := NewActivity(time.Minute, time.Now)
+	sink := &recSink{}
+	a.Attach(sink)()
+	a.Observe(say("alice", "hi"))
+	eq(t, sink.take())
+}
+
+func TestActivityRunSweepsUntilCancelled(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Unix(0, 0)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	a := NewActivity(time.Minute, clock)
+	a.sweepEvery = time.Millisecond
+	sink := &recSink{}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx, sink) }()
+
+	// Wait for Run to attach, then make alice present and let her expire.
+	deadline := time.Now().Add(2 * time.Second)
+	for !a.attached() {
+		if time.Now().After(deadline) {
+			t.Fatal("Run never attached")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	a.Observe(say("alice", "hi"))
+	mu.Lock()
+	now = now.Add(time.Minute)
+	mu.Unlock()
+	for {
+		calls := sink.take()
+		if len(calls) > 0 && calls[len(calls)-1] == "absent net alice timeout" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Run never swept alice")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run = %v; want nil on cancel", err)
+	}
+}
+
+func TestChannelMapsMembershipEvents(t *testing.T) {
+	d := event.New()
+	c := NewChannel(d)
+	sink := &recSink{}
+	detach := c.Attach(sink)
+
+	d.Emit(event.Event{Kind: event.Join, Network: "net", Channel: "#chan", Nick: "alice", Account: "a1"})
+	d.Emit(event.Event{Kind: event.Present, Network: "net", Channel: "#chan", Nick: "bob"})
+	d.Emit(event.Event{Kind: event.Part, Network: "net", Channel: "#chan", Nick: "alice"})
+	d.Emit(event.Event{Kind: event.Quit, Network: "net", Nick: "bob"})
+	d.Emit(event.Event{Kind: event.Kick, Network: "net", Channel: "#chan", Nick: "carol", Actor: "op"})
+	d.Emit(event.Event{Kind: event.Nick, Network: "net", Nick: "dave", Text: "dave2"}) // not presence
+	d.Emit(event.Event{Kind: event.Message, Network: "net", Nick: "erin", Text: "hi"}) // not presence
+	eq(t, sink.take(),
+		"present net alice a1 #chan",
+		"present net bob  #chan",
+		"absent net alice part",
+		"absent net bob quit",
+		"absent net carol kick",
+	)
+
+	detach()
+	d.Emit(event.Event{Kind: event.Join, Network: "net", Channel: "#chan", Nick: "alice"})
+	eq(t, sink.take())
+}
+
+func TestChannelRunDetachesOnCancel(t *testing.T) {
+	d := event.New()
+	c := NewChannel(d)
+	sink := &recSink{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := c.Run(ctx, sink); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
+	d.Emit(event.Event{Kind: event.Join, Network: "net", Channel: "#chan", Nick: "alice"})
+	eq(t, sink.take())
+}
+
+func TestAbsentReasonString(t *testing.T) {
+	for r, want := range map[AbsentReason]string{Part: "part", Quit: "quit", Kick: "kick", Timeout: "timeout", AbsentReason(99): "unknown"} {
+		if r.String() != want {
+			t.Errorf("%d.String() = %q; want %q", r, r.String(), want)
+		}
+	}
+}

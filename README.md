@@ -33,6 +33,7 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
 - `store` — shared state store (Redis or in-memory).
 - `event` — platform-neutral join, part, quit and presence events.
 - `chat` — the inbound message and outbound sender types adapters translate to.
+- `presence` — who's here in a world: channel membership or chat activity, fed to the game.
 
 Not importable: `internal/rpgweb` and `cmd/dashboard`, the read-only web
 dashboard.

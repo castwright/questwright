@@ -19,6 +19,7 @@ import (
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/event"
+	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 )
 
@@ -84,6 +85,9 @@ type Manager struct {
 	rmu sync.Mutex
 	rng *rand.Rand
 }
+
+// Manager is the presence sink for its world.
+var _ presence.Sink = (*Manager)(nil)
 
 // New builds a Manager. interval is the tick period; baseTTL is the level 0→1 time.
 // questInterval/questDuration tune the quest cadence (zero → sane defaults).
@@ -807,34 +811,18 @@ func abs64(n int64) int64 {
 	return n
 }
 
-// OnJoin marks an enrolled player online when they (re)appear in a channel.
-func (m *Manager) OnJoin(ev event.Event) {
-	if ev.Kind != event.Join {
-		return
-	}
-	m.markPresent(ev)
-}
-
-// OnPresent seeds an enrolled player online from a NAMES sweep (e.g. after a bot
-// restart), so idlers already sitting in the channel keep progressing without
-// having to rejoin or speak. NAMES carries no account tag, but linked players
-// linked by nick, so the resolver still finds their character.
-func (m *Manager) OnPresent(ev event.Event) {
-	if ev.Kind != event.Present {
-		return
-	}
-	m.markPresent(ev)
-}
-
-// markPresent marks the event's subject online iff they're an enrolled character.
-func (m *Manager) markPresent(ev event.Event) {
-	pkey := m.resolve(ev.Network, ev.Account, ev.Nick)
+// Present marks an enrolled player online when a presence source sees them
+// (a channel join, a NAMES sweep after a restart, a chat message). Strangers
+// who never ran !rpg stay offline. NAMES carries no account tag, but linked
+// players are linked by nick, so the resolver still finds their character.
+func (m *Manager) Present(network, nick, account, channel string) {
+	pkey := m.resolve(network, account, nick)
 	sheet, err := m.store.HGetAll(context.Background(), sheetKey(pkey))
 	if err != nil {
 		return
 	}
 	if _, enrolled := sheet["level"]; enrolled {
-		m.setOnline(ev.Network, ev.Nick, ev.Channel, pkey)
+		m.setOnline(network, nick, channel, pkey)
 	}
 }
 
@@ -853,30 +841,24 @@ func (m *Manager) penalizeOnline(network, nick string, secs int64) {
 	}
 }
 
-// OnPart / OnQuit / OnKick penalize, break any quest they were on, then take the
-// player offline.
-func (m *Manager) OnPart(ev event.Event) {
-	if ev.Kind == event.Part {
-		m.penalizeOnline(ev.Network, ev.Nick, partPenalty)
-		m.failQuestBy(ev.Network, ev.Nick, "abandoned the party")
-		m.OnLeave(ev)
+// Absent takes a player offline. Part, quit and kick abandon the idle: they
+// add a penalty and break any quest the player was on. A timeout just stops
+// progress.
+func (m *Manager) Absent(network, nick string, reason presence.AbsentReason) {
+	switch reason {
+	case presence.Part:
+		m.penalizeOnline(network, nick, partPenalty)
+		m.failQuestBy(network, nick, "abandoned the party")
+	case presence.Quit:
+		m.penalizeOnline(network, nick, quitPenalty)
+		m.failQuestBy(network, nick, "vanished from the realm")
+	case presence.Kick:
+		m.penalizeOnline(network, nick, kickPenalty)
+		m.failQuestBy(network, nick, "was hurled from the channel")
 	}
-}
-
-func (m *Manager) OnQuit(ev event.Event) {
-	if ev.Kind == event.Quit {
-		m.penalizeOnline(ev.Network, ev.Nick, quitPenalty)
-		m.failQuestBy(ev.Network, ev.Nick, "vanished from the realm")
-		m.OnLeave(ev)
-	}
-}
-
-func (m *Manager) OnKick(ev event.Event) {
-	if ev.Kind == event.Kick {
-		m.penalizeOnline(ev.Network, ev.Nick, kickPenalty)
-		m.failQuestBy(ev.Network, ev.Nick, "was hurled from the channel")
-		m.OnLeave(ev)
-	}
+	m.mu.Lock()
+	delete(m.online, okey(network, nick))
+	m.mu.Unlock()
 }
 
 // failQuestBy ruins the active quest if (network, nick) resolves to a quester.
@@ -899,13 +881,6 @@ func (m *Manager) OnNick(ev event.Event) {
 		p.nick = ev.Text
 		m.online[okey(ev.Network, ev.Text)] = p
 	}
-	m.mu.Unlock()
-}
-
-// OnLeave takes a player offline (they stop progressing) without a penalty.
-func (m *Manager) OnLeave(ev event.Event) {
-	m.mu.Lock()
-	delete(m.online, okey(ev.Network, ev.Nick))
 	m.mu.Unlock()
 }
 
