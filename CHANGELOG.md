@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/castwright/questwright/compare/v0.9.0...v0.10.0) (2026-12-21)
+
+
+### Features
+
+* **youtube:** YouTube adapter ([8d4b353](https://github.com/castwright/questwright/commit/8d4b353a0f9a0e852d3b27b3a60e17e51314dfd2))
+
 ## [0.9.0](https://github.com/castwright/questwright/compare/v0.8.0...v0.9.0) (2026-12-21)
 
 
