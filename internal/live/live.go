@@ -1,0 +1,502 @@
+// Package live is a world's live game API: JSON snapshots of the hero, the
+// boards and the world, plus one Server-Sent Events stream that pushes what
+// changes. Public events go to everyone watching the world; a signed-in
+// viewer's stream also carries their own hero's sheet as it changes.
+//
+// Fan-out is in-process: one API per world, fed by game.Manager's publish
+// hook. Running several hosts against one world is #18's problem.
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/store"
+)
+
+// Defaults for Config's zero values.
+const (
+	DefaultMaxPerSession = 3
+	DefaultMaxPerIP      = 20
+	DefaultBuffer        = 64
+	DefaultRing          = 256
+	DefaultPing          = 15 * time.Second
+	writeTimeout         = 10 * time.Second
+	inboxSize            = 1024
+	boardSize            = 25
+	mapLimit             = 200
+)
+
+// Viewer is who is asking: their account (which is also their hero's key) and
+// an opaque, non-secret id for their session.
+type Viewer struct {
+	Account string
+	Session string
+}
+
+// Config builds an API.
+type Config struct {
+	Store store.Store   // the world-scoped store
+	Game  *game.Manager // its publish hook is taken over by New
+	// Viewer returns the signed-in viewer, if any. nil means nobody is ever
+	// signed in (no login configured).
+	Viewer func(*http.Request) (Viewer, bool)
+	// TrustForwarded takes the client address from the last X-Forwarded-For
+	// entry, for running behind one reverse proxy.
+	TrustForwarded bool
+	Log            *slog.Logger
+
+	MaxPerSession int           // SSE streams per signed-in session
+	MaxPerIP      int           // SSE streams per client address
+	Buffer        int           // frames queued per stream before it's dropped as slow
+	Ring          int           // public events kept for Last-Event-ID resume
+	Ping          time.Duration // keep-alive comment interval
+}
+
+// frame is one SSE message.
+type frame struct {
+	id    uint64
+	event string
+	data  []byte
+}
+
+type sub struct {
+	hero    string // the viewer's hero key; "" when signed out
+	session string
+	ip      string
+	ch      chan frame
+	gone    chan struct{} // closed when the hub drops this stream as slow
+	once    sync.Once
+}
+
+func (s *sub) drop() { s.once.Do(func() { close(s.gone) }) }
+
+// API serves one world's live API.
+type API struct {
+	c     Config
+	log   *slog.Logger
+	inbox chan game.Event
+
+	mu   sync.Mutex
+	seq  uint64  // id of the newest public event
+	ring []frame // the newest public events, oldest first
+	subs map[*sub]struct{}
+}
+
+// New builds the API and installs it as g's publisher. Call Run to start
+// delivering events.
+func New(c Config) *API {
+	if c.MaxPerSession <= 0 {
+		c.MaxPerSession = DefaultMaxPerSession
+	}
+	if c.MaxPerIP <= 0 {
+		c.MaxPerIP = DefaultMaxPerIP
+	}
+	if c.Buffer <= 0 {
+		c.Buffer = DefaultBuffer
+	}
+	if c.Ring <= 0 {
+		c.Ring = DefaultRing
+	}
+	if c.Ping <= 0 {
+		c.Ping = DefaultPing
+	}
+	if c.Log == nil {
+		c.Log = slog.New(slog.DiscardHandler)
+	}
+	a := &API{c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{}}
+	c.Game.SetPublisher(a.enqueue)
+	return a
+}
+
+// enqueue is the game's publish hook: it never blocks the game.
+func (a *API) enqueue(e game.Event) {
+	select {
+	case a.inbox <- e:
+	default:
+		a.log.Warn("live: event inbox full, event dropped", "kind", e.Kind)
+	}
+}
+
+// Run turns game events into stream frames until ctx is cancelled.
+func (a *API) Run(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case e := <-a.inbox:
+			a.handle(ctx, e)
+		}
+	}
+}
+
+type feedData struct {
+	Ts   int64  `json:"ts"`
+	Text string `json:"text"`
+}
+
+type levelData struct {
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	Level int64  `json:"level"`
+}
+
+type onlineData struct {
+	Key    string `json:"key"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+}
+
+func (a *API) handle(ctx context.Context, e game.Event) {
+	switch e.Kind {
+	case game.EventFeed:
+		a.public("feed", feedData{Ts: e.Ts, Text: e.Text})
+	case game.EventLevel:
+		lvl, _ := a.c.Game.HeroLevel(e.Hero)
+		a.public("level", levelData{Key: e.Hero, Name: game.DisplayName(e.Hero), Level: lvl})
+	case game.EventBoss:
+		boss, _ := game.ReadWorldBoss(ctx, a.c.Store)
+		a.public("boss", boss)
+	case game.EventOnline, game.EventOffline:
+		a.public("online", onlineData{Key: e.Hero, Name: game.DisplayName(e.Hero), Online: e.Kind == game.EventOnline})
+	case game.EventHero:
+		a.private(ctx, e.Hero)
+	}
+}
+
+// public numbers an event, keeps it for resume and sends it to every stream.
+func (a *API) public(event string, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seq++
+	f := frame{id: a.seq, event: event, data: data}
+	a.ring = append(a.ring, f)
+	if len(a.ring) > a.c.Ring {
+		a.ring = a.ring[len(a.ring)-a.c.Ring:]
+	}
+	for s := range a.subs {
+		a.send(s, f)
+	}
+}
+
+// private sends hero's sheet to that hero's own streams, if any are open.
+func (a *API) private(ctx context.Context, hero string) {
+	a.mu.Lock()
+	var to []*sub
+	for s := range a.subs {
+		if s.hero == hero {
+			to = append(to, s)
+		}
+	}
+	a.mu.Unlock()
+	if len(to) == 0 {
+		return // nobody is watching this hero: don't read the sheet
+	}
+	f, ok := a.heroFrame(ctx, hero)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f.id = a.seq
+	for _, s := range to {
+		if _, open := a.subs[s]; open {
+			a.send(s, f)
+		}
+	}
+}
+
+func (a *API) heroFrame(ctx context.Context, hero string) (frame, bool) {
+	view, ok := a.heroView(ctx, hero)
+	if !ok {
+		return frame{}, false
+	}
+	data, err := json.Marshal(view)
+	if err != nil {
+		return frame{}, false
+	}
+	return frame{event: "hero", data: data}, true
+}
+
+// send queues f for s, dropping s if it can't keep up. Caller holds a.mu.
+func (a *API) send(s *sub, f frame) {
+	select {
+	case s.ch <- f:
+	default:
+		delete(a.subs, s)
+		s.drop()
+		a.log.Info("live: slow stream dropped", "ip", s.ip)
+	}
+}
+
+// Handler serves the API under /api/; mount it with the world prefix stripped.
+func (a *API) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/me", a.me)
+	mux.HandleFunc("GET /api/hero/{key}", a.hero)
+	mux.HandleFunc("GET /api/boards", a.boards)
+	mux.HandleFunc("GET /api/world", a.world)
+	mux.HandleFunc("GET /api/stream", a.stream)
+	return mux
+}
+
+func (a *API) viewer(r *http.Request) (Viewer, bool) {
+	if a.c.Viewer == nil {
+		return Viewer{}, false
+	}
+	return a.c.Viewer(r)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// HeroView is a hero's sheet plus whether they're online now.
+type HeroView struct {
+	game.CharView
+	Online bool `json:"online"`
+}
+
+func (a *API) heroView(ctx context.Context, key string) (HeroView, bool) {
+	cv, ok := game.ReadChar(ctx, a.c.Store, key)
+	if !ok {
+		return HeroView{}, false
+	}
+	return HeroView{CharView: cv, Online: a.c.Game.IsOnline(key)}, true
+}
+
+type meView struct {
+	Account string    `json:"account"`
+	Hero    *HeroView `json:"hero"` // null: no hero in this world yet
+}
+
+func (a *API) me(w http.ResponseWriter, r *http.Request) {
+	v, ok := a.viewer(r)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "not signed in")
+		return
+	}
+	out := meView{Account: v.Account}
+	if h, ok := a.heroView(r.Context(), v.Account); ok {
+		out.Hero = &h
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) hero(w http.ResponseWriter, r *http.Request) {
+	h, ok := a.heroView(r.Context(), r.PathValue("key"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no such hero")
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
+}
+
+func (a *API) boards(w http.ResponseWriter, r *http.Request) {
+	top, err := game.ReadLeaderboard(r.Context(), a.c.Store, boardSize)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"levels": top})
+}
+
+type worldView struct {
+	Map    game.WorldView      `json:"map"`
+	Online []onlineData        `json:"online"`
+	Boss   *game.WorldBossView `json:"boss"`
+	Quest  *game.QuestView     `json:"quest"`
+	Feed   []game.FeedEvent    `json:"feed"`
+	LastID uint64              `json:"last_id"` // resume the stream from here
+}
+
+func (a *API) world(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a.mu.Lock()
+	last := a.seq // taken first: anything after this arrives on the stream
+	a.mu.Unlock()
+	m, err := game.ReadWorld(ctx, a.c.Store, mapLimit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	out := worldView{Map: m, LastID: last, Online: []onlineData{}}
+	for _, k := range a.c.Game.Online() {
+		out.Online = append(out.Online, onlineData{Key: k, Name: game.DisplayName(k), Online: true})
+	}
+	out.Boss, _ = game.ReadWorldBoss(ctx, a.c.Store)
+	out.Quest, _ = game.ReadQuest(ctx, a.c.Store)
+	out.Feed, _ = game.ReadFeed(ctx, a.c.Store, 30)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// clientIP is the address streams are counted against.
+func (a *API) clientIP(r *http.Request) string {
+	if a.c.TrustForwarded {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func lastEventID(r *http.Request) (uint64, bool) {
+	s := r.Header.Get("Last-Event-ID")
+	if s == "" {
+		s = r.URL.Query().Get("last_id") // for a first connect resuming from /api/world
+	}
+	if s == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	return n, err == nil
+}
+
+var errTooMany = errors.New("too many streams")
+
+// subscribe registers s and returns the public frames it missed since last.
+// reset is true when last is older than the ring: the client should refetch.
+func (a *API) subscribe(s *sub, last uint64, resume bool) (missed []frame, reset bool, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	perSession, perIP := 0, 0
+	for o := range a.subs {
+		if s.session != "" && o.session == s.session {
+			perSession++
+		}
+		if o.ip == s.ip {
+			perIP++
+		}
+	}
+	if perSession >= a.c.MaxPerSession || perIP >= a.c.MaxPerIP {
+		return nil, false, errTooMany
+	}
+	a.subs[s] = struct{}{}
+	if !resume || last >= a.seq {
+		return nil, false, nil
+	}
+	if len(a.ring) == 0 || last+1 < a.ring[0].id {
+		return nil, true, nil
+	}
+	for _, f := range a.ring {
+		if f.id > last {
+			missed = append(missed, f)
+		}
+	}
+	return missed, false, nil
+}
+
+func (a *API) unsubscribe(s *sub) {
+	a.mu.Lock()
+	delete(a.subs, s)
+	a.mu.Unlock()
+}
+
+func (a *API) stream(w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	s := &sub{ip: a.clientIP(r), ch: make(chan frame, a.c.Buffer), gone: make(chan struct{})}
+	if v, ok := a.viewer(r); ok {
+		s.hero, s.session = v.Account, v.Session
+	}
+	last, resume := lastEventID(r)
+	missed, reset, err := a.subscribe(s, last, resume)
+	if err != nil {
+		writeErr(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
+	defer a.unsubscribe(s)
+
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	write := func(f frame) error {
+		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+		if err := writeFrame(w, f); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+	if _, err := fmt.Fprint(w, "retry: 3000\n\n"); err != nil {
+		return
+	}
+	if reset {
+		a.mu.Lock()
+		id := a.seq
+		a.mu.Unlock()
+		if write(frame{id: id, event: "reset", data: []byte("{}")}) != nil {
+			return
+		}
+	}
+	for _, f := range missed {
+		if write(f) != nil {
+			return
+		}
+	}
+	if s.hero != "" {
+		if f, ok := a.heroFrame(r.Context(), s.hero); ok {
+			a.mu.Lock()
+			f.id = a.seq
+			a.mu.Unlock()
+			if write(f) != nil {
+				return
+			}
+		}
+	}
+	if rc.Flush() != nil {
+		return
+	}
+
+	ping := time.NewTicker(a.c.Ping)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.gone:
+			return // too slow: the client reconnects with Last-Event-ID
+		case f := <-s.ch:
+			if write(f) != nil {
+				return
+			}
+		case <-ping.C:
+			_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
+				return
+			}
+		}
+	}
+}
+
+func writeFrame(w http.ResponseWriter, f frame) error {
+	_, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", f.id, f.event, f.data)
+	return err
+}

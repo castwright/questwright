@@ -136,6 +136,9 @@ type Session struct {
 	Pending *Pending // a link waiting on confirm
 }
 
+// Key is a stable, non-secret id for the session: safe to log or count by.
+func (s Session) Key() string { return sessionKey(s.id) }
+
 // Pending is a link that would retire a hero, held until the viewer confirms.
 type Pending struct {
 	Plan    account.LinkPlan `json:"plan"`

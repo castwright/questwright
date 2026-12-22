@@ -202,6 +202,9 @@ type HTTPConfig struct {
 	// PublicURL is how browsers and platforms reach this server
 	// (https://questwright.example). OAuth redirects and webhooks use it.
 	PublicURL string `yaml:"public_url"`
+	// TrustForwarded counts live-stream limits by the last X-Forwarded-For
+	// address instead of the TCP peer. Turn it on behind one reverse proxy.
+	TrustForwarded bool `yaml:"trust_forwarded"`
 }
 
 // Duration is a time.Duration written as "60s" or "5m".

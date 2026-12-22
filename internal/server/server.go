@@ -17,6 +17,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
@@ -34,6 +35,7 @@ type World struct {
 
 	accounts *account.Manager
 	activity *presence.Activity // chat-activity presence; nil in classic worlds
+	live     *live.API          // the world's JSON + SSE API
 }
 
 // Server runs every configured world and every chat adapter feeding them.
@@ -137,6 +139,12 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		_ = base.Close()
 		return nil, err
 	}
+	for _, w := range s.worlds {
+		w.live = live.New(live.Config{
+			Store: w.Store, Game: w.Game, Viewer: s.viewer(),
+			TrustForwarded: cfg.HTTP.TrustForwarded, Log: log.With("world", w.ID),
+		})
+	}
 	return s, nil
 }
 
@@ -175,6 +183,7 @@ func (s *Server) Handler() http.Handler {
 	for _, w := range s.worlds {
 		prefix := "/w/" + w.ID
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, rpgweb.NewAt(w.Store, prefix).Handler()))
+		mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
 	}
 	for _, na := range s.adapters {
 		if wh, ok := na.a.(adapter.Webhooks); ok {
@@ -212,6 +221,7 @@ func (s *Server) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	for _, w := range s.worlds {
 		wg.Go(func() { tickLoop(ctx, w.Game.Interval(), w.Game.Tick) })
+		wg.Go(func() { _ = w.live.Run(ctx) })
 		if w.activity != nil {
 			wg.Go(func() { _ = w.activity.Run(ctx, w.Game) })
 		}

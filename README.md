@@ -37,7 +37,7 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
 - `presence` — who's here in a world: channel membership or chat activity, fed to the game.
 
 The server is `cmd/questwright`: every configured world, each world's
-dashboard at `/w/<id>/`, viewer sign-in at `/login`, and `/healthz`. Chat comes in through adapters bound
+dashboard at `/w/<id>/`, its live API at `/w/<id>/api/`, viewer sign-in at `/login`, and `/healthz`. Chat comes in through adapters bound
 to each world's channels: IRC, Discord, Twitch, YouTube and Kick. `--console <world>` plays a world from your terminal:
 
 ```bash
@@ -45,12 +45,13 @@ cp configs/questwright.example.yaml questwright.yaml
 go run ./cmd/questwright --config questwright.yaml --console default
 ```
 
-Not importable: `internal/server`, `internal/rpgweb`, and the standalone
+Not importable: `internal/server`, `internal/rpgweb`, `internal/live`, and the standalone
 `cmd/dashboard` (deprecated now that the server serves dashboards).
 
 Game rules and running the server are documented in
 [docs/idlerpg.md](docs/idlerpg.md), and viewer sign-in and identity linking in
-[docs/accounts.md](docs/accounts.md).
+[docs/accounts.md](docs/accounts.md), and the live JSON + SSE API in
+[docs/live-api.md](docs/live-api.md).
 
 ## Build
 
