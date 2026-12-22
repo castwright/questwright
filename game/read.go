@@ -16,96 +16,101 @@ import (
 
 // Ability is one D&D ability score and its modifier, for display.
 type Ability struct {
-	Name  string // "STR", "DEX", …
-	Score int64
-	Mod   int64
+	Name  string `json:"name"` // "STR", "DEX", …
+	Score int64  `json:"score"`
+	Mod   int64  `json:"mod"`
 }
 
 // ItemView is one equipped item, for display.
 type ItemView struct {
-	Slot   string
-	Level  int64
-	Rarity string   // "common" … "legendary"
-	Name   string   // magic-item name, empty if unnamed
-	Affix  []string // magical properties, empty if plain
+	Slot   string   `json:"slot"`
+	Level  int64    `json:"level"`
+	Rarity string   `json:"rarity"` // "common" … "legendary"
+	Name   string   `json:"name"`   // magic-item name, empty if unnamed
+	Affix  []string `json:"affix"`  // magical properties, empty if plain
 }
 
 // CharView is a read-only snapshot of one character's sheet.
 type CharView struct {
-	Key        string          // canonical character key (network|nick, or a linked account)
-	Name       string          // display name: the key with any "network|" prefix stripped
-	Level      int64           // current level
-	Rebirths   int64           // prestige count (times reborn)
-	HP         int64           // current hit points
-	MaxHP      int64           // hit-point ceiling
-	Poisoned   bool            // carrying venom (damage-over-time)
-	Blessed    bool            // under a temple blessing (combat buff)
-	Gold       int64           // coin from monster kills
-	Kills      int64           // monsters slain
-	TTL        int64           // seconds to the next level
-	Power      int64           // total equipment power (sum of item levels)
-	Title      string          // earned honorific (e.g. "the Dragonslayer"), empty if none yet
-	Align      string          // full 9-point alignment, e.g. "chaotic evil" / "true neutral"
-	AlignClass string          // moral axis only ("good"/"neutral"/"evil"), for color styling
-	Race       string          // chosen race, empty if unset
-	Class      string          // class, empty if unset
-	Pet        string          // companion's kind (e.g. "wolf"), empty if none
-	Mount      string          // steed's name, empty if none
-	Guild      string          // guild name, empty if unaffiliated
-	Dungeon    string          // the dungeon being delved, empty if not underground
-	Rooms      int64           // rooms left in that delve
-	Draughts   int64           // healing draughts carried
-	DuelWins   int64           // career spar wins
-	Location   string          // where on the map: at/travelling-to a town, or roaming
-	Items      []ItemView      // equipped items (only non-empty slots), in slot order
-	Abilities  []Ability       // the six ability scores, in canonical order (empty if unrolled)
-	Feats      []string        // earned one-time achievements, in display order
-	Species    int             // distinct bestiary species slain
-	SpeciesAll int             // how many species exist
-	Collection []BestiaryEntry // items found, by rarity
+	Key        string          `json:"key"`         // canonical character key (network|nick, or a linked account)
+	Name       string          `json:"name"`        // display name: the key with any "network|" prefix stripped
+	Level      int64           `json:"level"`       // current level
+	Rebirths   int64           `json:"rebirths"`    // prestige count (times reborn)
+	HP         int64           `json:"hp"`          // current hit points
+	MaxHP      int64           `json:"max_hp"`      // hit-point ceiling
+	Poisoned   bool            `json:"poisoned"`    // carrying venom (damage-over-time)
+	Blessed    bool            `json:"blessed"`     // under a temple blessing (combat buff)
+	Gold       int64           `json:"gold"`        // coin from monster kills
+	Kills      int64           `json:"kills"`       // monsters slain
+	TTL        int64           `json:"ttl"`         // seconds to the next level
+	Power      int64           `json:"power"`       // total equipment power (sum of item levels)
+	Title      string          `json:"title"`       // earned honorific (e.g. "the Dragonslayer"), empty if none yet
+	Align      string          `json:"align"`       // full 9-point alignment, e.g. "chaotic evil" / "true neutral"
+	AlignClass string          `json:"align_class"` // moral axis only ("good"/"neutral"/"evil"), for color styling
+	Race       string          `json:"race"`        // chosen race, empty if unset
+	Class      string          `json:"class"`       // class, empty if unset
+	Pet        string          `json:"pet"`         // companion's kind (e.g. "wolf"), empty if none
+	Mount      string          `json:"mount"`       // steed's name, empty if none
+	Guild      string          `json:"guild"`       // guild name, empty if unaffiliated
+	Dungeon    string          `json:"dungeon"`     // the dungeon being delved, empty if not underground
+	Rooms      int64           `json:"rooms"`       // rooms left in that delve
+	Draughts   int64           `json:"draughts"`    // healing draughts carried
+	DuelWins   int64           `json:"duel_wins"`   // career spar wins
+	Location   string          `json:"location"`    // where on the map: at/travelling-to a town, or roaming
+	Items      []ItemView      `json:"items"`       // equipped items (only non-empty slots), in slot order
+	Abilities  []Ability       `json:"abilities"`   // the six ability scores, in canonical order (empty if unrolled)
+	Feats      []string        `json:"feats"`       // earned one-time achievements, in display order
+	Species    int             `json:"species"`     // distinct bestiary species slain
+	SpeciesAll int             `json:"species_all"` // how many species exist
+	Collection []BestiaryEntry `json:"collection"`  // items found, by rarity
 }
 
 // QuestView is a read-only snapshot of the active quest.
 type QuestView struct {
-	Kind     string   // "time" or "map"
-	Desc     string   // the objective flavor text
-	Members  []string // party display nicks, sorted
-	Deadline int64    // unix seconds the quest resolves ("time" quests)
+	Kind     string   `json:"kind"`     // "time" or "map"
+	Desc     string   `json:"desc"`     // the objective flavor text
+	Members  []string `json:"members"`  // party display nicks, sorted
+	Deadline int64    `json:"deadline"` // unix seconds the quest resolves ("time" quests)
 
 	// Map quests: the party's position, the two waypoints, the current leg, and
 	// the grid size — everything the dashboard needs to draw the journey.
-	X, Y    int
-	X1, Y1  int
-	X2, Y2  int
-	Stage   int
-	MapSize int
+	X       int `json:"x"`
+	Y       int `json:"y"`
+	X1      int `json:"x1"`
+	Y1      int `json:"y1"`
+	X2      int `json:"x2"`
+	Y2      int `json:"y2"`
+	Stage   int `json:"stage"`
+	MapSize int `json:"map_size"`
 
 	// Hunt quests: foes slain so far, and how many are needed.
-	Target   int64
-	Progress int64
+	Target   int64 `json:"target"`
+	Progress int64 `json:"progress"`
 }
 
 // MapDot is a player's position on the world map.
 type MapDot struct {
-	Name  string
-	X, Y  int
-	Level int64
+	Name  string `json:"name"`
+	X     int    `json:"x"`
+	Y     int    `json:"y"`
+	Level int64  `json:"level"`
 }
 
 // Town is a named landmark on the world map.
 type Town struct {
-	Name    string
-	X, Y    int
-	Service string
-	Terrain string
+	Name    string `json:"name"`
+	X       int    `json:"x"`
+	Y       int    `json:"y"`
+	Service string `json:"service"`
+	Terrain string `json:"terrain"`
 }
 
 // WorldView is everything the dashboard needs to draw the world map: every placed
 // player's position and the static towns.
 type WorldView struct {
-	Players []MapDot
-	Towns   []Town
-	Size    int
+	Players []MapDot `json:"players"`
+	Towns   []Town   `json:"towns"`
+	Size    int      `json:"size"`
 }
 
 // ReadWorld returns the world map — up to limit placed players plus the towns.
@@ -234,6 +239,9 @@ func mapLocation(sheet map[string]int64) string {
 	return "roaming, near " + nt.Name
 }
 
+// DisplayName is how a character key is shown: the key without its "network|".
+func DisplayName(key string) string { return displayName(key) }
+
 // displayName strips a leading "network|" from a character key for presentation.
 func displayName(key string) string {
 	if i := strings.IndexByte(key, '|'); i >= 0 {
@@ -283,9 +291,9 @@ func ReadFeed(ctx context.Context, store store.Store, n int) ([]FeedEvent, error
 
 // RankRow is one entry in a Hall-of-Fame ranking.
 type RankRow struct {
-	Name  string
-	Key   string
-	Value int64
+	Name  string `json:"name"`
+	Key   string `json:"key"`
+	Value int64  `json:"value"`
 }
 
 // ReadRanking ranks every character by a sheet field, descending. "level" uses the

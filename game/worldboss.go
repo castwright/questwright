@@ -37,13 +37,13 @@ func bossKey() string { return "rpg:wboss" }
 
 // WorldBossView is the dashboard's read-only view of an active raid.
 type WorldBossView struct {
-	Name    string
-	HP      int64
-	MaxHP   int64
-	Pct     int64  // remaining HP as a percentage, for the bar
-	Players int    // how many heroes have struck it
-	TopName string // the current biggest contributor
-	TopDmg  int64  // their damage so far
+	Name    string `json:"name"`
+	HP      int64  `json:"hp"`
+	MaxHP   int64  `json:"max_hp"`
+	Pct     int64  `json:"pct"`      // remaining HP as a percentage, for the bar
+	Players int    `json:"players"`  // how many heroes have struck it
+	TopName string `json:"top_name"` // the current biggest contributor
+	TopDmg  int64  `json:"top_dmg"`  // their damage so far
 }
 
 // ReadWorldBoss returns the active raid, or nil if none.
@@ -102,6 +102,7 @@ func (m *Manager) saveBoss(ctx context.Context, b *worldBoss) {
 	if blob, err := json.Marshal(b); err == nil {
 		_ = m.store.SetStr(ctx, bossKey(), string(blob))
 	}
+	m.publish(Event{Kind: EventBoss})
 }
 
 func (m *Manager) clearBoss(ctx context.Context) {
@@ -109,6 +110,7 @@ func (m *Manager) clearBoss(ctx context.Context) {
 	m.boss = nil
 	m.bmu.Unlock()
 	_ = m.store.Del(ctx, bossKey())
+	m.publish(Event{Kind: EventBoss})
 }
 
 // maybeWorldBoss rarely raises a world boss when none is active and idlers are

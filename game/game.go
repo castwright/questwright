@@ -86,6 +86,8 @@ type Manager struct {
 	rng *rand.Rand
 
 	rules Ruleset // what chatting, leaving and stream events do in this world
+
+	pub pubHook // structured events for the live API
 }
 
 // Manager is the presence sink for its world.
@@ -745,13 +747,7 @@ func (m *Manager) wipeChar(ctx context.Context, key string) {
 	_ = m.store.Del(ctx, sheetKey(key))
 	m.dropFromGuild(ctx, key)
 	_ = m.store.ZRem(ctx, boardKey(), key)
-	m.mu.Lock()
-	for ok, p := range m.online {
-		if p.key == key {
-			delete(m.online, ok)
-		}
-	}
-	m.mu.Unlock()
+	m.dropHero(key)
 }
 
 // Retire takes the hero under key out of play when account linking merges it
@@ -761,13 +757,24 @@ func (m *Manager) Retire(key string) {
 	ctx := context.Background()
 	m.dropFromGuild(ctx, key)
 	_ = m.store.ZRem(ctx, boardKey(), key)
+	m.dropHero(key)
+}
+
+// dropHero takes key offline on every nick and tells the live API it's gone
+// from the boards.
+func (m *Manager) dropHero(key string) {
 	m.mu.Lock()
+	was := m.onlineKeyLocked(key)
 	for ok, p := range m.online {
 		if p.key == key {
 			delete(m.online, ok)
 		}
 	}
 	m.mu.Unlock()
+	if was {
+		m.publish(Event{Kind: EventOffline, Hero: key})
+	}
+	m.publish(Event{Kind: EventLevel, Hero: key})
 }
 
 // HeroLevel is the level of the hero under key, and whether there is one.
@@ -889,8 +896,13 @@ func (m *Manager) Absent(network, nick string, reason presence.AbsentReason) {
 		m.failQuestBy(network, nick, absentQuestReason[reason])
 	}
 	m.mu.Lock()
+	p, was := m.online[okey(network, nick)]
 	delete(m.online, okey(network, nick))
+	gone := was && !m.onlineKeyLocked(p.key)
 	m.mu.Unlock()
+	if gone {
+		m.publish(Event{Kind: EventOffline, Hero: p.key})
+	}
 }
 
 // failQuestBy ruins the active quest if (network, nick) resolves to a quester.
@@ -970,8 +982,16 @@ func (m *Manager) Tick() {
 		_ = m.store.HSet(ctx, key, "ttl", m.ttlForReb(lvl, reb))
 		_, _ = m.store.ZIncr(ctx, boardKey(), p.key, 1)
 		m.drama(p.network, p.channel, fmt.Sprintf("✨ %s has attained level %d! the idle is strong with this one.", p.nick, lvl))
+		m.publish(Event{Kind: EventLevel, Hero: p.key, Level: lvl})
 		m.findItem(ctx, p, lvl)
 		m.battle(ctx, p, lvl)
+	}
+	seen := map[string]bool{}
+	for _, p := range roster { // every online sheet moved this tick
+		if !seen[p.key] {
+			seen[p.key] = true
+			m.publish(Event{Kind: EventHero, Hero: p.key})
+		}
 	}
 }
 
@@ -1254,8 +1274,12 @@ func (m *Manager) ttlFor(level int64) int64 {
 
 func (m *Manager) setOnline(network, nick, channel, key string) {
 	m.mu.Lock()
+	fresh := !m.onlineKeyLocked(key)
 	m.online[okey(network, nick)] = player{network: network, nick: nick, channel: channel, key: key}
 	m.mu.Unlock()
+	if fresh {
+		m.publish(Event{Kind: EventOnline, Hero: key})
+	}
 }
 
 func (m *Manager) onlinePlayer(network, nick string) (player, bool) {

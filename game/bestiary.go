@@ -62,9 +62,9 @@ func (m *Manager) recordFind(ctx context.Context, key, rarity string) {
 
 // BestiaryEntry is one species and how often it's fallen.
 type BestiaryEntry struct {
-	Name  string
-	Kills int64
-	Boss  bool
+	Name  string `json:"name"`
+	Kills int64  `json:"kills"`
+	Boss  bool   `json:"boss"`
 }
 
 // ReadBestiary returns the realm's field guide: every species, with how many have

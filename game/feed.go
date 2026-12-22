@@ -29,6 +29,7 @@ func (m *Manager) record(text string) {
 		return
 	}
 	_ = m.store.ListPush(context.Background(), feedKey, string(blob), feedCap)
+	m.publish(Event{Kind: EventFeed, Text: text})
 }
 
 // drama announces a dramatic event in-channel AND records it to the activity

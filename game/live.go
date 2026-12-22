@@ -1,0 +1,88 @@
+package game
+
+import (
+	"sort"
+	"sync"
+)
+
+// The live API (internal/live) needs to know what just happened without
+// scraping announcement text. The Manager publishes structured events to one
+// in-process hook as they fire. Publishing is fire-and-forget: the hook must
+// not block, and with no hook set nothing is built.
+
+// Event kinds.
+const (
+	EventFeed    = "feed"    // a feed line was recorded (Text)
+	EventLevel   = "level"   // a hero levelled up (Hero, Level) — the boards moved
+	EventBoss    = "boss"    // the world boss changed: spawned, took damage, fell or left
+	EventOnline  = "online"  // a hero came online (Hero)
+	EventOffline = "offline" // a hero went offline (Hero)
+	EventHero    = "hero"    // a hero's sheet changed (Hero); private to that hero's viewer
+)
+
+// Event is one structured game event.
+type Event struct {
+	Kind  string
+	Hero  string // character key, when the event is about one hero
+	Text  string // the feed line, for EventFeed
+	Level int64  // the new level, for EventLevel
+	Ts    int64  // unix seconds
+}
+
+// pubHook guards the publish hook; it lives outside Manager so the zero value works.
+type pubHook struct {
+	mu sync.RWMutex
+	fn func(Event)
+}
+
+// SetPublisher installs the hook every structured event goes to. fn must
+// return quickly and must not call back into the Manager.
+func (m *Manager) SetPublisher(fn func(Event)) {
+	m.pub.mu.Lock()
+	m.pub.fn = fn
+	m.pub.mu.Unlock()
+}
+
+func (m *Manager) publish(e Event) {
+	m.pub.mu.RLock()
+	fn := m.pub.fn
+	m.pub.mu.RUnlock()
+	if fn == nil {
+		return
+	}
+	e.Ts = m.now().Unix()
+	fn(e)
+}
+
+// Online lists the keys of every online hero, sorted, each once (a hero can
+// be online through several nicks).
+func (m *Manager) Online() []string {
+	m.mu.Lock()
+	seen := map[string]bool{}
+	for _, p := range m.online {
+		seen[p.key] = true
+	}
+	m.mu.Unlock()
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// IsOnline reports whether the hero with key is online through any nick.
+func (m *Manager) IsOnline(key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.onlineKeyLocked(key)
+}
+
+func (m *Manager) onlineKeyLocked(key string) bool {
+	for _, p := range m.online {
+		if p.key == key {
+			return true
+		}
+	}
+	return false
+}

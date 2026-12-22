@@ -1,0 +1,424 @@
+package live
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/store"
+)
+
+type nopSender struct{}
+
+func (nopSender) Say(_, _, _ string)    {}
+func (nopSender) Action(_, _, _ string) {}
+
+// testViewer signs a request in as the account in X-Test-Viewer, with the
+// session in X-Test-Session (defaulting to the account).
+func testViewer(r *http.Request) (Viewer, bool) {
+	a := r.Header.Get("X-Test-Viewer")
+	if a == "" {
+		return Viewer{}, false
+	}
+	s := r.Header.Get("X-Test-Session")
+	if s == "" {
+		s = a
+	}
+	return Viewer{Account: a, Session: s}, true
+}
+
+type rig struct {
+	g   *game.Manager
+	api *API
+	srv *httptest.Server
+}
+
+func newRig(t *testing.T, tweak func(*Config)) *rig {
+	t.Helper()
+	st := store.Scoped(store.NewMem(), store.DefaultWorld)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// 1s tick and 1s base TTL: every tick levels every online hero.
+	g := game.New(st, nopSender{}, nil, time.Second, time.Second, time.Hour, time.Hour, log)
+	c := Config{Store: st, Game: g, Viewer: testViewer, Log: log}
+	if tweak != nil {
+		tweak(&c)
+	}
+	api := New(c)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { _ = api.Run(ctx) }()
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(func() { srv.Close(); cancel() })
+	return &rig{g: g, api: api, srv: srv}
+}
+
+func (r *rig) enroll(nick string) {
+	r.g.Handle(chat.Message{Network: "net", Channel: "#chan", Nick: nick, Text: "!rpg"})
+}
+
+func (r *rig) get(t *testing.T, path, viewer string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, r.srv.URL+path, nil)
+	if viewer != "" {
+		req.Header.Set("X-Test-Viewer", viewer)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+type sseFrame struct {
+	id    uint64
+	event string
+	data  string
+}
+
+// stream opens /api/stream and returns its frames as they arrive.
+func (r *rig) stream(t *testing.T, hdr map[string]string) (*http.Response, <-chan sseFrame) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.srv.URL+"/api/stream", nil)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(chan sseFrame, 256)
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		close(out)
+		return resp, out
+	}
+	go func() {
+		defer close(out)
+		defer func() { _ = resp.Body.Close() }()
+		sc := bufio.NewScanner(resp.Body)
+		var f sseFrame
+		for sc.Scan() {
+			line := sc.Text()
+			switch {
+			case line == "":
+				if f.event != "" {
+					out <- f
+				}
+				f = sseFrame{}
+			case strings.HasPrefix(line, "id: "):
+				f.id, _ = strconv.ParseUint(line[4:], 10, 64)
+			case strings.HasPrefix(line, "event: "):
+				f.event = line[7:]
+			case strings.HasPrefix(line, "data: "):
+				f.data = line[6:]
+			}
+		}
+	}()
+	return resp, out
+}
+
+// waitFor returns the first frame of kind event, or fails after d.
+func waitFor(t *testing.T, frames <-chan sseFrame, event string, d time.Duration) sseFrame {
+	t.Helper()
+	deadline := time.After(d)
+	for {
+		select {
+		case f, ok := <-frames:
+			if !ok {
+				t.Fatalf("stream closed before a %q frame", event)
+			}
+			if f.event == event {
+				return f
+			}
+		case <-deadline:
+			t.Fatalf("no %q frame within %v", event, d)
+		}
+	}
+}
+
+// waitForText returns the first frame of kind event whose data contains text.
+func waitForText(t *testing.T, frames <-chan sseFrame, event, text string, d time.Duration) sseFrame {
+	t.Helper()
+	deadline := time.After(d)
+	for {
+		select {
+		case f, ok := <-frames:
+			if !ok {
+				t.Fatalf("stream closed before a %q frame with %q", event, text)
+			}
+			if f.event == event && strings.Contains(f.data, text) {
+				return f
+			}
+		case <-deadline:
+			t.Fatalf("no %q frame with %q within %v", event, text, d)
+		}
+	}
+}
+
+// subscribed waits until the API has n open streams.
+func (r *rig) subscribed(t *testing.T, n int) {
+	t.Helper()
+	for range 200 {
+		r.api.mu.Lock()
+		got := len(r.api.subs)
+		r.api.mu.Unlock()
+		if got == n {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("want %d open streams", n)
+}
+
+func TestMeSignedOut(t *testing.T) {
+	r := newRig(t, nil)
+	if resp := r.get(t, "/api/me", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestMeNoLogin(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Viewer = nil })
+	if resp := r.get(t, "/api/me", "net|alice"); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401 with no sign-in configured", resp.StatusCode)
+	}
+}
+
+func TestMeSignedIn(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	r.g.Tick()
+	resp := r.get(t, "/api/me", "net|alice")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var me struct {
+		Account string `json:"account"`
+		Hero    *struct {
+			Key    string `json:"key"`
+			Level  int64  `json:"level"`
+			Online bool   `json:"online"`
+		} `json:"hero"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&me); err != nil {
+		t.Fatal(err)
+	}
+	if me.Account != "net|alice" || me.Hero == nil || me.Hero.Key != "net|alice" || !me.Hero.Online {
+		t.Fatalf("me = %+v hero %+v", me, me.Hero)
+	}
+
+	// Signed in with no hero in this world yet: 200, hero null.
+	resp = r.get(t, "/api/me", "net|nobody")
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"hero":null`) {
+		t.Fatalf("no-hero me = %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestSnapshots(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	r.g.Tick()
+	if resp := r.get(t, "/api/hero/net%7Calice", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("hero status %d", resp.StatusCode)
+	}
+	if resp := r.get(t, "/api/hero/net%7Cnobody", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing hero status %d", resp.StatusCode)
+	}
+	resp := r.get(t, "/api/boards", "")
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"key":"net|alice"`) {
+		t.Fatalf("boards = %d %s", resp.StatusCode, body)
+	}
+	resp = r.get(t, "/api/world", "")
+	var w worldView
+	if err := json.NewDecoder(resp.Body).Decode(&w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Online) != 1 || w.Online[0].Key != "net|alice" || len(w.Feed) == 0 || w.LastID == 0 {
+		t.Fatalf("world = %+v", w)
+	}
+}
+
+func TestStreamDeliversFeedFast(t *testing.T) {
+	r := newRig(t, nil)
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	start := time.Now()
+	r.api.enqueue(game.Event{Kind: game.EventFeed, Text: "✨ alice has attained level 1!", Ts: 1}) // as record publishes it
+	f := waitForText(t, frames, "feed", "level 1", time.Second)
+	if f.id == 0 {
+		t.Fatalf("feed frame has no id: %+v", f)
+	}
+	t.Logf("feed arrived in %v", time.Since(start))
+}
+
+func TestPrivateEventsStayPrivate(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	r.enroll("bob")
+	_, bob := r.stream(t, map[string]string{"X-Test-Viewer": "net|bob"})
+	_, anon := r.stream(t, nil)
+	r.subscribed(t, 2)
+
+	r.g.Tick() // both sheets move: a hero event for each
+	r.g.Tick()
+	r.api.enqueue(game.Event{Kind: game.EventFeed, Text: "marker"}) // after every tick event
+
+	collect := func(frames <-chan sseFrame) []sseFrame {
+		var got []sseFrame
+		deadline := time.After(time.Second)
+		for {
+			select {
+			case f, ok := <-frames:
+				if !ok {
+					t.Fatal("stream closed")
+				}
+				if f.event == "feed" && strings.Contains(f.data, "marker") {
+					return got
+				}
+				got = append(got, f)
+			case <-deadline:
+				t.Fatal("no marker")
+			}
+		}
+	}
+	heroes := 0
+	for _, f := range collect(bob) {
+		if f.event == "hero" {
+			heroes++
+			if !strings.Contains(f.data, `"key":"net|bob"`) {
+				t.Fatalf("bob got someone else's sheet: %s", f.data)
+			}
+		}
+	}
+	if heroes < 3 { // the opening sheet plus one per tick
+		t.Fatalf("bob got %d sheets, want 3", heroes)
+	}
+	for _, f := range collect(anon) {
+		if f.event == "hero" {
+			t.Fatalf("signed-out stream got a private frame: %s", f.data)
+		}
+	}
+}
+
+func TestResumeReplaysMissed(t *testing.T) {
+	r := newRig(t, nil)
+	r.api.public("feed", feedData{Text: "one"})
+	r.api.mu.Lock()
+	mark := r.api.seq
+	r.api.mu.Unlock()
+	r.api.public("feed", feedData{Text: "two"}) // missed while disconnected
+	r.api.public("feed", feedData{Text: "three"})
+
+	_, frames := r.stream(t, map[string]string{"Last-Event-ID": strconv.FormatUint(mark, 10)})
+	two := waitFor(t, frames, "feed", time.Second)
+	three := waitFor(t, frames, "feed", time.Second)
+	if !strings.Contains(two.data, "two") || !strings.Contains(three.data, "three") || two.id != mark+1 {
+		t.Fatalf("replayed %+v then %+v after id %d", two, three, mark)
+	}
+}
+
+func TestResumeTooOldResets(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Ring = 2 })
+	for range 5 {
+		r.api.public("feed", feedData{Text: "x"})
+	}
+	_, frames := r.stream(t, map[string]string{"Last-Event-ID": "1"})
+	waitFor(t, frames, "reset", time.Second)
+}
+
+func TestFirstConnectResumesFromWorld(t *testing.T) {
+	r := newRig(t, nil)
+	r.api.public("feed", feedData{Text: "old"})
+	r.api.public("feed", feedData{Text: "new"})
+	resp, err := http.Get(r.srv.URL + "/api/stream?last_id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	br := bufio.NewReader(resp.Body)
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(line, "data: ") {
+			if !strings.Contains(line, "new") {
+				t.Fatalf("first replayed frame = %q, want the one after last_id", line)
+			}
+			return
+		}
+	}
+}
+
+func TestPerSessionCap(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.MaxPerSession = 2 })
+	hdr := map[string]string{"X-Test-Viewer": "net|alice", "X-Test-Session": "s1"}
+	r.stream(t, hdr)
+	r.stream(t, hdr)
+	r.subscribed(t, 2)
+	if resp, _ := r.stream(t, hdr); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("third stream status %d, want 429", resp.StatusCode)
+	}
+	// Another session for the same account is its own budget.
+	other := map[string]string{"X-Test-Viewer": "net|alice", "X-Test-Session": "s2"}
+	if resp, _ := r.stream(t, other); resp.StatusCode != http.StatusOK {
+		t.Fatalf("other session status %d", resp.StatusCode)
+	}
+}
+
+func TestPerIPCap(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.MaxPerIP = 1 })
+	r.stream(t, nil)
+	r.subscribed(t, 1)
+	if resp, _ := r.stream(t, nil); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second stream from one address: %d, want 429", resp.StatusCode)
+	}
+}
+
+func TestSlowStreamDropped(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Buffer = 1 })
+	s := &sub{ip: "x", ch: make(chan frame, 1), gone: make(chan struct{})}
+	if _, _, err := r.api.subscribe(s, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	r.api.public("feed", feedData{Text: "one"}) // fills the buffer
+	r.api.public("feed", feedData{Text: "two"}) // can't fit: dropped
+	select {
+	case <-s.gone:
+	default:
+		t.Fatal("slow stream not dropped")
+	}
+	r.api.mu.Lock()
+	_, still := r.api.subs[s]
+	r.api.mu.Unlock()
+	if still {
+		t.Fatal("dropped stream still subscribed")
+	}
+}
+
+func TestForwardedFor(t *testing.T) {
+	a := &API{c: Config{TrustForwarded: true}}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("X-Forwarded-For", "6.6.6.6, 1.2.3.4")
+	if got := a.clientIP(r); got != "1.2.3.4" {
+		t.Fatalf("clientIP = %q, want the proxy-added address", got)
+	}
+	a.c.TrustForwarded = false
+	if got := a.clientIP(r); got != "192.0.2.1" {
+		t.Fatalf("untrusted clientIP = %q, want the peer", got)
+	}
+}

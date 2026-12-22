@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 
 	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
 )
 
@@ -72,6 +74,20 @@ func (h worldHeroes) Heroes(_ context.Context, key string) map[string]int64 {
 func (h worldHeroes) Retire(_ context.Context, key string) {
 	for _, w := range h.s.worlds {
 		w.Game.Retire(key)
+	}
+}
+
+// viewer is the live API's view of sign-in, or nil without login configured.
+func (s *Server) viewer() func(*http.Request) (live.Viewer, bool) {
+	if s.login == nil {
+		return nil
+	}
+	return func(r *http.Request) (live.Viewer, bool) {
+		sess, ok := s.login.Session(r)
+		if !ok {
+			return live.Viewer{}, false
+		}
+		return live.Viewer{Account: sess.Account, Session: sess.Key()}, true
 	}
 }
 
