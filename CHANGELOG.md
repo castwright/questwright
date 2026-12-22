@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/castwright/questwright/compare/v0.11.0...v0.12.0) (2026-12-22)
+
+
+### Features
+
+* **server:** live game API over SSE ([963b136](https://github.com/castwright/questwright/commit/963b136123845fb2f6c779298c07fbbf7b3ce6ed))
+* **server:** live game API over SSE ([c6b60da](https://github.com/castwright/questwright/commit/c6b60da1de106fa8c74a098028db0b19ba773c50))
+
 ## [0.11.0](https://github.com/castwright/questwright/compare/v0.10.0...v0.11.0) (2026-12-21)
 
 
