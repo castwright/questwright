@@ -14,12 +14,12 @@ import (
 func TestJoinThroughChannelSourceOnlines(t *testing.T) {
 	m, _, _ := newMgr()
 	m.Handle(chanMsg("alice", "!rpg"))
-	m.Absent("net", "alice", presence.Timeout)
-	if _, ok := m.onlinePlayer("net", "alice"); ok {
+	m.Absent("net", "alice", "", presence.Timeout)
+	if _, ok := m.onlinePlayer("net", "alice", ""); ok {
 		t.Fatal("alice should be offline after going absent")
 	}
 	channelSource(m).Emit(event.Event{Kind: event.Join, Network: "net", Channel: "#chan", Nick: "alice"})
-	if _, ok := m.onlinePlayer("net", "alice"); !ok {
+	if _, ok := m.onlinePlayer("net", "alice", ""); !ok {
 		t.Fatal("a join should bring alice back online")
 	}
 }
@@ -44,7 +44,7 @@ func TestActivityTimeoutIsPenaltyFree(t *testing.T) {
 
 	now = now.Add(10 * time.Minute)
 	act.Sweep()
-	if _, ok := m.onlinePlayer("net", "alice"); ok {
+	if _, ok := m.onlinePlayer("net", "alice", ""); ok {
 		t.Fatal("alice should be offline after a window of silence")
 	}
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); s["ttl"] != 1000 {

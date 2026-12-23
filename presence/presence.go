@@ -50,8 +50,25 @@ type Sink interface {
 	// Present says (network, nick) is here now. account is the verified
 	// account when known; channel is where they were seen.
 	Present(network, nick, account, channel string)
-	// Absent says (network, nick) is gone, and why.
-	Absent(network, nick string, reason AbsentReason)
+	// Absent says they're gone, and why. account is as in Present: a source that
+	// can't know it passes "", which is fine wherever nicks are unique.
+	Absent(network, nick, account string, reason AbsentReason)
+}
+
+// SharedNicks reports whether two people on a network can go by the same nick,
+// like Discord members with the same server nickname. They're told apart by
+// account there. Everywhere else a nick is one person, and it has to be the
+// nick: IRC doesn't always say which account is behind it. nil means no
+// network shares.
+type SharedNicks func(network string) bool
+
+// Key identifies a person: the same for everything they do, and nobody else's.
+func (s SharedNicks) Key(network, nick, account string) string {
+	who := strings.ToLower(nick)
+	if account != "" && s != nil && s(network) {
+		who = "\x00" + account // no nick has a NUL, so none can pass for an account
+	}
+	return strings.ToLower(network) + "|" + who
 }
 
 // Source feeds a Sink until ctx is cancelled. Run returns nil on cancel.
@@ -100,11 +117,11 @@ func (c *Channel) handle(ev event.Event) {
 	case event.Join, event.Present:
 		sink.Present(ev.Network, ev.Nick, ev.Account, ev.Channel)
 	case event.Part:
-		sink.Absent(ev.Network, ev.Nick, Part)
+		sink.Absent(ev.Network, ev.Nick, ev.Account, Part)
 	case event.Quit:
-		sink.Absent(ev.Network, ev.Nick, Quit)
+		sink.Absent(ev.Network, ev.Nick, ev.Account, Quit)
 	case event.Kick:
-		sink.Absent(ev.Network, ev.Nick, Kick)
+		sink.Absent(ev.Network, ev.Nick, ev.Account, Kick)
 	}
 }
 
@@ -124,6 +141,8 @@ func (c *Channel) Run(ctx context.Context, sink Sink) error {
 // is here, and they go absent with reason Timeout after a window of silence.
 // Feed it every channel message with Observe.
 type Activity struct {
+	Shared SharedNicks // set it before the first Observe
+
 	window     time.Duration
 	now        func() time.Time
 	sweepEvery time.Duration
@@ -134,8 +153,8 @@ type Activity struct {
 }
 
 type speaker struct {
-	network, nick string
-	last          time.Time
+	network, nick, account string
+	last                   time.Time
 }
 
 // NewActivity returns a chat-activity source with the given window. now is the
@@ -149,17 +168,20 @@ func NewActivity(window time.Duration, now func() time.Time) *Activity {
 }
 
 // Observe records a channel message. A speaker who wasn't present becomes
-// present; one who was has their window reset. Private and empty messages
+// present; one who was has their window reset, and is reported present again if
+// they go by another nick now. Private and empty messages
 // don't count.
 func (a *Activity) Observe(msg chat.Message) {
 	if msg.Private || msg.Text == "" {
 		return
 	}
-	key := strings.ToLower(msg.Network) + "|" + strings.ToLower(msg.Nick)
+	key := a.Shared.Key(msg.Network, msg.Nick, msg.Account)
 	a.mu.Lock()
 	sp, ok := a.seen[key]
 	if ok {
 		sp.last = a.now()
+	}
+	if ok && strings.EqualFold(sp.nick, msg.Nick) {
 		a.mu.Unlock()
 		return
 	}
@@ -168,7 +190,7 @@ func (a *Activity) Observe(msg chat.Message) {
 		a.mu.Unlock()
 		return
 	}
-	a.seen[key] = &speaker{network: msg.Network, nick: msg.Nick, last: a.now()}
+	a.seen[key] = &speaker{network: msg.Network, nick: msg.Nick, account: msg.Account, last: a.now()}
 	a.mu.Unlock()
 	sink.Present(msg.Network, msg.Nick, msg.Account, msg.Channel)
 }
@@ -190,7 +212,7 @@ func (a *Activity) Sweep() {
 	}
 	a.mu.Unlock()
 	for _, sp := range gone {
-		sink.Absent(sp.network, sp.nick, Timeout)
+		sink.Absent(sp.network, sp.nick, sp.account, Timeout)
 	}
 }
 

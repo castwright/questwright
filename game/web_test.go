@@ -30,7 +30,7 @@ func TestTabAndChatDontDoubleApply(t *testing.T) {
 		t.Fatalf("alice was ticked %d times", n)
 	}
 
-	m.Absent("net", "alice", presence.Timeout) // went quiet, tab still open
+	m.Absent("net", "alice", "", presence.Timeout) // went quiet, tab still open
 	if !m.IsOnline(key) || log.has(EventOffline, key) {
 		t.Fatal("alice dropped while her tab is open")
 	}

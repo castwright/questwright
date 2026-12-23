@@ -9,9 +9,9 @@ func TestUnionHoldsUntilTheLastSourceLetsGo(t *testing.T) {
 		u.From("chat").Present("tw", "Bob", "42", "c")
 		u.From("list").Present("tw", "bob", "42", "c")
 		rec.take()
-		u.From(order[0]).Absent("tw", "bob", Timeout)
+		u.From(order[0]).Absent("tw", "bob", "", Timeout)
 		eq(t, rec.take())
-		u.From(order[1]).Absent("tw", "bob", Timeout)
+		u.From(order[1]).Absent("tw", "bob", "", Timeout)
 		eq(t, rec.take(), "absent tw bob timeout")
 		if len(u.held) != 0 {
 			t.Fatalf("left behind: %v", u.held)
@@ -27,7 +27,7 @@ func TestUnionLeavingEndsEverySource(t *testing.T) {
 		u.From("chat").Present("irc", "bob", "", "#c")
 		u.From("#c").Present("irc", "bob", "", "#c")
 		rec.take()
-		u.From("#c").Absent("irc", "bob", reason)
+		u.From("#c").Absent("irc", "bob", "", reason)
 		eq(t, rec.take(), "absent irc bob "+reason.String())
 	}
 }
@@ -42,8 +42,8 @@ func TestUnionRename(t *testing.T) {
 	list.Present("irc", "bob", "", "#c")
 	u.Rename("irc", "bob", "bobby", "chat")
 	rec.take()
-	chat.Absent("irc", "bob", Timeout)
+	chat.Absent("irc", "bob", "", Timeout)
 	rec.take()
-	list.Absent("irc", "bobby", Timeout)
+	list.Absent("irc", "bobby", "", Timeout)
 	eq(t, rec.take(), "absent irc bobby timeout")
 }

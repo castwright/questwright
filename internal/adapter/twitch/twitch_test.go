@@ -281,7 +281,7 @@ func (s hubSink) Present(_, nick, account, _ string) {
 	s.h.presence = append(s.h.presence, "+"+s.channel+":"+nick+"/"+account)
 }
 
-func (s hubSink) Absent(_, nick string, reason presence.AbsentReason) {
+func (s hubSink) Absent(_, nick, _ string, reason presence.AbsentReason) {
 	s.h.mu.Lock()
 	defer s.h.mu.Unlock()
 	s.h.presence = append(s.h.presence, "-"+s.channel+":"+nick+"/"+reason.String())

@@ -60,7 +60,7 @@ func TestPublishHook(t *testing.T) {
 	if !log.has(EventBoss, "") {
 		t.Fatal("no boss event")
 	}
-	m.Absent("net", "alice", presence.Part)
+	m.Absent("net", "alice", "", presence.Part)
 	if !log.has(EventOffline, "net|alice") {
 		t.Fatal("no offline event")
 	}
@@ -85,19 +85,19 @@ func TestOnlineDedupesNicks(t *testing.T) {
 	m, _, _ := newMgr()
 	var log pubLog
 	m.SetPublisher(log.add)
-	m.setOnline("net", "a", "#c", "acct")
-	m.setOnline("irc", "a", "#c", "acct") // same hero, second network
+	m.setOnline("net", "a", "", "#c", "acct")
+	m.setOnline("irc", "a", "", "#c", "acct") // same hero, second network
 	if log.count(EventOnline, "acct") != 1 {
 		t.Fatalf("online published %d times for one hero", log.count(EventOnline, "acct"))
 	}
 	if got := m.Online(); len(got) != 1 || !m.IsOnline("acct") {
 		t.Fatalf("Online = %v", got)
 	}
-	m.Absent("net", "a", presence.Part)
+	m.Absent("net", "a", "", presence.Part)
 	if log.has(EventOffline, "acct") {
 		t.Fatal("offline published while still online on another network")
 	}
-	m.Absent("irc", "a", presence.Part)
+	m.Absent("irc", "a", "", presence.Part)
 	if !log.has(EventOffline, "acct") {
 		t.Fatal("no offline once every nick left")
 	}

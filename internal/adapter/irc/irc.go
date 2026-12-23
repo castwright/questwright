@@ -342,7 +342,7 @@ func (a *Adapter) leave(hub adapter.Hub, channel, nick string, reason presence.A
 		}
 	}
 	a.mu.Unlock()
-	hub.Presence(channel).Absent("", nick, reason)
+	hub.Presence(channel).Absent("", nick, "", reason)
 }
 
 // quit tells each world nick was in that they quit — once per world, however
@@ -353,7 +353,7 @@ func (a *Adapter) quit(hub adapter.Hub, nick string) {
 	delete(a.members, fold(nick))
 	a.mu.Unlock()
 	for _, sink := range sinksFor(hub, chans) {
-		sink.Absent("", nick, presence.Quit)
+		sink.Absent("", nick, "", presence.Quit)
 	}
 }
 
@@ -383,7 +383,7 @@ func (a *Adapter) dropChannel(hub adapter.Hub, channel string) {
 	a.mu.Unlock()
 	sink := hub.Presence(channel)
 	for _, nick := range gone {
-		sink.Absent("", nick, presence.Timeout)
+		sink.Absent("", nick, "", presence.Timeout)
 	}
 }
 
@@ -395,7 +395,7 @@ func (a *Adapter) dropAll(hub adapter.Hub) {
 	a.mu.Unlock()
 	for nick, chans := range members {
 		for _, sink := range sinksFor(hub, chans) {
-			sink.Absent("", nick, presence.Timeout)
+			sink.Absent("", nick, "", presence.Timeout)
 		}
 	}
 }

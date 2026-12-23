@@ -68,7 +68,7 @@ type Manager struct {
 	paused atomic.Bool             // when set, Tick freezes the whole game
 
 	mu     sync.Mutex
-	online map[string]player // network|nick -> online player
+	online map[string]player // SharedNicks.Key, or webEntry -> online player
 
 	qmu   sync.Mutex
 	quest *quest // the active quest, nil when none
@@ -94,6 +94,7 @@ type Manager struct {
 
 	pub pubHook // structured events for the live API
 
+	shared   presence.SharedNicks      // networks where a nick isn't enough to tell people apart
 	needsTab func(network string) bool // networks where chat alone doesn't put a hero online
 }
 
@@ -177,8 +178,6 @@ func (m *Manager) SetGuide(url string) { m.guide = url }
 func (m *Manager) authorized(msg chat.Message) bool {
 	return m.authz != nil && m.authz(msg)
 }
-
-func okey(network, nick string) string { return strings.ToLower(network) + "|" + strings.ToLower(nick) }
 
 // sheetKey/boardKey are keyed by the resolved player key (account or identity),
 // so linked players share one character + one global leaderboard across networks.
@@ -349,11 +348,11 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 	}
 	if _, enrolled := sheet["level"]; !enrolled {
 		m.enroll(ctx, pkey)
-		m.setOnline(msg.Network, msg.Nick, msg.Channel, pkey)
+		m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
 		m.out.Say(msg.Network, msg.Channel, "welcome to the grind, "+msg.Nick+". you're level 0 — roll for stats and hush. (!rpg sheet)")
 		return
 	}
-	m.setOnline(msg.Network, msg.Nick, msg.Channel, pkey)
+	m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
 	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("%s — level %d, %s to the next. (stop talking, it hurts.)",
 		m.charLine(ctx, msg.Nick, pkey, sheet), sheet["level"], dur(sheet["ttl"])))
 }
@@ -861,16 +860,16 @@ func (m *Manager) Present(network, nick, account, channel string) {
 		return
 	}
 	if _, enrolled := sheet["level"]; enrolled {
-		m.setOnline(network, nick, channel, pkey)
+		m.setOnline(network, nick, account, channel, pkey)
 	}
 }
 
 // penalizeOnline adds secs to an online player's clock.
-func (m *Manager) penalizeOnline(network, nick string, secs int64) {
+func (m *Manager) penalizeOnline(network, nick, account string, secs int64) {
 	if secs == 0 {
 		return
 	}
-	if p, ok := m.onlinePlayer(network, nick); ok {
+	if p, ok := m.onlinePlayer(network, nick, account); ok {
 		_, _ = m.store.HIncr(context.Background(), sheetKey(p.key), "ttl", secs)
 	}
 }
@@ -884,6 +883,11 @@ func (m *Manager) SetRuleset(r Ruleset) {
 	m.rules = r
 }
 
+// SetSharedNicks says on which networks two people can go by the same nick, so
+// their heroes don't take each other's place online. Call it before the world
+// starts.
+func (m *Manager) SetSharedNicks(s presence.SharedNicks) { m.shared = s }
+
 // Ruleset returns this world's rules.
 func (m *Manager) Ruleset() Ruleset { return m.rules }
 
@@ -893,11 +897,11 @@ func (m *Manager) hero(ctx context.Context, p player) Hero {
 	return Hero{Key: p.key, Nick: p.nick, Level: sheet["level"], LevelTime: m.ttlFor(sheet["level"])}
 }
 
-// heroFor is hero for (network, nick), online or not.
-func (m *Manager) heroFor(network, nick string) Hero {
-	p, ok := m.onlinePlayer(network, nick)
+// heroFor is hero for whoever this is, online or not.
+func (m *Manager) heroFor(network, nick, account string) Hero {
+	p, ok := m.onlinePlayer(network, nick, account)
 	if !ok {
-		p = player{network: network, nick: nick, key: m.resolve(network, "", nick)}
+		p = player{network: network, nick: nick, key: m.resolve(network, account, nick)}
 	}
 	return m.hero(context.Background(), p)
 }
@@ -913,15 +917,16 @@ var absentQuestReason = map[presence.AbsentReason]string{
 // Absent takes a player offline. The ruleset decides what leaving costs: in
 // classic, part, quit and kick add a penalty and break any quest the player was
 // on, and a timeout just stops progress.
-func (m *Manager) Absent(network, nick string, reason presence.AbsentReason) {
-	delta, fails := m.rules.OnAbsent(m.heroFor(network, nick), reason)
-	m.penalizeOnline(network, nick, delta) // only bites if they were online
+func (m *Manager) Absent(network, nick, account string, reason presence.AbsentReason) {
+	delta, fails := m.rules.OnAbsent(m.heroFor(network, nick, account), reason)
+	m.penalizeOnline(network, nick, account, delta) // only bites if they were online
 	if fails {
-		m.failQuestBy(network, nick, absentQuestReason[reason])
+		m.failQuestBy(network, nick, account, absentQuestReason[reason])
 	}
 	m.mu.Lock()
-	p, was := m.online[okey(network, nick)]
-	delete(m.online, okey(network, nick))
+	entry := m.shared.Key(network, nick, account)
+	p, was := m.online[entry]
+	delete(m.online, entry)
 	gone := was && !m.onlineKeyLocked(p.key)
 	m.mu.Unlock()
 	if gone {
@@ -930,8 +935,8 @@ func (m *Manager) Absent(network, nick string, reason presence.AbsentReason) {
 }
 
 // failQuestBy ruins the active quest if (network, nick) is a quester.
-func (m *Manager) failQuestBy(network, nick, reason string) {
-	m.questViolation(context.Background(), m.heroFor(network, nick).Key, nick, reason)
+func (m *Manager) failQuestBy(network, nick, account, reason string) {
+	m.questViolation(context.Background(), m.heroFor(network, nick, account).Key, nick, reason)
 }
 
 // OnNick follows the player to their new nick. The ruleset prices the rename:
@@ -940,16 +945,17 @@ func (m *Manager) OnNick(ev event.Event) {
 	if ev.Kind != event.Nick {
 		return
 	}
-	delta, fails := m.rules.OnRename(m.heroFor(ev.Network, ev.Nick))
-	m.penalizeOnline(ev.Network, ev.Nick, delta) // only bites if they were online
+	delta, fails := m.rules.OnRename(m.heroFor(ev.Network, ev.Nick, ev.Account))
+	m.penalizeOnline(ev.Network, ev.Nick, ev.Account, delta) // only bites if they were online
 	if fails {
-		m.failQuestBy(ev.Network, ev.Nick, "slipped away under a new name")
+		m.failQuestBy(ev.Network, ev.Nick, ev.Account, "slipped away under a new name")
 	}
 	m.mu.Lock()
-	if p, ok := m.online[okey(ev.Network, ev.Nick)]; ok {
-		delete(m.online, okey(ev.Network, ev.Nick))
+	from := m.shared.Key(ev.Network, ev.Nick, ev.Account)
+	if p, ok := m.online[from]; ok {
+		delete(m.online, from)
 		p.nick = ev.Text
-		m.online[okey(ev.Network, ev.Text)] = p
+		m.online[m.shared.Key(ev.Network, ev.Text, ev.Account)] = p
 	}
 	m.mu.Unlock()
 }
@@ -1288,7 +1294,7 @@ func (m *Manager) ttlFor(level int64) int64 {
 	return int64(secs)
 }
 
-func (m *Manager) setOnline(network, nick, channel, key string) {
+func (m *Manager) setOnline(network, nick, account, channel, key string) {
 	// Not on a rename: an IRC hero keyed by nick stays under the old one.
 	m.sawNick(network, nick, key)
 	if m.needsTab != nil && m.needsTab(network) {
@@ -1296,17 +1302,17 @@ func (m *Manager) setOnline(network, nick, channel, key string) {
 	}
 	m.mu.Lock()
 	fresh := !m.onlineKeyLocked(key)
-	m.online[okey(network, nick)] = player{network: network, nick: nick, channel: channel, key: key}
+	m.online[m.shared.Key(network, nick, account)] = player{network: network, nick: nick, channel: channel, key: key}
 	m.mu.Unlock()
 	if fresh {
 		m.publish(Event{Kind: EventOnline, Hero: key})
 	}
 }
 
-func (m *Manager) onlinePlayer(network, nick string) (player, bool) {
+func (m *Manager) onlinePlayer(network, nick, account string) (player, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	p, ok := m.online[okey(network, nick)]
+	p, ok := m.online[m.shared.Key(network, nick, account)]
 	return p, ok
 }
 

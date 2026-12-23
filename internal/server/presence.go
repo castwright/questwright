@@ -14,6 +14,11 @@ import (
 // on air. A world bound to none of them has no stream, so it's always live.
 var platformsWithStreams = map[string]bool{"twitch": true, "youtube": true, "kick": true}
 
+// platformsWithSharedNicks are the adapter types whose names aren't unique: a
+// Discord server nickname, a YouTube display name. Their messages always carry
+// an account. IRC, Twitch and Kick names belong to one person at a time.
+var platformsWithSharedNicks = map[string]bool{"discord": true, "youtube": true}
+
 // worldChannel is one of a world's bindings, with its adapter's type.
 type worldChannel struct{ network, channel, platform string }
 
@@ -119,7 +124,7 @@ func (s chattersSink) Present(network, nick, account, channel string) {
 	s.Sink.Present(network, nick, account, channel)
 }
 
-func (s chattersSink) Absent(network, nick string, reason presence.AbsentReason) {
+func (s chattersSink) Absent(network, nick, account string, reason presence.AbsentReason) {
 	s.w.mu.Lock()
 	k := s.key + "\x00" + strings.ToLower(nick)
 	if id, ok := s.w.chatter[k]; ok {
@@ -129,7 +134,7 @@ func (s chattersSink) Absent(network, nick string, reason presence.AbsentReason)
 		}
 	}
 	s.w.mu.Unlock()
-	s.Sink.Absent(network, nick, reason)
+	s.Sink.Absent(network, nick, account, reason)
 }
 
 // gate says why an account's heartbeats don't count in this world right now.
@@ -168,7 +173,7 @@ func (t tabSink) Present(_, account, _, _ string) {
 	t.w.Game.PresentHero(account, c.network, c.channel)
 }
 
-func (t tabSink) Absent(_, account string, _ presence.AbsentReason) { t.w.Game.AbsentHero(account) }
+func (t tabSink) Absent(_, account, _ string, _ presence.AbsentReason) { t.w.Game.AbsentHero(account) }
 
 // enlist makes a hero for a viewer who signed in without ever playing in chat.
 func (w *World) enlist(account string) {

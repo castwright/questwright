@@ -31,7 +31,7 @@ func (m *Manager) StreamEvent(ev StreamEvent) {
 // enrolled hero, else a random present one.
 func (m *Manager) streamTarget(ctx context.Context, ev StreamEvent) (player, bool) {
 	if ev.Actor != "" {
-		if p, ok := m.onlinePlayer(ev.Network, ev.Actor); ok {
+		if p, ok := m.onlinePlayer(ev.Network, ev.Actor, ev.Account); ok {
 			return p, true
 		}
 		key := m.resolve(ev.Network, ev.Account, ev.Actor)

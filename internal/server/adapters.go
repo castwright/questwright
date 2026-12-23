@@ -103,15 +103,15 @@ func (n networkSink) Present(_, nick, account, channel string) {
 	n.sink.Present(n.network, nick, account, channel)
 }
 
-func (n networkSink) Absent(_, nick string, reason presence.AbsentReason) {
-	n.sink.Absent(n.network, nick, reason)
+func (n networkSink) Absent(_, nick, account string, reason presence.AbsentReason) {
+	n.sink.Absent(n.network, nick, account, reason)
 }
 
 // nopSink is the presence sink for a channel no world plays in.
 type nopSink struct{}
 
-func (nopSink) Present(_, _, _, _ string)                   {}
-func (nopSink) Absent(_, _ string, _ presence.AbsentReason) {}
+func (nopSink) Present(_, _, _, _ string)                      {}
+func (nopSink) Absent(_, _, _ string, _ presence.AbsentReason) {}
 
 // router sends each reply out through the adapter named by its network.
 type router struct {

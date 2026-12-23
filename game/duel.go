@@ -3,6 +3,8 @@ package game
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/castwright/questwright/chat"
@@ -31,16 +33,22 @@ func (m *Manager) duelPower(ctx context.Context, key string) int64 {
 	return pow
 }
 
-// onlineByNick finds a currently-online player on a network by nick (case-insensitive).
-func (m *Manager) onlineByNick(network, nick string) (player, bool) {
+// opponents finds who on network name could mean, by nick or full hero key,
+// leaving out the challenger.
+func (m *Manager) opponents(network, name, challenger string) []player {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	found := map[string]player{} // by key: chatting with the tab open is two entries
 	for _, p := range m.online {
-		if p.network == network && foldNick(p.nick) == foldNick(nick) {
-			return p, true
+		if p.network == network && p.key != challenger && (p.key == name || foldNick(p.nick) == foldNick(name)) {
+			found[p.key] = p
 		}
 	}
-	return player{}, false
+	out := make([]player, 0, len(found))
+	for _, key := range slices.Sorted(maps.Keys(found)) {
+		out = append(out, found[key])
+	}
+	return out
 }
 
 // duel resolves !rpg duel <name> — a friendly best-of-three spar with a present
@@ -57,15 +65,23 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 		return
 	}
 	target := fields[2]
-	if strings.EqualFold(target, msg.Nick) {
+	opps := m.opponents(msg.Network, target, chKey)
+	switch {
+	case len(opps) == 0 && strings.EqualFold(target, msg.Nick):
 		m.out.Say(msg.Network, msg.Channel, msg.Nick+" shadowboxes for a while. it's a draw.")
 		return
-	}
-	opp, ok := m.onlineByNick(msg.Network, target)
-	if !ok {
+	case len(opps) == 0:
 		m.out.Say(msg.Network, msg.Channel, target+" isn't around to spar.")
 		return
+	case len(opps) > 1:
+		keys := make([]string, len(opps))
+		for i, p := range opps {
+			keys[i] = p.key
+		}
+		m.sayWhich(msg, target, keys)
+		return
 	}
+	opp := opps[0]
 
 	chPow, oppPow := m.duelPower(ctx, chKey), m.duelPower(ctx, opp.key)
 	chWins, oppWins := 0, 0
@@ -84,7 +100,7 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 	wins, _ := m.store.HIncr(ctx, sheetKey(winnerKey), duelWinsField(), 1)
 	m.drama(msg.Network, msg.Channel, fmt.Sprintf(
 		"⚔️ %s [%d] and %s [%d] spar — %s takes it %d–%d! (friendly; %s's %s career win.)",
-		msg.Nick, chPow, target, oppPow, winnerNick, ws, ls, winnerNick, ordinal(wins)))
+		msg.Nick, chPow, opp.nick, oppPow, winnerNick, ws, ls, winnerNick, ordinal(wins)))
 }
 
 // ordinal renders 1→"1st", 2→"2nd", 3→"3rd", 11→"11th", 21→"21st", …

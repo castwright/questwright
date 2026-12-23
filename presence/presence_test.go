@@ -23,7 +23,7 @@ func (s *recSink) Present(network, nick, account, channel string) {
 	s.calls = append(s.calls, fmt.Sprintf("present %s %s %s %s", network, nick, account, channel))
 }
 
-func (s *recSink) Absent(network, nick string, reason AbsentReason) {
+func (s *recSink) Absent(network, nick, _ string, reason AbsentReason) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, fmt.Sprintf("absent %s %s %s", network, nick, reason))
@@ -213,6 +213,57 @@ func TestAbsentReasonString(t *testing.T) {
 	for r, want := range map[AbsentReason]string{Part: "part", Quit: "quit", Kick: "kick", Timeout: "timeout", AbsentReason(99): "unknown"} {
 		if r.String() != want {
 			t.Errorf("%d.String() = %q; want %q", r, r.String(), want)
+		}
+	}
+}
+
+func TestActivityTellsSharedNicksApart(t *testing.T) {
+	rec, clock := &recSink{}, &fakeClock{t: time.Unix(0, 0)}
+	a := NewActivity(10*time.Minute, clock.now)
+	a.Shared = func(network string) bool { return network == "net" }
+	u := NewUnion(rec)
+	u.Shared = a.Shared
+	a.Attach(u.From("chat"))
+	bob := func(id, nick string) chat.Message {
+		return chat.Message{Network: "net", Channel: "#chan", Nick: nick, Account: id, Text: "hi"}
+	}
+	a.Observe(bob("1", "Bob"))
+	clock.advance(6 * time.Minute)
+	a.Observe(bob("2", "Bob"))
+	eq(t, rec.take(), "present net Bob 1 #chan", "present net Bob 2 #chan")
+
+	clock.advance(5 * time.Minute) // only the first has been quiet for a window
+	a.Sweep()
+	eq(t, rec.take(), "absent net Bob timeout")
+	if len(u.held) != 1 {
+		t.Fatalf("held = %v; want the second Bob", u.held)
+	}
+
+	a.Observe(bob("2", "Robert")) // a new nickname is news, not a new person
+	eq(t, rec.take(), "present net Robert 2 #chan")
+	clock.advance(10 * time.Minute)
+	a.Sweep()
+	eq(t, rec.take(), "absent net Robert timeout")
+	if len(u.held) != 0 {
+		t.Fatalf("left behind: %v", u.held)
+	}
+}
+
+func TestSharedNicksKey(t *testing.T) {
+	s := SharedNicks(func(network string) bool { return network == "discord" })
+	for _, c := range []struct {
+		what string
+		a, b string
+		same bool
+	}{
+		{"two accounts, one nick", s.Key("discord", "Bob", "1"), s.Key("discord", "Bob", "2"), false},
+		{"one account, two nicks", s.Key("discord", "Bob", "1"), s.Key("discord", "Al", "1"), true},
+		{"a nick that looks like an account", s.Key("discord", "1", ""), s.Key("discord", "Bob", "1"), false},
+		{"unique nicks, account unknown once", s.Key("irc", "Bob", "bob"), s.Key("irc", "bob", ""), true},
+		{"nothing shares", SharedNicks(nil).Key("discord", "Bob", "1"), SharedNicks(nil).Key("discord", "bob", "2"), true},
+	} {
+		if (c.a == c.b) != c.same {
+			t.Errorf("%s: %q and %q; same should be %v", c.what, c.a, c.b, c.same)
 		}
 	}
 }

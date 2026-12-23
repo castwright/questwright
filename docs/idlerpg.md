@@ -493,6 +493,8 @@ worlds:
   Copy Channel ID), not by name.
 - A player's identity is their Discord user ID, so a rename keeps their hero.
   The name shown is their server nickname, else their username.
+  Two members can share a nickname: they're still two heroes, and `!rpg duel`
+  asks which one you mean.
 - Discord has no channel membership to read, so presence is chat activity. Use
   `ruleset: stream` — in `classic`, talking costs time and nothing else puts a
   hero online except `!rpg`.

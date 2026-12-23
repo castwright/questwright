@@ -466,7 +466,7 @@ func (a *Adapter) pollChatters(ctx context.Context, api *helix, hub adapter.Hub,
 		}
 		for id, login := range present {
 			if _, ok := now[id]; !ok {
-				sink.Absent("", login, presence.Timeout)
+				sink.Absent("", login, "", presence.Timeout)
 			}
 		}
 		present = now
@@ -500,7 +500,7 @@ func (a *Adapter) dropAll(hub adapter.Hub) {
 	for login, users := range present {
 		sink := hub.Presence(login)
 		for _, name := range users {
-			sink.Absent("", name, presence.Timeout)
+			sink.Absent("", name, "", presence.Timeout)
 		}
 	}
 }
