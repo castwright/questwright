@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -175,10 +176,18 @@ func openTab(parent context.Context, t *testing.T, pw *playWorld, opts ...chrome
 	if _, err := chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: pageClock}); err != nil {
 		t.Fatal(err)
 	}
-	if err := chromedp.Do(ctx, chromedp.Navigate(pw.web.URL+"/w/default/")); err != nil {
-		t.Fatalf("open the page: %v", err)
-	}
+	b.load("")
 	return b
+}
+
+// load opens the world from scratch, at a page's address if hash names one.
+// Going there from about:blank makes it a real load: from the world itself, a
+// new hash wouldn't be one.
+func (b *tab) load(hash string) {
+	b.t.Helper()
+	if err := chromedp.Do(b.ctx, chromedp.Navigate("about:blank"), chromedp.Navigate(b.pw.web.URL+"/w/default/"+hash)); err != nil {
+		b.t.Fatalf("open the world at %q: %v", hash, err)
+	}
 }
 
 func (b *tab) listen(ev any) {
@@ -274,6 +283,12 @@ func (b *tab) click(id, text string) {
 	})()`, id, text))
 }
 
+// pageClosed waits for the footer page to close and leave the address.
+func (b *tab) pageClosed(how string) {
+	b.t.Helper()
+	b.until("the page to close with "+how, `!document.getElementById('page').open && !location.href.includes('#')`)
+}
+
 func (b *tab) realmTab(name string) {
 	b.t.Helper()
 	b.until("the "+name+" tab", fmt.Sprintf(`(() => {
@@ -334,6 +349,10 @@ func TestBrowser(t *testing.T) {
 		{"second tab takes over", "Bob", browserTwoTabs},
 		{"fits a phone", phoneViewer, browserPhone},
 		{"hostile names are text", "<b>x</b>", browserHostileNames},
+		{"footer links open their pages", "Bob", browserPages},
+		{"pages open from the address", "Bob", browserPageAddresses},
+		{"the Hall of Fame opens hero sheets", "Bob", browserHallHero},
+		{"pages fit a phone", phoneViewer, browserPagesPhone},
 	}
 	// Built here because loginServer sets environment variables, which a
 	// parallel test can't.
@@ -441,7 +460,7 @@ func browserTwoTabs(t *testing.T, pw *playWorld, first *tab) {
 	// keeps their place.
 	first.realmTab("boards")
 	first.must(`(document.querySelector('#notice button').focus(), '')`)
-	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Alice", Account: "9", Text: "!rpg"})
+	pw.aliceJoins()
 	first.sees("panel-boards", "Alice")
 	if s := first.must(`document.activeElement.innerText`); s != "Play in this tab" {
 		t.Errorf("focus went from the button to %q", s)
@@ -462,40 +481,54 @@ func browserTwoTabs(t *testing.T, pw *playWorld, first *tab) {
 	}
 }
 
-func browserPhone(t *testing.T, pw *playWorld, b *tab) {
+// phone narrows the tab to a small phone's screen.
+func (b *tab) phone() {
+	b.t.Helper()
 	if err := chromedp.Do(b.ctx, chromedp.EmulateViewport(375, 812)); err != nil {
-		t.Fatal(err)
-	}
-	fits := func(when string) {
-		t.Helper()
-		wide := b.must(`document.documentElement.scrollWidth <= 375 ? '' : document.documentElement.scrollWidth + 'px wide, past the edge: ' +
-			[...document.body.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > 375)
-				.map((e) => e.tagName.toLowerCase() + (e.id && '#' + e.id) + (e.className && '.' + e.className)).join(', ')`)
-		if wide != "" {
-			t.Errorf("%s: scrolls sideways at 375px: %s", when, wide)
-		}
+		b.t.Fatal(err)
 	}
 	b.until("the narrow viewport", `innerWidth === 375`)
+}
+
+// fits fails the test if anything is wider than the phone. An open footer page
+// is checked by itself: it scrolls on its own, so the document never gets wider.
+func (b *tab) fits(when string) {
+	b.t.Helper()
+	wide := b.must(`[document.documentElement, ...document.querySelectorAll('#page[open], #page[open] .page-scroll')]
+		.filter((box) => box.scrollWidth > box.clientWidth || box.getBoundingClientRect().right > 375)
+		.map((box) => {
+			const edge = Math.min(375, box.getBoundingClientRect().left + box.clientLeft + box.clientWidth);
+			const name = (e) => e.tagName.toLowerCase() + (e.id && '#' + e.id) + (e.className && '.' + e.className);
+			return name(box) + ' is ' + box.scrollWidth + 'px wide in ' + box.clientWidth + ', past the edge: ' +
+				[...box.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge).map(name).join(', ');
+		}).join('\n')`)
+	if wide != "" {
+		b.t.Errorf("%s: scrolls sideways at 375px: %s", when, wide)
+	}
+}
+
+func browserPhone(t *testing.T, pw *playWorld, b *tab) {
+	b.phone()
 	b.sees("hero", "Sign in to play")
-	fits("signed out")
+	b.fits("signed out")
 	pw.live(true)
 	b.signIn(phoneViewer)
-	fits("no hero yet")
+	b.fits("no hero yet")
 	b.click("hero", "Make my hero")
 	b.sees("hero", "Level 0")
 	b.sees("presence", online)
-	fits("hero sheet")
+	b.fits("hero sheet")
 	b.realmTab("map")
-	fits("map")
+	b.fits("map")
 	b.realmTab("boards")
 	b.sees("panel-boards", phoneViewer)
-	fits("leaderboard")
+	b.fits("leaderboard")
 
 	second := openTab(b.ctx, t, pw)
 	second.sees("presence", online)
 	b.skip(presence.BeatEvery)
 	b.sees("notice", "Play in this tab")
-	fits("playing in another tab")
+	b.fits("playing in another tab")
 }
 
 func browserHostileNames(t *testing.T, pw *playWorld, b *tab) {
@@ -513,10 +546,167 @@ func browserHostileNames(t *testing.T, pw *playWorld, b *tab) {
 	b.sees("panel-boards", viewer)
 	b.click("panel-boards", rival)
 	b.sees("other", rival)
-	if n := b.must(`String(document.querySelectorAll('b').length)`); n != "0" {
-		t.Errorf("%s names came out as markup:\n%s", n, b.must(`[...document.querySelectorAll('b')].map((e) => e.parentElement.outerHTML).join('\n')`))
+	noMarkup := func(where string) {
+		t.Helper()
+		if n := b.must(`String(document.querySelectorAll('b').length)`); n != "0" {
+			t.Errorf("%s: %s names came out as markup:\n%s", where, n, b.must(`[...document.querySelectorAll('b')].map((e) => e.parentElement.outerHTML).join('\n')`))
+		}
 	}
+	noMarkup("the world")
 	if label := b.must(`document.getElementById('scene').getAttribute('aria-label')`); !strings.Contains(label, viewer) {
 		t.Errorf("the scene is labelled %q; want the hero's name as typed", label)
+	}
+
+	// Guild names, founders and raid foes only show up in the Hall of Fame.
+	const guild, foe = "<b>guild</b>", "<b>foe</b>"
+	pw.foundGuild(t, guild, "twitch|666", foe)
+	b.click("other", "Close")
+	b.click("more", "Hall of Fame")
+	b.sees("page-body", viewer)
+	b.sees("page-body", guild)
+	b.sees("page-body", "Founded by "+rival)
+	b.sees("page-body", "Raiding "+foe)
+	noMarkup("the Hall of Fame")
+}
+
+// foundGuild writes a guild that's out raiding straight to the store: founding
+// one takes gold, and the game picks the foe.
+func (p *playWorld) foundGuild(t *testing.T, name, founder, foe string) {
+	t.Helper()
+	book, err := json.Marshal(map[string]any{"guilds": map[string]any{strings.ToLower(name): map[string]any{
+		"name": name, "founder": founder, "members": []string{founder}, "vault": 1234567,
+		"perks": map[string]int{"swiftness": 5, "fortune": 5, "might": 3},
+		"raid":  map[string]any{"name": foe, "hp": 40, "maxhp": 100, "deadline": time.Now().Add(time.Hour).Unix()},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.srv.World("default").Store.SetStr(t.Context(), "rpg:guilds", string(book)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// slay records kills of every foe in the bestiary but the first, and returns
+// the name of one that's been met.
+func (p *playWorld) slay(t *testing.T, kills int64) string {
+	t.Helper()
+	st := p.srv.World("default").Store
+	foes, err := game.ReadBestiary(t.Context(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range foes[1:] {
+		if err := st.HSet(t.Context(), "rpg:bt:realm", f.Name, kills); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return foes[1].Name
+}
+
+// aliceJoins makes another viewer's hero.
+func (p *playWorld) aliceJoins() {
+	p.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Alice", Account: "9", Text: "!rpg"})
+}
+
+func browserPages(t *testing.T, pw *playWorld, b *tab) {
+	pw.aliceJoins()
+	pw.foundGuild(t, "Night Watch", "twitch|9", "the Iron Sepulchre")
+	met := pw.slay(t, 3)
+
+	b.click("more", "How to play")
+	b.sees("page-title", "How to play")
+	b.sees("page-body", game.CommandHelp()[0].Items[0].Cmd)
+	b.sees("page-body", game.Classes()[0].Blurb)
+	b.sees("page-body", game.AdminHelp().Items[0].Cmd)
+	b.click("page", "Close")
+	b.pageClosed("Close")
+
+	b.click("more", "Hall of Fame")
+	b.sees("page-title", "Hall of Fame")
+	for _, want := range []string{"Duel wins", "Alice", "Night Watch", "Founded by Alice", "swiftness 5", "Raiding the Iron Sepulchre, 40% left"} {
+		b.sees("page-body", want)
+	}
+	b.click("page", "Close")
+	b.pageClosed("Close")
+
+	b.click("more", "Bestiary")
+	b.sees("page-title", "Bestiary")
+	b.sees("page-body", "foes met in this realm")
+	b.sees("page-body", met)
+	b.sees("page-body", "3 slain")
+	if row := b.must(`[...document.querySelectorAll('#page-body .unmet')].map((e) => e.innerText.trim()).join('|')`); row != "Not met yet" {
+		t.Errorf("the one foe nobody has met shows as %q", row)
+	}
+
+	// The links at the top of a page go straight to the others.
+	b.click("page", "How to play")
+	b.sees("page-title", "How to play")
+	b.sees("page-body", game.Classes()[0].Blurb)
+	if s := b.must(`[...document.querySelectorAll('#page nav [aria-current]')].map((a) => a.innerText).join()`); s != "How to play" {
+		t.Errorf("the page links mark %q as the current page", s)
+	}
+}
+
+func browserPageAddresses(_ *testing.T, pw *playWorld, b *tab) {
+	pw.aliceJoins()
+	for _, p := range []struct{ hash, title, shows string }{
+		{"#help", "How to play", game.Classes()[0].Blurb},
+		{"#hall", "Hall of Fame", "Alice"},
+		{"#bestiary", "Bestiary", "Not met yet"},
+	} {
+		b.load(p.hash)
+		b.sees("page-title", p.title)
+		b.sees("page-body", p.shows)
+		b.click("page", "Close")
+		b.pageClosed("Close")
+
+		b.click("more", p.title)
+		b.sees("page-body", p.shows)
+		b.until("the address to say "+p.hash, fmt.Sprintf(`location.hash === %q`, p.hash))
+		b.must(`(history.back(), '')`)
+		b.pageClosed("the back button")
+	}
+}
+
+func browserHallHero(t *testing.T, pw *playWorld, b *tab) {
+	pw.aliceJoins()
+	b.click("more", "Hall of Fame")
+	b.click("page-body", "Alice")
+	b.sees("other", "Alice")
+	b.sees("other", "Level 0")
+	if s := b.must(`(() => {
+		const r = document.querySelector('#other .close').getBoundingClientRect();
+		return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('dialog')?.id ?? 'nothing';
+	})()`); s != "other" {
+		t.Errorf("the hero sheet is under %s", s)
+	}
+	b.click("other", "Close")
+	b.until("the sheet to close", `!document.getElementById('other').open`)
+	b.sees("page-body", "Alice") // back where they were
+}
+
+func browserPagesPhone(t *testing.T, pw *playWorld, b *tab) {
+	b.phone()
+	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: phoneViewer, Account: "1234", Text: "!rpg"})
+	st := pw.srv.World("default").Store
+	for _, field := range []string{"gold", "kills", "duelw", "reb"} { // a row on every board
+		if err := st.HSet(t.Context(), "rpg:p:"+twitchBob, field, 1234567); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guild := phoneViewer[:24] // the longest a guild can be called
+	pw.foundGuild(t, guild, twitchBob, "Ymirrath, the Frost Colossus")
+	met := pw.slay(t, 1234567)
+	for _, p := range []struct{ title, shows string }{
+		{"How to play", game.Classes()[0].Blurb},
+		{"Hall of Fame", "Founded by " + phoneViewer},
+		{"Bestiary", met},
+	} {
+		b.click("more", p.title)
+		b.sees("page-title", p.title)
+		b.sees("page-body", p.shows)
+		b.fits(p.title)
+		b.click("page", "Close")
+		b.pageClosed("Close")
 	}
 }
