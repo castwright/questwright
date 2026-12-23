@@ -1,7 +1,8 @@
 name: release
 
-# Builds every target for a release tag and attaches the archives plus
-# SHA256SUMS to the release. release-please.yml dispatches it on the tag right
+# Builds every target for a release tag, attaches the archives plus SHA256SUMS
+# to the release, and publishes the container image to
+# ghcr.io/castwright/questwright. release-please.yml dispatches it on the tag right
 # after publishing: a release made with the workflow token starts no
 # workflows, so `on: release` would never fire. Run it by hand to rebuild an
 # existing release; with upload off it only builds, which is how a change to
@@ -15,7 +16,7 @@ on:
         description: Existing release tag to build, e.g. v0.1.0
         required: true
       upload:
-        description: Attach the archives to the release (off = build only)
+        description: Attach the archives and publish the image (off = build only)
         type: boolean
         default: true
 
@@ -96,3 +97,67 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  # Tags: X.Y.Z always; X.Y and latest only when this is the newest release they
+  # could mean, so rebuilding an old one doesn't move them back.
+  image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Try the image
+        run: |
+          docker buildx build --load -t questwright:try .
+          docker run -d --name qw -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL \
+            -v "$PWD/configs/questwright.example.yaml:/etc/questwright/questwright.yaml:ro" questwright:try
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+          docker rm -f qw
+      - name: Pick its tags
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="${TAG#v}"
+          tags=("$ver")
+          if [[ "$ver" != *-* ]]; then
+            releases=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+              --limit 1000 --json tagName --jq '.[].tagName' | sort -V)
+            minor="${ver%.*}"
+            newest_minor=$(awk -v p="v$minor." 'index($0, p) == 1 { t = $0 } END { print t }' <<<"$releases")
+            [[ "$newest_minor" == "$TAG" ]] && tags+=("$minor")
+            [[ "$(tail -n 1 <<<"$releases")" == "$TAG" ]] && tags+=(latest)
+          fi
+          echo "Tags: ${tags[*]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "tags=${tags[*]}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v4
+        if: inputs.upload
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build for both CPUs${{ inputs.upload && ' and publish' || '' }}
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          args=(--platform "linux/amd64,linux/arm64"
+            --label "org.opencontainers.image.version=${TAG#v}"
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)")
+          for t in $TAGS; do args+=(-t "$IMAGE:$t"); done
+          if [[ "$UPLOAD" == true ]]; then args+=(--push); else args+=(--output type=cacheonly); fi
+          docker buildx build "${args[@]}" .
+      - name: Check what was published
+        if: inputs.upload
+        run: |
+          docker buildx imagetools inspect "$IMAGE:${TAG#v}" | tee manifest.txt
+          grep -qF linux/amd64 manifest.txt
+          grep -qF linux/arm64 manifest.txt
