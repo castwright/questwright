@@ -68,6 +68,7 @@ jobs:
             go build -trimpath -ldflags "-s -w" -o "dist/$name/${bin}${ext}" "./cmd/$cmd"
           done
           cp LICENSE README.md THIRD_PARTY_NOTICES.txt "dist/$name/"
+          cp cmd/castwright/castwright-plugin.toml "dist/$name/" # goes with questwright-castwright
           cd dist
           if [ "$GOOS" = windows ]; then
             zip -qr "$name.zip" "$name"

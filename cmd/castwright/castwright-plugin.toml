@@ -1,0 +1,13 @@
+# Questwright's Castwright plugin: tips help a hero. See docs/castwright.md.
+id = "questwright"
+name = "Questwright tips"
+version = "0.16.0" # x-release-please-version
+api = "1"
+licence = "AGPL-3.0"
+homepage = "https://github.com/castwright/questwright"
+description = "Brings tips into the game: each one helps a random online hero."
+
+permissions = ["events:read"]
+
+[run]
+command = "questwright-castwright"
