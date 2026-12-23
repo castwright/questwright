@@ -15,7 +15,7 @@ func TestRetireTakesHeroOutOfPlayButKeepsIt(t *testing.T) {
 	if _, ok := m.HeroLevel("net|nobody"); ok {
 		t.Fatal("HeroLevel found a hero that never played")
 	}
-	if _, ok := m.onlinePlayer("net", "bob"); !ok {
+	if _, ok := m.onlinePlayer("net", "bob", ""); !ok {
 		t.Fatal("bob should be online after joining")
 	}
 
@@ -28,7 +28,7 @@ func TestRetireTakesHeroOutOfPlayButKeepsIt(t *testing.T) {
 			t.Fatal("retired hero still on the board")
 		}
 	}
-	if _, ok := m.onlinePlayer("net", "bob"); ok {
+	if _, ok := m.onlinePlayer("net", "bob", ""); ok {
 		t.Fatal("retired hero still online")
 	}
 	if _, ok := m.HeroLevel(key); !ok {

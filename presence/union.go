@@ -1,9 +1,6 @@
 package presence
 
-import (
-	"strings"
-	"sync"
-)
+import "sync"
 
 // Union lets several sources vouch for the same people in one world. Someone
 // is present while any source has them, and a Timeout only gets through once
@@ -13,6 +10,8 @@ import (
 // The sink is called with Union's lock held, so it sees changes in order. It
 // must not call back in.
 type Union struct {
+	Shared SharedNicks // set it before the first call
+
 	sink Sink
 
 	mu   sync.Mutex
@@ -26,18 +25,19 @@ func NewUnion(sink Sink) *Union { return &Union{sink: sink, held: map[string]map
 func (u *Union) From(source string) Sink { return unionSource{u: u, name: source} }
 
 // Rename moves a person's sources to their new nick, except the ones in drop:
-// sources that will go on reporting them under the old nick.
+// sources that will go on reporting them under the old nick. It's for networks
+// where the nick is the person, so not ones with SharedNicks.
 func (u *Union) Rename(network, oldNick, newNick string, drop ...string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	from := who(network, oldNick)
+	from := u.Shared.Key(network, oldNick, "")
 	names := u.held[from]
 	delete(u.held, from)
 	for _, d := range drop {
 		delete(names, d)
 	}
 	for name := range names {
-		u.holdLocked(who(network, newNick), name)
+		u.holdLocked(u.Shared.Key(network, newNick, ""), name)
 	}
 }
 
@@ -48,10 +48,6 @@ func (u *Union) holdLocked(k, source string) {
 	u.held[k][source] = true
 }
 
-func who(network, nick string) string {
-	return strings.ToLower(network) + "|" + strings.ToLower(nick)
-}
-
 type unionSource struct {
 	u    *Union
 	name string
@@ -60,14 +56,14 @@ type unionSource struct {
 func (s unionSource) Present(network, nick, account, channel string) {
 	s.u.mu.Lock()
 	defer s.u.mu.Unlock()
-	s.u.holdLocked(who(network, nick), s.name)
+	s.u.holdLocked(s.u.Shared.Key(network, nick, account), s.name)
 	s.u.sink.Present(network, nick, account, channel)
 }
 
-func (s unionSource) Absent(network, nick string, reason AbsentReason) {
+func (s unionSource) Absent(network, nick, account string, reason AbsentReason) {
 	s.u.mu.Lock()
 	defer s.u.mu.Unlock()
-	k := who(network, nick)
+	k := s.u.Shared.Key(network, nick, account)
 	if reason == Timeout {
 		delete(s.u.held[k], s.name)
 		if len(s.u.held[k]) > 0 {
@@ -75,5 +71,5 @@ func (s unionSource) Absent(network, nick string, reason AbsentReason) {
 		}
 	}
 	delete(s.u.held, k)
-	s.u.sink.Absent(network, nick, reason)
+	s.u.sink.Absent(network, nick, account, reason)
 }

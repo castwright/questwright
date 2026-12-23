@@ -214,7 +214,7 @@ func (r *recordingSink) Present(network, nick, account, channel string) {
 	r.calls = append(r.calls, "present "+network+" "+nick+" "+account+" "+channel)
 }
 
-func (r *recordingSink) Absent(network, nick string, reason presence.AbsentReason) {
+func (r *recordingSink) Absent(network, nick, _ string, reason presence.AbsentReason) {
 	r.calls = append(r.calls, "absent "+network+" "+nick+" "+reason.String())
 }
 
@@ -223,14 +223,14 @@ func TestPresenceSinkStampsNetwork(t *testing.T) {
 	rec := &recordingSink{}
 	s := networkSink{sink: rec, network: "libera"}
 	s.Present("whatever", "alice", "acct", "#a")
-	s.Absent("", "alice", presence.Quit)
+	s.Absent("", "alice", "", presence.Quit)
 	want := "present libera alice acct #a\nabsent libera alice quit"
 	if got := strings.Join(rec.calls, "\n"); got != want {
 		t.Fatalf("calls =\n%s\nwant\n%s", got, want)
 	}
 	// An unbound channel's sink swallows everything.
 	nopSink{}.Present("n", "x", "", "#c")
-	nopSink{}.Absent("n", "x", presence.Part)
+	nopSink{}.Absent("n", "x", "", presence.Part)
 }
 
 // One adapter failing — erroring, even panicking — is restarted with backoff,

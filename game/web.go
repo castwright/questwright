@@ -74,7 +74,7 @@ func (m *Manager) RequireTab(fn func(network string) bool) { m.needsTab = fn }
 
 // speaker is the online hero behind a chat line.
 func (m *Manager) speaker(msg chat.Message) (player, bool) {
-	if p, ok := m.onlinePlayer(msg.Network, msg.Nick); ok {
+	if p, ok := m.onlinePlayer(msg.Network, msg.Nick, msg.Account); ok {
 		return p, true
 	}
 	if m.needsTab == nil || !m.needsTab(msg.Network) {

@@ -107,7 +107,7 @@ func TestTalkingPenalizes(t *testing.T) {
 func TestLeavingStopsProgress(t *testing.T) {
 	m, r, st := newMgr()
 	m.Handle(chanMsg("alice", "!rpg")) // online
-	m.Absent("net", "alice", presence.Timeout)
+	m.Absent("net", "alice", "", presence.Timeout)
 	m.Tick() // alice is offline -> no progress
 	if r.has("attained level") {
 		t.Fatal("an offline player must not level up")
@@ -262,10 +262,10 @@ func TestNickPenaltyAndFollow(t *testing.T) {
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); s["ttl"] != 1000+nickPenalty {
 		t.Fatalf("nick penalty: ttl = %d; want %d", s["ttl"], 1000+nickPenalty)
 	}
-	if _, ok := m.onlinePlayer("net", "alice2"); !ok {
+	if _, ok := m.onlinePlayer("net", "alice2", ""); !ok {
 		t.Fatal("player should follow to the new nick")
 	}
-	if _, ok := m.onlinePlayer("net", "alice"); ok {
+	if _, ok := m.onlinePlayer("net", "alice", ""); ok {
 		t.Fatal("old nick should no longer be online")
 	}
 }
@@ -273,7 +273,7 @@ func TestNickPenaltyAndFollow(t *testing.T) {
 func TestPresenceSeedsOnline(t *testing.T) {
 	m, r, _ := newMgr()
 	m.Handle(chanMsg("alice", "!rpg")) // enroll alice
-	m.Absent("net", "alice", presence.Timeout)
+	m.Absent("net", "alice", "", presence.Timeout)
 	m.Tick() // offline → no progress
 	if r.has("attained level") {
 		t.Fatal("alice should not progress while offline")
@@ -294,7 +294,7 @@ func TestPresenceIgnoresUnenrolled(t *testing.T) {
 	m, _, _ := newMgr()
 	// nobody enrolled; a NAMES sweep must not online a non-player.
 	channelSource(m).Emit(event.Event{Kind: event.Present, Network: "net", Channel: "#chan", Nick: "stranger"})
-	if _, ok := m.onlinePlayer("net", "stranger"); ok {
+	if _, ok := m.onlinePlayer("net", "stranger", ""); ok {
 		t.Fatal("a non-enrolled nick must not be marked online by a NAMES seed")
 	}
 }

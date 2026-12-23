@@ -109,6 +109,8 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		out.adapters[ac.Name] = a
 		s.adapters = append(s.adapters, namedAdapter{name: ac.Name, a: a})
 	}
+	platforms := cfg.adapterTypes()
+	shared := func(network string) bool { return platformsWithSharedNicks[platforms[network]] }
 	for _, wc := range cfg.Worlds {
 		rules, err := game.RulesetByName(wc.Ruleset)
 		if err != nil {
@@ -128,6 +130,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 			return nil, fmt.Errorf("world %s: can't read the store: %w", wc.ID, err)
 		}
 		g.SetRuleset(rules)
+		g.SetSharedNicks(shared)
 		if cfg.HTTP.PublicURL != "" {
 			g.SetGuide(strings.TrimRight(cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")
 		}
@@ -135,7 +138,8 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		if rules.Name() == "stream" {
 			w.activity = presence.NewActivity(cfg.Presence.ChatActivityWindow.D(), time.Now)
 			w.present = presence.NewUnion(g)
-			w.watch = newWatch(wc, cfg.adapterTypes())
+			w.activity.Shared, w.present.Shared = shared, shared
+			w.watch = newWatch(wc, platforms)
 			if w.watch.strict {
 				g.RequireTab(w.watch.needsChatters)
 			}

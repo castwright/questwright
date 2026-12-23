@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/presence"
 )
 
@@ -56,7 +59,7 @@ func TestHeartbeatEndToEnd(t *testing.T) {
 		t.Fatalf("before playing = %+v", r)
 	}
 	bobSays(srv, "!rpg")
-	w.Game.Absent("tw", "bob", presence.Timeout) // chat went quiet
+	w.Game.Absent("tw", "bob", "", presence.Timeout) // chat went quiet
 	if r := sendBeat(t, c, web, csrf, tab); r.Present || r.Reason != "offline" {
 		t.Fatalf("stream offline = %+v", r)
 	}
@@ -124,7 +127,7 @@ func TestLurkerOutlastsTheirLastMessage(t *testing.T) {
 			bobSays(srv, "!rpg")
 
 			message := func() { now = now.Add(10 * time.Minute); w.activity.Sweep() }
-			left := func() { list.Absent("", "bob", presence.Timeout) }
+			left := func() { list.Absent("", "bob", "", presence.Timeout) }
 			ends := []func(){message, left}
 			if first == "list" {
 				ends = []func(){left, message}
@@ -163,7 +166,7 @@ func TestStrictPresence(t *testing.T) {
 	if r := srv.heartbeat.Beat(presence.Beat{World: "default", Account: twitchBob, Session: "s", Tab: "t"}); !r.Present || !w.Game.IsOnline(twitchBob) {
 		t.Fatalf("tab and chat = %+v", r)
 	}
-	sink.Absent("", "bob", presence.Timeout)
+	sink.Absent("", "bob", "", presence.Timeout)
 	if why := w.gate(twitchBob); why != "not_in_chat" {
 		t.Fatalf("left chat: gate = %q", why)
 	}
@@ -292,5 +295,50 @@ func TestWorldNamesItsStreams(t *testing.T) {
 	got := srv.World("default").streamInfo()
 	if !got.Live || got.Ruleset != "stream" || len(got.Channels) != 1 || got.Channels[0].Channel != "somestreamer" {
 		t.Fatalf("stream info = %+v", got)
+	}
+}
+
+// Two people with one name are two heroes online on Discord and YouTube, where
+// names repeat. In classic and stream worlds alike, they don't trade places.
+func TestSharedNicknamesOnPlatformsThatAllowThem(t *testing.T) {
+	for _, platform := range []string{"discord", "youtube"} {
+		for _, rules := range []string{"classic", "stream"} {
+			t.Run(platform+" "+rules, func(t *testing.T) {
+				cfg := testConfig(rules)
+				cfg.Adapters = []AdapterConfig{{Name: "chatty", Type: platform}}
+				cfg.Worlds[0].Channels = []ChannelBinding{{Network: "chatty", Channel: "1"}}
+				fake := newFake()
+				srv, err := New(cfg, adapter.Types{platform: func(string, func(any) error, *slog.Logger) (adapter.Adapter, error) { return fake, nil }}, quietLog())
+				if err != nil {
+					t.Fatal(err)
+				}
+				w := srv.World("default")
+				now := time.Now()
+				if w.activity != nil {
+					shared := w.activity.Shared
+					w.activity = presence.NewActivity(10*time.Minute, func() time.Time { return now })
+					w.activity.Shared = shared
+					t.Cleanup(w.activity.Attach(w.chatSink()))
+				}
+				h := &hub{s: srv, name: "chatty", log: quietLog()}
+				says := func(id, text string) {
+					h.Deliver(chat.Message{Channel: "1", Nick: "Bob", Account: id, Text: text})
+				}
+				says("11", "!rpg")
+				now = now.Add(6 * time.Minute)
+				says("22", "!rpg")
+				if got := len(w.Game.Online()); got != 2 {
+					t.Fatalf("%d heroes online; want both Bobs", got)
+				}
+				if w.activity == nil {
+					return
+				}
+				now = now.Add(5 * time.Minute)
+				w.activity.Sweep()
+				if on := w.Game.Online(); len(on) != 1 || !strings.Contains(fmt.Sprint(on), "22") {
+					t.Fatalf("online = %v; want only the Bob who spoke last", on)
+				}
+			})
+		}
 	}
 }

@@ -121,10 +121,15 @@ func (m *Manager) lookupOne(ctx context.Context, msg chat.Message, name string) 
 	case 1:
 		return keys[0], true
 	}
+	m.sayWhich(msg, name, keys)
+	return "", false
+}
+
+// sayWhich asks for a full key, since name fits every hero in keys.
+func (m *Manager) sayWhich(msg chat.Message, name string, keys []string) {
 	more := ""
 	if len(keys) > 3 {
 		keys, more = keys[:3], ", …"
 	}
 	m.out.Say(msg.Network, msg.Channel, "more than one hero goes by "+name+". use the full key: "+strings.Join(keys, ", ")+more)
-	return "", false
 }

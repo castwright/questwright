@@ -80,14 +80,14 @@ func TestStreamAbsenceIsFree(t *testing.T) {
 	m.startQuest(ctx)
 	st.HSet(ctx, sheetKey("net|alice"), "ttl", 1000)
 
-	m.Absent("net", "alice", presence.Part)
+	m.Absent("net", "alice", "", presence.Part)
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); s["ttl"] != 1000 {
 		t.Fatalf("stream part changed ttl: %d; want 1000", s["ttl"])
 	}
 	if m.quest == nil {
 		t.Fatal("leaving a stream world must not ruin the quest")
 	}
-	if _, ok := m.onlinePlayer("net", "alice"); ok {
+	if _, ok := m.onlinePlayer("net", "alice", ""); ok {
 		t.Fatal("alice should still go offline")
 	}
 }
@@ -102,7 +102,7 @@ func TestStreamRenameIsFree(t *testing.T) {
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); s["ttl"] != 1000 {
 		t.Fatalf("stream rename changed ttl: %d; want 1000", s["ttl"])
 	}
-	if _, ok := m.onlinePlayer("net", "alice2"); !ok {
+	if _, ok := m.onlinePlayer("net", "alice2", ""); !ok {
 		t.Fatal("player should still follow to the new nick")
 	}
 }

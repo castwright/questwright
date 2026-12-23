@@ -33,7 +33,7 @@ func (n *namesRig) say(nick, id, text string) string {
 	return n.r.last()
 }
 
-func (n *namesRig) leave(nick string) { n.Absent("tube", nick, presence.Timeout) }
+func (n *namesRig) leave(nick string) { n.Absent("tube", nick, "", presence.Timeout) }
 
 func (n *namesRig) gold(id string) int64 {
 	s, _ := n.store.HGetAll(context.Background(), sheetKey("yt|"+id))
@@ -141,7 +141,7 @@ func TestLeavingFailsQuestForAccountKeyedHero(t *testing.T) {
 		t.Fatal("no quest started")
 	}
 	for _, nick := range []string{"al", "bo", "cy"} {
-		m.Absent("net", nick, presence.Part)
+		m.Absent("net", nick, "", presence.Part)
 	}
 	if m.quest != nil {
 		t.Fatal("the quest survived its whole party leaving")

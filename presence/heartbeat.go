@@ -148,7 +148,7 @@ func (h *Heartbeat) limited(session string) bool {
 func (h *Heartbeat) drop(account string, t *tab) {
 	delete(h.seen, account)
 	if w, ok := h.worlds[t.world]; ok {
-		w.sink.Absent("", account, Timeout)
+		w.sink.Absent("", account, account, Timeout)
 	}
 }
 
