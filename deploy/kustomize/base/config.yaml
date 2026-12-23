@@ -1,0 +1,15 @@
+# The base config: one stream world, kept in Redis, no chat. Replace it from
+# your overlay. Every setting is in configs/questwright.example.yaml.
+#
+# Secrets never live here: each *_env names a key in the questwright-secrets
+# Secret.
+store:
+  redis_addr: "questwright-redis:6379"
+  redis_password_env: REDIS_PASSWORD
+
+worlds:
+  - id: default
+    ruleset: stream
+
+http:
+  addr: ":8080"

@@ -1,0 +1,124 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: questwright
+  labels:
+    app.kubernetes.io/name: questwright
+spec:
+  # One replica, and never two at once. Who's online is held in this process's
+  # memory, not in Redis, so two copies would each tick their own idea of the
+  # world and sign in to chat twice. Recreate stops the old pod before starting
+  # the new one; a rolling update would overlap them. Don't scale this or put an
+  # autoscaler on it.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: questwright
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: questwright
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      # A server that starts without its Redis starts with an empty guild book
+      # (#83), so don't let it.
+      initContainers:
+        - name: wait-for-redis
+          image: redis:8-alpine
+          command:
+            - sh
+            - -c
+            - |
+              until redis-cli -h questwright-redis ping | grep -q PONG; do
+                echo "waiting for redis"; sleep 1
+              done
+          env:
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: questwright-secrets
+                  key: REDIS_PASSWORD
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: questwright
+          # A placeholder: there's no published image yet. Your overlay's
+          # `images:` points it at your registry.
+          image: questwright
+          ports:
+            - name: http
+              containerPort: 8080
+          # Every secret the config names by *_env, as keys of one Secret.
+          envFrom:
+            - secretRef:
+                name: questwright-secrets
+          volumeMounts:
+            - name: config
+              mountPath: /etc/questwright
+              readOnly: true
+          # /healthz says the process is up. It doesn't check Redis or chat, so
+          # a Redis restart doesn't take the game down with it.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 1
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: config
+          configMap:
+            name: questwright-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: questwright
+  labels:
+    app.kubernetes.io/name: questwright
+spec:
+  selector:
+    app.kubernetes.io/name: questwright
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

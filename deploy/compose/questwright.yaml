@@ -1,0 +1,38 @@
+# The Compose config: one stream world, kept in Redis. It runs as it is — add
+# chat from there. Every setting is in configs/questwright.example.yaml, and
+# docs/idlerpg.md explains them.
+#
+# Secrets never live here: each *_env names a variable set in .env.
+store:
+  redis_addr: "redis:6379"
+
+worlds:
+  - id: default
+    ruleset: stream
+    # channels:
+    #   - network: twitch
+    #     channel: somestreamer
+
+http:
+  addr: ":8080"
+  # Once there's an HTTPS proxy in front:
+  # public_url: "https://questwright.example"
+  # trust_forwarded: true
+
+# adapters:
+#   - name: twitch
+#     type: twitch
+
+# connections:
+#   secrets_key_env: QUESTWRIGHT_SECRETS_KEY
+#   admin_token_env: QUESTWRIGHT_ADMIN_TOKEN
+#   providers:
+#     twitch:
+#       client_id: "your-app-client-id"
+#       client_secret_env: TWITCH_CLIENT_SECRET
+
+# login:
+#   providers:
+#     twitch:
+#       client_id: "your-app-client-id"
+#       client_secret_env: TWITCH_CLIENT_SECRET

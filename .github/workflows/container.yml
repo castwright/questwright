@@ -1,0 +1,223 @@
+name: container
+
+# Builds the image for both CPUs, runs it, and tries the deployments under
+# deploy/ for real: Compose on the runner, the kustomize overlay on a throwaway
+# kind cluster. The steps follow docs/self-hosting.md — change them together.
+# Nothing is pushed anywhere.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: image (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, os: ubuntu-latest, other: arm64, machine: "ARM aarch64"}
+          - {arch: arm64, os: ubuntu-24.04-arm, other: amd64, machine: "x86-64"}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: docker build -t questwright:ci .
+      - name: Run it locked down
+        run: |
+          docker run -d --name qw -p 127.0.0.1:8080:8080 \
+            --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD/configs/questwright.example.yaml:/etc/questwright/questwright.yaml:ro" \
+            questwright:ci
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+          curl -fsS -o /dev/null http://127.0.0.1:8080/w/default/
+          curl -fsS http://127.0.0.1:8080/w/default/api/world
+      - name: It isn't root
+        run: test "$(docker exec qw id -u)" = 65532
+      # The runner's curl, trusting only what the image trusts. Any HTTP answer
+      # will do; a certificate it can't check fails.
+      - name: Its CA certificates cover the platforms
+        run: |
+          docker cp -L qw:/etc/ssl/certs/ca-certificates.crt ca.crt
+          mkdir none
+          for host in id.twitch.tv www.googleapis.com api.kick.com discord.com; do
+            curl -sS --retry 3 --retry-all-errors --cacert ca.crt --capath none \
+              -o /dev/null -w "$host %{http_code}\n" "https://$host/"
+          done
+      - name: It stops cleanly
+        run: |
+          docker stop qw
+          docker logs qw
+          test "$(docker inspect -f '{{.State.ExitCode}}' qw)" = 0
+      - name: Size
+        run: |
+          # Not `docker image inspect`: what its Size counts depends on the image store.
+          disk=$(docker export qw | wc -c)
+          pull=$(docker save questwright:ci | gzip | wc -c)
+          echo "${{ matrix.arch }}: $((disk / 1000000)) MB unpacked, about $((pull / 1000000)) MB to pull" | tee -a "$GITHUB_STEP_SUMMARY"
+      # How a published image would be built: one machine, both CPUs.
+      - name: Cross-build for ${{ matrix.other }}
+        env:
+          OTHER: ${{ matrix.other }}
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          docker build --platform "linux/$OTHER" -t questwright:cross .
+          docker create --platform "linux/$OTHER" --name cross questwright:cross
+          docker cp cross:/usr/local/bin/questwright ./questwright-cross
+          file ./questwright-cross | tee cross.txt
+          grep -qF "$MACHINE" cross.txt
+          grep -qF "statically linked" cross.txt
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: deploy/compose
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fill in .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^QUESTWRIGHT_SECRETS_KEY=.*|QUESTWRIGHT_SECRETS_KEY=$(openssl rand -base64 32)|" .env
+          sed -i "s|^QUESTWRIGHT_ADMIN_TOKEN=.*|QUESTWRIGHT_ADMIN_TOKEN=$(openssl rand -hex 32)|" .env
+      - name: Validate
+        run: docker compose config --quiet
+      - name: Start
+        run: |
+          docker compose up -d --build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:8080/healthz
+      - name: Make a hero
+        run: |
+          echo '!rpg' | docker compose run --rm -T questwright --console default --nick smoketest
+          test -n "$(docker compose exec -T redis redis-cli --scan --pattern 'questwright:*smoketest*')"
+      # The proxy setups from the docs. The stream never ends, so a proxy that
+      # buffers shows nothing before curl gives up.
+      - name: Live updates get through nginx and Caddy
+        run: |
+          cat > "$RUNNER_TEMP/nginx.conf" <<'EOF'
+          events {}
+          http {
+            server {
+              listen 8081;
+              location / {
+                proxy_pass http://127.0.0.1:8080;
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              }
+            }
+          }
+          EOF
+          docker run -d --name nginx --network host -v "$RUNNER_TEMP/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:alpine
+          docker run -d --name caddy --network host caddy:2-alpine caddy reverse-proxy --from http://:8082 --to 127.0.0.1:8080
+          for port in 8081 8082; do
+            curl -fsS --retry 20 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/healthz"
+            got=$(curl -sN --max-time 3 "http://127.0.0.1:$port/w/default/api/stream" || true)
+            echo "port $port: $got"
+            [[ "$got" == *"retry: 3000"* ]]
+          done
+          docker rm -f nginx caddy
+      - name: The hero survives new containers
+        run: |
+          docker compose down
+          docker compose up -d --wait --wait-timeout 120
+          test -n "$(docker compose exec -T redis redis-cli --scan --pattern 'questwright:*smoketest*')"
+      # A reboot starts both containers with no regard for depends_on.
+      - name: The server waits for Redis
+        run: |
+          docker compose stop
+          docker start questwright-questwright-1
+          sleep 5
+          docker logs --since 5s questwright-questwright-1 | grep -F "waiting for redis"
+          if curl -fsS --max-time 2 http://127.0.0.1:8080/healthz; then
+            echo "It started without Redis."; exit 1
+          fi
+          docker start questwright-redis-1
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+      - name: Back up, lose everything, restore
+        run: |
+          docker compose stop questwright
+          docker compose exec -T redis tar -czf - -C /data appendonlydir > questwright-backup.tar.gz
+          docker compose exec -T redis redis-cli flushall
+          docker compose exec -T redis rm -rf /data/appendonlydir /data/dump.rdb
+          docker compose exec -T redis tar -xzf - -C /data < questwright-backup.tar.gz
+          docker compose restart redis
+          docker compose up -d --wait --wait-timeout 120
+          test -n "$(docker compose exec -T redis redis-cli --scan --pattern 'questwright:*smoketest*')"
+      - name: What happened
+        if: always()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+          docker stats --no-stream
+
+  kustomize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NS: questwright
+    steps:
+      - uses: actions/checkout@v7
+      - name: Render the base and the example
+        run: |
+          kubectl kustomize deploy/kustomize/base > base.yaml
+          kubectl kustomize deploy/kustomize/example > example.yaml
+      - name: One replica, never two
+        run: |
+          yq -e 'select(.kind == "Deployment") | .spec.replicas == 1 and .spec.strategy.type == "Recreate"' base.yaml
+      - name: Build the image and a cluster
+        run: |
+          docker build -t questwright:ci . &
+          build=$!
+          kind create cluster --wait 120s
+          wait "$build"
+          kind load docker-image questwright:ci
+      - name: Deploy the example
+        run: |
+          (cd deploy/kustomize/example && kustomize edit set image questwright=questwright:ci)
+          kubectl apply -f deploy/kustomize/example/namespace.yaml
+          kubectl -n "$NS" create secret generic questwright-secrets \
+            --from-literal=REDIS_PASSWORD="$(openssl rand -hex 32)" \
+            --from-literal=QUESTWRIGHT_SECRETS_KEY="$(openssl rand -base64 32)" \
+            --from-literal=QUESTWRIGHT_ADMIN_TOKEN="$(openssl rand -hex 32)"
+          kubectl apply -k deploy/kustomize/example
+          kubectl -n "$NS" rollout status statefulset/questwright-redis --timeout=180s
+          kubectl -n "$NS" rollout status deployment/questwright --timeout=120s
+      - name: It answers through its Service
+        run: |
+          svc="/api/v1/namespaces/$NS/services/questwright:http/proxy"
+          kubectl get --raw "$svc/healthz"
+          kubectl get --raw "$svc/w/default/api/world"
+      - name: It's signed in to Redis
+        run: |
+          kubectl -n "$NS" exec questwright-redis-0 -- redis-cli client list | tee clients.txt
+          grep -q 'user=default.*lib-name=go-redis' clients.txt
+      - name: Back up, lose everything, restore
+        run: |
+          redis() { kubectl -n "$NS" exec -i questwright-redis-0 -- "$@"; }
+          redis redis-cli set ci:marker kept
+          kubectl -n "$NS" scale deployment/questwright --replicas=0
+          redis tar -czf - -C /data appendonlydir > questwright-backup.tar.gz
+          redis redis-cli flushall
+          redis rm -rf /data/appendonlydir /data/dump.rdb
+          redis tar -xzf - -C /data < questwright-backup.tar.gz
+          kubectl -n "$NS" delete pod questwright-redis-0
+          kubectl -n "$NS" rollout status statefulset/questwright-redis --timeout=180s
+          test "$(redis redis-cli get ci:marker)" = kept
+          kubectl -n "$NS" scale deployment/questwright --replicas=1
+          kubectl -n "$NS" rollout status deployment/questwright --timeout=120s
+      - name: What happened
+        if: always()
+        run: |
+          kubectl -n "$NS" get all,pvc,configmap
+          kubectl -n "$NS" describe pods
+          kubectl -n "$NS" logs deployment/questwright
+          kubectl -n "$NS" logs questwright-redis-0
