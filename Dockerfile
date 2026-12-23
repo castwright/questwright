@@ -11,6 +11,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go run ./internal/notices > /out-notices.txt
 ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
@@ -24,6 +26,7 @@ LABEL org.opencontainers.image.source="https://github.com/castwright/questwright
       org.opencontainers.image.description="An idle RPG your viewers play while they watch" \
       org.opencontainers.image.licenses="AGPL-3.0"
 COPY LICENSE /usr/share/licenses/questwright/LICENSE
+COPY --from=build /out-notices.txt /usr/share/licenses/questwright/THIRD_PARTY_NOTICES.txt
 COPY --from=build /out/questwright /usr/local/bin/questwright
 # By number, so Kubernetes can check runAsNonRoot without reading /etc/passwd.
 USER 65532:65532

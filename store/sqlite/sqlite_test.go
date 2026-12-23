@@ -31,7 +31,6 @@ func open(t *testing.T, path string) store.Store {
 func TestStore(t *testing.T) {
 	fresh := func(t *testing.T) store.Store { return open(t, filepath.Join(t.TempDir(), "q.db")) }
 	storetest.Run(t, fresh)
-	storetest.RunShared(t, fresh)
 }
 
 func TestScoped(t *testing.T) {

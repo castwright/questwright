@@ -16,9 +16,9 @@ import (
 	"github.com/castwright/questwright/store"
 )
 
-// Run checks what all backends agree on. open returns a store; the keys Run
-// uses must be unused in it.
-func Run(t *testing.T, open func(t *testing.T) store.Store) {
+// Run checks everything a store has to do. open returns a store; the keys Run
+// uses must be unused in it. skip names cases to leave out.
+func Run(t *testing.T, open func(t *testing.T) store.Store, skip ...string) {
 	for _, c := range []struct {
 		name string
 		test func(*testing.T, store.Store)
@@ -32,19 +32,6 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"OddText", oddText},
 		{"KeysAreExact", keysAreExact},
 		{"Concurrent", concurrent},
-	} {
-		t.Run(c.name, func(t *testing.T) { c.test(t, open(t)) })
-	}
-}
-
-// RunShared checks the finer points of the Redis store that a store on disk
-// matches too. The in-memory store differs on every one of them (#84).
-// skip names cases to leave out.
-func RunShared(t *testing.T, open func(t *testing.T) store.Store, skip ...string) {
-	for _, c := range []struct {
-		name string
-		test func(*testing.T, store.Store)
-	}{
 		{"TiesRankByMemberDescending", ties},
 		{"NonPositiveCountsReadNothing", nonPositive},
 		{"CountersAreStrings", countersAreStrings},

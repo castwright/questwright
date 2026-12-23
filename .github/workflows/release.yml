@@ -46,6 +46,9 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true  # the newest patch, not whatever the runner has cached
+      # Before GOOS and GOARCH are set: this one runs here.
+      - name: Collect third-party licenses
+        run: go run ./internal/notices > THIRD_PARTY_NOTICES.txt
       - name: Build and archive
         env:
           CGO_ENABLED: "0"
@@ -63,7 +66,7 @@ jobs:
             [ "$cmd" = questwright ] && bin=questwright # the server ships as plain `questwright`
             go build -trimpath -ldflags "-s -w" -o "dist/$name/${bin}${ext}" "./cmd/$cmd"
           done
-          cp LICENSE README.md "dist/$name/"
+          cp LICENSE README.md THIRD_PARTY_NOTICES.txt "dist/$name/"
           cd dist
           if [ "$GOOS" = windows ]; then
             zip -qr "$name.zip" "$name"

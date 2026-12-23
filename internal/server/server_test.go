@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/castwright/questwright/chat"
 )
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -57,6 +59,23 @@ func testConfig(rulesets ...string) *Config {
 		})
 	}
 	return cfg
+}
+
+// !rpg help links this world's own guide once we know our address.
+func TestHelpLinksTheWorldsGuide(t *testing.T) {
+	cfg, err := Parse([]byte("store: memory\nhttp:\n  public_url: \"https://game.example/\"\nworlds:\n  - id: alpha\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer // no adapters, so replies are logged
+	srv, err := New(cfg, nil, slog.New(slog.NewTextHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Deliver("alpha", chat.Message{Network: "net", Channel: "#c", Nick: "alice", Text: "!rpg help"})
+	if want := "https://game.example/w/alpha/#help"; !strings.Contains(log.String(), want) {
+		t.Fatalf("help never linked %s:\n%s", want, log.String())
+	}
 }
 
 // No Redis means no start: running without the saved world would save over it.

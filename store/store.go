@@ -7,6 +7,10 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
 	"sort"
 	"strconv"
 	"sync"
@@ -197,165 +201,246 @@ func (s *redisStore) ListRange(ctx context.Context, key string, n int) ([]string
 
 func (s *redisStore) Close() error { return s.c.Close() }
 
-// --- In-memory fallback (single process; used when Redis is off, and in tests) ---
+// --- In-memory (single process; for tests and trying things out) ---
 
+// memStore behaves as the Redis store does, so what passes on it passes there:
+// one type per key, errors on overflow, the same order for ties.
 type memStore struct {
-	mu       sync.Mutex
-	counters map[string]int64
-	zsets    map[string]map[string]int64
-	hashes   map[string]map[string]int64
-	strs     map[string]string
-	lists    map[string][]string
+	mu   sync.Mutex
+	keys map[string]any // a string, memHash, memSet or memList
 }
+
+type (
+	memHash map[string]int64
+	memSet  map[string]float64 // Redis scores are doubles
+	memList []string           // newest first
+)
 
 // NewMem returns an in-process Store.
-func NewMem() Store {
-	return &memStore{
-		counters: map[string]int64{},
-		zsets:    map[string]map[string]int64{},
-		hashes:   map[string]map[string]int64{},
-		strs:     map[string]string{},
-		lists:    map[string][]string{},
+func NewMem() Store { return &memStore{keys: map[string]any{}} }
+
+// memGet returns what key holds, or a zero T if there's no such key. It fails if
+// key holds another type. The caller must hold mu.
+func memGet[T any](ctx context.Context, m *memStore, key string) (v T, found bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return v, false, err
 	}
-}
-
-func (m *memStore) Incr(_ context.Context, key string, delta int64) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.counters[key] += delta
-	return m.counters[key], nil
-}
-
-func (m *memStore) Get(_ context.Context, key string) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.counters[key], nil
-}
-
-func (m *memStore) ZIncr(_ context.Context, key, member string, delta int64) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	z := m.zsets[key]
-	if z == nil {
-		z = map[string]int64{}
-		m.zsets[key] = z
+	held, found := m.keys[key]
+	if !found {
+		return v, false, nil
 	}
-	z[member] += delta
-	return z[member], nil
+	v, ok := held.(T)
+	if !ok {
+		return v, false, fmt.Errorf("store: key %q holds another type", key)
+	}
+	return v, true, nil
 }
 
-func (m *memStore) ZScore(_ context.Context, key, member string) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.zsets[key][member], nil
+// addInt is a + b, or an error if that doesn't fit.
+func addInt(a, b int64) (int64, error) {
+	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
+		return 0, errors.New("store: increment or decrement would overflow")
+	}
+	return a + b, nil
 }
 
-func (m *memStore) ZTop(_ context.Context, key string, n int) ([]Entry, error) {
+func (m *memStore) Incr(ctx context.Context, key string, delta int64) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	z := m.zsets[key]
+	s, found, err := memGet[string](ctx, m, key)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	if found {
+		n, err = strconv.ParseInt(s, 10, 64)
+		if err != nil || strconv.FormatInt(n, 10) != s { // Redis takes "5", not "+5" or "05"
+			return 0, fmt.Errorf("store: key %q is not an integer", key)
+		}
+	}
+	if n, err = addInt(n, delta); err != nil {
+		return 0, err
+	}
+	m.keys[key] = strconv.FormatInt(n, 10)
+	return n, nil
+}
+
+func (m *memStore) Get(ctx context.Context, key string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, found, err := memGet[string](ctx, m, key)
+	if err != nil || !found {
+		return 0, err
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("store: key %q is not an integer", key)
+	}
+	return n, nil
+}
+
+func (m *memStore) ZIncr(ctx context.Context, key, member string, delta int64) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	z, found, err := memGet[memSet](ctx, m, key)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		z = memSet{}
+		m.keys[key] = z
+	}
+	z[member] += float64(delta)
+	return int64(z[member]), nil
+}
+
+func (m *memStore) ZScore(ctx context.Context, key, member string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	z, _, err := memGet[memSet](ctx, m, key)
+	return int64(z[member]), err
+}
+
+func (m *memStore) ZTop(ctx context.Context, key string, n int) ([]Entry, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	z, _, err := memGet[memSet](ctx, m, key)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Entry, 0, len(z))
 	for member, score := range z {
-		out = append(out, Entry{Member: member, Score: score})
+		out = append(out, Entry{Member: member, Score: int64(score)})
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
+		if a, b := z[out[i].Member], z[out[j].Member]; a != b {
+			return a > b
 		}
-		return out[i].Member < out[j].Member
+		return out[i].Member > out[j].Member
 	})
-	if n > 0 && len(out) > n {
-		out = out[:n]
-	}
-	return out, nil
+	return out[:min(n, len(out))], nil
 }
 
-func (m *memStore) ZRem(_ context.Context, key, member string) error {
+func (m *memStore) ZRem(ctx context.Context, key, member string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.zsets[key], member)
+	z, _, err := memGet[memSet](ctx, m, key)
+	if err != nil {
+		return err
+	}
+	delete(z, member)
+	if len(z) == 0 {
+		delete(m.keys, key) // an empty set is no key at all
+	}
 	return nil
 }
 
-func (m *memStore) HIncr(_ context.Context, key, field string, delta int64) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	h := m.hashes[key]
-	if h == nil {
-		h = map[string]int64{}
-		m.hashes[key] = h
+// hash returns the hash at key, making it if it isn't there. The caller must
+// hold mu, and put something in it.
+func (m *memStore) hash(ctx context.Context, key string) (memHash, error) {
+	h, found, err := memGet[memHash](ctx, m, key)
+	if err == nil && !found {
+		h = memHash{}
+		m.keys[key] = h
 	}
-	h[field] += delta
-	return h[field], nil
+	return h, err
 }
 
-func (m *memStore) HSet(_ context.Context, key, field string, value int64) error {
+func (m *memStore) HIncr(ctx context.Context, key, field string, delta int64) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	h := m.hashes[key]
-	if h == nil {
-		h = map[string]int64{}
-		m.hashes[key] = h
+	h, err := m.hash(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	n, err := addInt(h[field], delta)
+	if err != nil {
+		return 0, err
+	}
+	h[field] = n
+	return n, nil
+}
+
+func (m *memStore) HSet(ctx context.Context, key, field string, value int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h, err := m.hash(ctx, key)
+	if err != nil {
+		return err
 	}
 	h[field] = value
 	return nil
 }
 
-func (m *memStore) HGetAll(_ context.Context, key string) (map[string]int64, error) {
+func (m *memStore) HGetAll(ctx context.Context, key string) (map[string]int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make(map[string]int64, len(m.hashes[key]))
-	for f, v := range m.hashes[key] {
-		out[f] = v
+	h, _, err := memGet[memHash](ctx, m, key)
+	if err != nil {
+		return nil, err
 	}
+	out := make(map[string]int64, len(h))
+	maps.Copy(out, h)
 	return out, nil
 }
 
-func (m *memStore) SetStr(_ context.Context, key, value string) error {
+// SetStr replaces whatever key held, of any type.
+func (m *memStore) SetStr(ctx context.Context, key, value string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.strs[key] = value
+	m.keys[key] = value
 	return nil
 }
 
-func (m *memStore) GetStr(_ context.Context, key string) (string, error) {
+func (m *memStore) GetStr(ctx context.Context, key string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.strs[key], nil
+	s, _, err := memGet[string](ctx, m, key)
+	return s, err
 }
 
-func (m *memStore) Del(_ context.Context, key string) error {
+func (m *memStore) Del(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.strs, key)
-	delete(m.counters, key)
-	delete(m.zsets, key)
-	delete(m.hashes, key)
-	delete(m.lists, key)
+	delete(m.keys, key)
 	return nil
 }
 
-func (m *memStore) ListPush(_ context.Context, key, value string, limit int) error {
+func (m *memStore) ListPush(ctx context.Context, key, value string, limit int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	l := append([]string{value}, m.lists[key]...) // newest first
+	l, _, err := memGet[memList](ctx, m, key)
+	if err != nil {
+		return err
+	}
+	l = append(memList{value}, l...)
 	if limit > 0 && len(l) > limit {
 		l = l[:limit]
 	}
-	m.lists[key] = l
+	m.keys[key] = l
 	return nil
 }
 
-func (m *memStore) ListRange(_ context.Context, key string, n int) ([]string, error) {
+func (m *memStore) ListRange(ctx context.Context, key string, n int) ([]string, error) {
+	if n <= 0 {
+		return nil, nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	l := m.lists[key]
-	if n > 0 && len(l) > n {
-		l = l[:n]
+	l, _, err := memGet[memList](ctx, m, key)
+	if err != nil {
+		return nil, err
 	}
-	out := make([]string, len(l))
-	copy(out, l)
-	return out, nil
+	return append([]string{}, l[:min(n, len(l))]...), nil
 }
 
 func (m *memStore) Close() error { return nil }
