@@ -24,6 +24,7 @@ import (
 	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
+	"github.com/castwright/questwright/store/sqlite"
 )
 
 // Sender is where a world's replies go.
@@ -77,11 +78,9 @@ type namedAdapter struct {
 // every world. Replies go out through the adapter named by their network;
 // replies for a network with no adapter are logged.
 func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
-	var base store.Store
-	if cfg.Store.Memory {
-		base = store.NewMem()
-	} else {
-		base = store.NewRedis(cfg.Store.RedisAddr, os.Getenv(cfg.Store.RedisPasswordEnv), cfg.Store.Prefix)
+	base, err := openStore(cfg.Store)
+	if err != nil {
+		return nil, fmt.Errorf("store: %w", err)
 	}
 	s := &Server{
 		cfg: cfg, log: log, base: base, byID: map[string]*World{},
@@ -163,6 +162,16 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		w.live = live.New(lc)
 	}
 	return s, nil
+}
+
+func openStore(c StoreConfig) (store.Store, error) {
+	switch {
+	case c.Memory:
+		return store.NewMem(), nil
+	case c.SQLitePath != "":
+		return sqlite.Open(c.SQLitePath)
+	}
+	return store.NewRedis(c.RedisAddr, os.Getenv(c.RedisPasswordEnv), c.Prefix), nil
 }
 
 // World returns the world with id, or nil.

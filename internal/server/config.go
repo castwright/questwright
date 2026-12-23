@@ -72,9 +72,11 @@ type ProviderConfig struct {
 	ChannelScopes   []string `yaml:"channel_scopes"`
 }
 
-// StoreConfig is either the scalar `memory` or a Redis mapping.
+// StoreConfig is the scalar `memory`, a mapping with sqlite_path, or a Redis
+// mapping.
 type StoreConfig struct {
 	Memory           bool   `yaml:"-"`
+	SQLitePath       string `yaml:"sqlite_path"` // relative to the working directory
 	RedisAddr        string `yaml:"redis_addr"`
 	RedisPasswordEnv string `yaml:"redis_password_env"`
 	Prefix           string `yaml:"prefix"`
@@ -82,12 +84,12 @@ type StoreConfig struct {
 	set bool
 }
 
-// UnmarshalYAML accepts `store: memory` or a mapping of Redis settings.
+// UnmarshalYAML accepts `store: memory` or a mapping of SQLite or Redis settings.
 func (s *StoreConfig) UnmarshalYAML(n *yaml.Node) error {
 	s.set = true
 	if n.Kind == yaml.ScalarNode {
 		if n.Value != "memory" {
-			return fmt.Errorf("line %d: store %q: want `memory` or a redis mapping", n.Line, n.Value)
+			return fmt.Errorf("line %d: store %q: want `memory`, or a mapping with sqlite_path or redis_addr", n.Line, n.Value)
 		}
 		s.Memory = true
 		return nil
@@ -283,15 +285,33 @@ func decodeStrict(n *yaml.Node, v any) error {
 	return dec.Decode(v)
 }
 
-func (c *Config) validate() error {
+func (s *StoreConfig) validate() error {
 	switch {
-	case !c.Store.set && !c.Store.Memory:
-		return errors.New("store: required (`memory` or a redis mapping)")
-	case !c.Store.Memory && c.Store.RedisAddr == "":
-		return errors.New("store: redis_addr is required (or use `store: memory`)")
+	case s.Memory:
+		return nil
+	case !s.set:
+		return errors.New("store: required (`memory`, or a mapping with sqlite_path or redis_addr)")
+	case s.SQLitePath != "":
+		for _, f := range []struct{ name, value string }{
+			{"redis_addr", s.RedisAddr}, {"redis_password_env", s.RedisPasswordEnv}, {"prefix", s.Prefix},
+		} {
+			if f.value != "" {
+				return fmt.Errorf("store: %s is a Redis setting and can't be combined with sqlite_path: pick one store", f.name)
+			}
+		}
+		return nil
+	case s.RedisAddr == "":
+		return errors.New("store: sqlite_path or redis_addr is required (or use `store: memory`)")
 	}
-	if !c.Store.Memory && c.Store.Prefix == "" {
-		c.Store.Prefix = defaultPrefix
+	if s.Prefix == "" {
+		s.Prefix = defaultPrefix
+	}
+	return nil
+}
+
+func (c *Config) validate() error {
+	if err := c.Store.validate(); err != nil {
+		return err
 	}
 	if len(c.Worlds) == 0 {
 		return errors.New("worlds: at least one world is required")

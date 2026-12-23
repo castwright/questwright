@@ -77,9 +77,9 @@ configured, `!register` no longer makes new accounts — it points people at
 
 ## Where it's stored
 
-Accounts and sessions are global — one store for every world. Use Redis
-(`store: {redis_addr: …}`) for anything you want to keep; with `store: memory`
-they reset on restart.
+Accounts and sessions are global — one store for every world. Use SQLite
+(`store: {sqlite_path: …}`) or Redis (`store: {redis_addr: …}`) for anything you
+want to keep; with `store: memory` they reset on restart.
 
 Sessions are server-side: the browser holds a random ID in an `HttpOnly`,
 `SameSite=Lax` cookie (and `Secure` when `public_url` is https), and the store

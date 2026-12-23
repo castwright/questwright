@@ -9,10 +9,13 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 )
 
@@ -159,6 +162,46 @@ func TestLoginEndToEnd(t *testing.T) {
 		if e.Member == "chat|bob" {
 			t.Fatal("the merged-away chat hero is still on the board")
 		}
+	}
+}
+
+// Stop the server, start another on the same SQLite file: the hero is where
+// they were and the browser is still signed in.
+func TestSQLiteSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "questwright.db")
+	onDisk := func(c *Config) { c.Store = StoreConfig{SQLitePath: path, set: true} }
+
+	first, web, _ := loginServer(t, onDisk)
+	first.Deliver("default", chat.Message{Network: "tw", Channel: "somestreamer", Nick: "bob", Account: "1234", Text: "!rpg"})
+	g := first.World("default").Game
+	for range 3 {
+		g.Tick()
+	}
+	ctx := context.Background()
+	before, found := game.ReadChar(ctx, first.World("default").Store, "twitch|1234")
+	if !found {
+		t.Fatal("no hero")
+	}
+	c, _ := signInBrowser(t, web)
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	second, web2, _ := loginServer(t, onDisk)
+	after, found := game.ReadChar(ctx, second.World("default").Store, "twitch|1234")
+	if !found || !reflect.DeepEqual(before, after) {
+		t.Errorf("hero after restart = %+v, %v; want %+v", after, found, before)
+	}
+	if lvl, ok := second.World("default").Game.HeroLevel("twitch|1234"); !ok || lvl != before.Level {
+		t.Errorf("level after restart = %d, %v; want %d", lvl, ok, before.Level)
+	}
+	me, err := c.Get(web2.URL + "/login/me") // both are 127.0.0.1, so the cookie goes along
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer me.Body.Close()
+	if body, _ := io.ReadAll(me.Body); !strings.Contains(string(body), `"account":"twitch|1234"`) {
+		t.Errorf("signed out by the restart: %s", body)
 	}
 }
 
