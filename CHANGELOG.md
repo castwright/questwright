@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.18.0](https://github.com/castwright/questwright/compare/v0.17.0...v0.18.0) (2026-12-23)
+
+
+### Features
+
+* **castwright:** plugin that brings tips into the game ([2d9fb2a](https://github.com/castwright/questwright/commit/2d9fb2a89d7ba90fdd7eba89158e3ddbf3f6d978))
+* **castwright:** plugin that brings tips into the game ([82da44d](https://github.com/castwright/questwright/commit/82da44d02eca2e5d90e224c66db562f36ac81879))
+
+
+### Bug Fixes
+
+* **castwright:** match the plugin's version to 0.17.0 ([c245767](https://github.com/castwright/questwright/commit/c245767cdd28c5960fa81eb5bd8b23cc0df5e8a2))
+
 ## [0.17.0](https://github.com/castwright/questwright/compare/v0.16.0...v0.17.0) (2026-12-23)
 
 
