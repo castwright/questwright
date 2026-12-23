@@ -486,7 +486,7 @@ func (m *Manager) info() string {
 
 	lead := "nobody yet"
 	if top, err := m.store.ZTop(context.Background(), boardKey(), 1); err == nil && len(top) > 0 {
-		lead = fmt.Sprintf("%s (lvl %d)", top[0].Member, top[0].Score)
+		lead = fmt.Sprintf("%s (lvl %d)", HeroName(context.Background(), m.store, top[0].Member), top[0].Score)
 	}
 
 	quest := "no quest underway"

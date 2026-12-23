@@ -39,7 +39,7 @@ func TestIDKeyedHeroesShowTheirNick(t *testing.T) {
 	if len(gs) != 1 || gs[0].Founder != "bob" {
 		t.Errorf("guilds = %+v", gs)
 	}
-	for _, cmd := range []string{"!rpg top", "!rpg top gold", "!rpg guild"} {
+	for _, cmd := range []string{"!rpg top", "!rpg top gold", "!rpg guild", "!rpg info"} {
 		if got := say(cmd); !strings.Contains(got, "bob") || strings.Contains(got, "123456789") {
 			t.Errorf("%s = %q", cmd, got)
 		}
