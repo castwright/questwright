@@ -36,11 +36,12 @@ own hero.
 | `online` | everyone | `{key, name, online}` — a hero came online or went offline |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
 | `hero` | only that hero's own viewer | the full sheet, on connect and every tick while online |
-| `reset` | one stream | you resumed from too far back: refetch the snapshots |
+| `reset` | one stream | you resumed from too far back, or from before a restart: refetch the snapshots |
 
 **Resume.** Public events carry an `id`. A browser's `EventSource` sends
 `Last-Event-ID` on reconnect and gets what it missed from the last 256 public
-events; older than that, it gets `reset`. For a first connect, pass the
+events; older than that, it gets `reset`. So does an `id` from before the server
+restarted. For a first connect, pass the
 `last_id` from `/api/world` as `?last_id=` so nothing falls between the
 snapshot and the stream. `hero` frames aren't replayed — the stream sends the
 current sheet on every connect, which is the only one that matters.
