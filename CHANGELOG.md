@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/castwright/questwright/compare/v0.15.0...v0.16.0) (2026-12-23)
+
+
+### Features
+
+* **deploy:** run the published image in Compose and kustomize ([0288a9a](https://github.com/castwright/questwright/commit/0288a9a3f4f2e0948b656c5b926a07acf956c88e))
+
 ## [0.15.0](https://github.com/castwright/questwright/compare/v0.14.1...v0.15.0) (2026-12-23)
 
 
