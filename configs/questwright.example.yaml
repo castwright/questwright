@@ -57,8 +57,10 @@ worlds:
     #   - network: libera
     #     channel: "#idlerpg"
 
-# In stream worlds, chatting is presence (and so is an open game tab): anyone who spoke within this window
-# is idling, and they drop out after this long without a word.
+# In stream worlds, chatting is presence (and so is an open game tab): anyone
+# who spoke within this window is idling, and they drop out after this long
+# without a word. Twitch's chatters list and IRC channel membership keep people
+# in without talking.
 presence:
   chat_activity_window: 10m
 

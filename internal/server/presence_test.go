@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/presence"
@@ -105,6 +106,38 @@ func TestHeartbeatClassicWorldUnsupported(t *testing.T) {
 	c, csrf := signInBrowser(t, web)
 	if r := sendBeat(t, c, web, csrf, `{"tab":"t1"}`); r.Present || r.Reason != "unsupported" {
 		t.Fatalf("classic world = %+v", r)
+	}
+}
+
+// Talking and being on the chatters list both count: a viewer stays online
+// until neither has them, whichever ends first.
+func TestLurkerOutlastsTheirLastMessage(t *testing.T) {
+	for _, first := range []string{"message", "list"} {
+		t.Run(first+" ends first", func(t *testing.T) {
+			srv, _, _ := loginServer(t, streamWorld)
+			w := srv.World("default")
+			now := time.Now()
+			w.activity = presence.NewActivity(10*time.Minute, func() time.Time { return now })
+			t.Cleanup(w.activity.Attach(w.chatSink()))
+			list := twitchHub(srv).Presence("somestreamer")
+			list.Present("", "bob", "1234", "somestreamer")
+			bobSays(srv, "!rpg")
+
+			message := func() { now = now.Add(10 * time.Minute); w.activity.Sweep() }
+			left := func() { list.Absent("", "bob", presence.Timeout) }
+			ends := []func(){message, left}
+			if first == "list" {
+				ends = []func(){left, message}
+			}
+			ends[0]()
+			if !w.Game.IsOnline(twitchBob) {
+				t.Fatal("offline while the other source still has bob")
+			}
+			ends[1]()
+			if w.Game.IsOnline(twitchBob) {
+				t.Fatal("still online with nothing holding bob")
+			}
+		})
 	}
 }
 

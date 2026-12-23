@@ -382,7 +382,8 @@ http:
   changing nick all cost time and ruin a quest.
 - **`stream`** is for a streamer's chat. Chatting is free, and chatting is how
   you count as present: anyone who spoke within `chat_activity_window` idles,
-  and drops out after that long without a word. Subs, gifts, raids and cheers
+  and drops out after that long without a word — unless they're still on
+  Twitch's chatters list or in the IRC channel, which count too. Subs, gifts, raids and cheers
   shake up the world (loot drops, world bosses, godsends). A signed-in viewer
   with the game tab open idles too, for as long as the stream is live — see
   [the heartbeat](live-api.md#the-heartbeat).
