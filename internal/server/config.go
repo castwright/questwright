@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,8 +111,21 @@ type WorldConfig struct {
 	BaseTTL       Duration `yaml:"base_ttl"`
 	QuestInterval Duration `yaml:"quest_interval"`
 	QuestDuration Duration `yaml:"quest_duration"`
+	// Live is empty (follow the bound channels' streams) or "always": count
+	// heartbeats with nothing on air. Worlds with no Twitch, YouTube or Kick
+	// channel are always live.
+	Live     string              `yaml:"live"`
+	Presence WorldPresenceConfig `yaml:"presence"`
 	// Channels this world plays in. A channel belongs to one world only.
 	Channels []ChannelBinding `yaml:"channels"`
+}
+
+// WorldPresenceConfig tunes who counts as here in one world.
+type WorldPresenceConfig struct {
+	// Strict makes Twitch viewers prove it twice: an open game tab and a spot
+	// on the channel's chatters list. Other platforms have no such list, so
+	// for them the tab is enough.
+	Strict bool `yaml:"strict"`
 }
 
 // ChannelBinding puts one channel of one adapter in a world. Network is the
@@ -227,6 +241,7 @@ const (
 	defaultPrefix = "questwright:"
 	defaultWindow = 10 * time.Minute
 	defaultAddr   = ":8080"
+	liveAlways    = "always"
 )
 
 // Load reads and validates a config file.
@@ -309,6 +324,9 @@ func (c *Config) validate() error {
 	if err := c.validateAdapters(); err != nil {
 		return err
 	}
+	if err := c.validatePresence(); err != nil {
+		return err
+	}
 	if err := c.validateConnections(); err != nil {
 		return err
 	}
@@ -369,6 +387,34 @@ func (c *Config) validateAdapters() error {
 		}
 	}
 	return nil
+}
+
+func (c *Config) validatePresence() error {
+	types := c.adapterTypes()
+	for _, w := range c.Worlds {
+		if w.Live != "" && w.Live != liveAlways {
+			return fmt.Errorf("worlds (%s): live %q: want always, or leave it out to follow the stream", w.ID, w.Live)
+		}
+		if !w.Presence.Strict {
+			continue
+		}
+		if w.Ruleset != "stream" {
+			return fmt.Errorf("worlds (%s): presence.strict needs ruleset: stream", w.ID)
+		}
+		if !slices.ContainsFunc(w.Channels, func(b ChannelBinding) bool { return types[b.Network] == "twitch" }) {
+			return fmt.Errorf("worlds (%s): presence.strict needs a Twitch channel: it checks Twitch's chatters list", w.ID)
+		}
+	}
+	return nil
+}
+
+// adapterTypes maps each adapter's name to its type.
+func (c *Config) adapterTypes() map[string]string {
+	out := make(map[string]string, len(c.Adapters))
+	for _, a := range c.Adapters {
+		out[a.Name] = a.Type
+	}
+	return out
 }
 
 func (c *Config) validateConnections() error {

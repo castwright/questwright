@@ -64,6 +64,7 @@ func (nopHub) Deliver(chat.Message)          {}
 func (nopHub) StreamEvent(game.StreamEvent)  {}
 func (nopHub) Presence(string) presence.Sink { return nil }
 func (nopHub) Rename(string, string)         {}
+func (nopHub) Live(string, bool)             {}
 func (nopHub) Channels() []string            { return nil }
 
 // A network that refuses the connection is an error, so the server retries it

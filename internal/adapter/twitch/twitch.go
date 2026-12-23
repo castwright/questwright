@@ -67,6 +67,8 @@ const (
 	maxLen             = 500 // Twitch's chat message limit
 	outboxSize         = 256
 	revalidateEvery    = time.Hour
+	liveCheckEvery     = 5 * time.Minute
+	liveSettle         = 3 * time.Minute // Get Streams lags the events by a few minutes
 )
 
 func (c *Config) defaults() error {
@@ -127,6 +129,9 @@ type Adapter struct {
 
 type channel struct {
 	login, id string
+
+	mu      sync.Mutex
+	liveSet time.Time // when an event last said whether it's live
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)
@@ -197,17 +202,27 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 					a.log.Warn("can't read this channel's chat: grant the channel at /connect, or make the bot a moderator",
 						"channel", c.login, "err", err)
 				}
+				// Public events: no streamer grant needed.
+				for _, typ := range []string{"stream.online", "stream.offline"} {
+					if err := botAPI.subscribe(ctx, typ, "1", map[string]string{"broadcaster_user_id": c.id}, id); err != nil {
+						a.log.Warn("can't subscribe; live status will lag by up to 5 minutes", "channel", c.login, "event", typ, "err", err)
+					}
+				}
 			}
 			return nil
 		},
 		notify: func(typ string, ev json.RawMessage) {
-			if typ == "channel.chat.message" {
+			switch typ {
+			case "channel.chat.message":
 				a.onChat(hub, bot, ev)
+			case "stream.online", "stream.offline":
+				a.onLive(hub, chans, typ == "stream.online", ev)
 			}
 		},
 	}
 	wg.Go(func() { fail(chatSess.run(ctx)) })
 	wg.Go(func() { a.sendLoop(ctx, botAPI, bot.UserID) })
+	wg.Go(func() { a.checkLive(ctx, botAPI, hub, chans) })
 	wg.Go(func() { fail(a.revalidate(ctx, botTS)) })
 
 	// Each streamer's grant reads their channel's events and chatters.
@@ -370,6 +385,59 @@ func toStreamEvent(channel, typ string, raw json.RawMessage) (game.StreamEvent, 
 func (a *Adapter) onEvent(hub adapter.Hub, c *channel, typ string, raw json.RawMessage) {
 	if ev, ok := toStreamEvent(c.login, typ, raw); ok {
 		hub.StreamEvent(ev)
+	}
+}
+
+// onLive passes on stream.online and stream.offline.
+func (a *Adapter) onLive(hub adapter.Hub, chans map[string]*channel, live bool, raw json.RawMessage) {
+	var ev struct {
+		BroadcasterLogin string `json:"broadcaster_user_login"`
+	}
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		a.log.Warn("bad stream status event", "err", err)
+		return
+	}
+	c := chans[strings.ToLower(ev.BroadcasterLogin)]
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.liveSet = time.Now()
+	hub.Live(c.login, live)
+}
+
+// checkLive asks who's on air at start, then every few minutes in case an
+// event was missed. An event from the last few minutes outranks it.
+func (a *Adapter) checkLive(ctx context.Context, api *helix, hub adapter.Hub, chans map[string]*channel) {
+	var ids []string
+	for _, c := range chans {
+		ids = append(ids, c.id)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	t := time.NewTicker(liveCheckEvery)
+	defer t.Stop()
+	for {
+		on, err := api.streams(ctx, ids)
+		if err != nil && ctx.Err() == nil {
+			a.log.Warn("checking who's live failed", "err", err)
+		}
+		if err == nil {
+			for _, c := range chans {
+				c.mu.Lock()
+				if time.Since(c.liveSet) >= liveSettle {
+					hub.Live(c.login, on[c.id])
+				}
+				c.mu.Unlock()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }
 

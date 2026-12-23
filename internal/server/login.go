@@ -87,7 +87,7 @@ func (s *Server) viewer() func(*http.Request) (live.Viewer, bool) {
 		if !ok {
 			return live.Viewer{}, false
 		}
-		return live.Viewer{Account: sess.Account, Session: sess.Key()}, true
+		return live.Viewer{Account: sess.Account, Session: sess.Key(), CSRF: sess.CSRF}, true
 	}
 }
 

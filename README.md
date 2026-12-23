@@ -34,7 +34,8 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
 - `store` — shared state store (Redis or in-memory).
 - `event` — platform-neutral join, part, quit and presence events.
 - `chat` — the inbound message and outbound sender types adapters translate to.
-- `presence` — who's here in a world: channel membership or chat activity, fed to the game.
+- `presence` — who's here in a world: channel membership, chat activity or an open
+  game tab, fed to the game.
 
 The server is `cmd/questwright`: every configured world, each world's
 dashboard at `/w/<id>/`, its live API at `/w/<id>/api/`, viewer sign-in at `/login`, and `/healthz`. Chat comes in through adapters bound

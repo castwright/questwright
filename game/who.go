@@ -14,8 +14,10 @@ import (
 func (m *Manager) who(msg chat.Message) string {
 	m.mu.Lock()
 	var keys, nicks []string
+	listed := map[string]bool{}
 	for _, p := range m.online {
-		if p.network == msg.Network {
+		if p.network == msg.Network && !listed[p.key] {
+			listed[p.key] = true
 			keys = append(keys, p.key)
 			nicks = append(nicks, p.nick)
 		}

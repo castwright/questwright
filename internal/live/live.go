@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 )
 
@@ -42,15 +43,19 @@ const (
 type Viewer struct {
 	Account string
 	Session string
+	CSRF    string // what a POST must echo in X-CSRF-Token
 }
 
 // Config builds an API.
 type Config struct {
+	World string        // the world's ID, stamped on heartbeats
 	Store store.Store   // the world-scoped store
 	Game  *game.Manager // its publish hook is taken over by New
 	// Viewer returns the signed-in viewer, if any. nil means nobody is ever
 	// signed in (no login configured).
 	Viewer func(*http.Request) (Viewer, bool)
+	// Beat takes a signed-in tab's heartbeats. nil turns the endpoint off.
+	Beat func(presence.Beat) presence.BeatResult
 	// TrustForwarded takes the client address from the last X-Forwarded-For
 	// entry, for running behind one reverse proxy.
 	TrustForwarded bool
@@ -251,6 +256,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/boards", a.boards)
 	mux.HandleFunc("GET /api/world", a.world)
 	mux.HandleFunc("GET /api/stream", a.stream)
+	if a.c.Beat != nil {
+		mux.HandleFunc("POST /api/heartbeat", a.heartbeat)
+	}
 	return mux
 }
 

@@ -136,6 +136,29 @@ func (h *helix) users(ctx context.Context, logins []string) (map[string]user, er
 	return out, nil
 }
 
+// streams reports which of these broadcasters are on air, by user ID.
+func (h *helix) streams(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for i := 0; i < len(ids); i += 100 {
+		q := url.Values{"first": {"100"}}
+		for _, id := range ids[i:min(i+100, len(ids))] {
+			q.Add("user_id", id)
+		}
+		var resp struct {
+			Data []struct {
+				UserID string `json:"user_id"`
+			} `json:"data"`
+		}
+		if err := h.do(ctx, http.MethodGet, "/streams", q, nil, &resp); err != nil {
+			return nil, err
+		}
+		for _, s := range resp.Data {
+			out[s.UserID] = true
+		}
+	}
+	return out, nil
+}
+
 // subscribe creates an EventSub subscription on a WebSocket session. One that
 // already exists is fine.
 func (h *helix) subscribe(ctx context.Context, typ, version string, condition map[string]string, session string) error {

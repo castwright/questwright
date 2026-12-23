@@ -106,21 +106,25 @@ func (a *api) me(ctx context.Context) (int64, error) {
 	return resp.Data[0].UserID, nil
 }
 
-// channelID looks a channel up by slug; on Kick it's the broadcaster's user ID.
-func (a *api) channelID(ctx context.Context, slug string) (int64, error) {
+// channel looks a channel up by slug: its ID, which on Kick is the
+// broadcaster's user ID, and whether it's live.
+func (a *api) channel(ctx context.Context, slug string) (id int64, live bool, err error) {
 	var resp struct {
 		Data []struct {
 			BroadcasterUserID int64  `json:"broadcaster_user_id"`
 			Slug              string `json:"slug"`
+			Stream            struct {
+				IsLive bool `json:"is_live"`
+			} `json:"stream"`
 		} `json:"data"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/channels", url.Values{"slug": {slug}}, nil, &resp); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if len(resp.Data) == 0 {
-		return 0, fmt.Errorf("no channel %q", slug)
+		return 0, false, fmt.Errorf("no channel %q", slug)
 	}
-	return resp.Data[0].BroadcasterUserID, nil
+	return resp.Data[0].BroadcasterUserID, resp.Data[0].Stream.IsLive, nil
 }
 
 // ensureSubscribed subscribes the grant owner's channel to the events it isn't

@@ -79,7 +79,7 @@ const (
 var subscribedEvents = []string{
 	"chat.message.sent", "channel.followed",
 	"channel.subscription.new", "channel.subscription.renewal", "channel.subscription.gifts",
-	"kicks.gifted",
+	"kicks.gifted", "livestream.status.updated",
 }
 
 func (c *Config) defaults() error {
@@ -209,7 +209,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 			a.log.Warn("channel grant doesn't work; reconnect it at /connect", "channel", slug, "err", err)
 			continue
 		}
-		id, err := owner.channelID(ctx, slug)
+		id, live, err := owner.channel(ctx, slug)
 		if err != nil {
 			a.log.Warn("no Kick channel by that name", "channel", slug, "err", err)
 			continue
@@ -221,6 +221,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 		if err := owner.ensureSubscribed(ctx, subscribedEvents); err != nil {
 			a.log.Warn("subscribing to the channel's events failed", "channel", slug, "err", err)
 		}
+		hub.Live(slug, live) // from here on, webhooks say
 		c := &channel{slug: slug, id: id, sender: owner}
 		if bot != nil {
 			c.sender = bot
@@ -317,6 +318,7 @@ type event struct {
 	Subscriber  kickUser   `json:"subscriber"`
 	Gifter      kickUser   `json:"gifter"`
 	Giftees     []kickUser `json:"giftees"`
+	IsLive      bool       `json:"is_live"`
 	Gift        struct {
 		Amount int64 `json:"amount"`
 	} `json:"gift"`
@@ -351,6 +353,9 @@ func (a *Adapter) dispatch(hub adapter.Hub, typ string, body []byte) {
 		}
 		name, id := actor(e.Sender)
 		hub.Deliver(chat.Message{Channel: c.slug, Nick: name, Text: e.Content, Account: id})
+		return
+	case "livestream.status.updated":
+		hub.Live(c.slug, e.IsLive)
 		return
 	case "channel.followed":
 		ev.Kind = game.Follow

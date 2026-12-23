@@ -40,6 +40,9 @@ type Hub interface {
 	// who's in a channel (IRC membership, Twitch chatters). An unbound channel
 	// gets a sink that ignores everything.
 	Presence(channel string) presence.Sink
+	// Live says whether channel's stream is on air, whenever that's learned or
+	// changes. Repeats are fine. Only streaming platforms call it.
+	Live(channel string, live bool)
 	// Rename says a user changed nick on this network. Each world bound here
 	// follows them, and its ruleset prices the rename.
 	Rename(oldNick, newNick string)

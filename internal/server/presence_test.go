@@ -1,0 +1,195 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/presence"
+)
+
+type beatReply struct {
+	Status     int
+	Present    bool
+	Superseded bool
+	Reason     string
+	Next       int
+}
+
+func sendBeat(t *testing.T, c *http.Client, web *httptest.Server, csrf, body string) beatReply {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, web.URL+"/w/default/api/heartbeat", strings.NewReader(body))
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	r := beatReply{Status: resp.StatusCode}
+	_ = json.NewDecoder(resp.Body).Decode(&r)
+	return r
+}
+
+const twitchBob = "twitch|1234"
+
+func streamWorld(c *Config) { c.Worlds[0].Ruleset = "stream" }
+
+func bobSays(srv *Server, text string) {
+	srv.Deliver("default", chat.Message{Network: "tw", Channel: "somestreamer", Nick: "bob", Account: "1234", Text: text})
+}
+
+func twitchHub(srv *Server) *hub { return &hub{s: srv, name: "tw", log: quietLog()} }
+
+// A signed-in tab keeps a hero online while the stream is live.
+func TestHeartbeatEndToEnd(t *testing.T) {
+	srv, web, _ := loginServer(t, streamWorld)
+	w := srv.World("default")
+	c, csrf := signInBrowser(t, web)
+	const tab = `{"tab":"t1","visible":true,"player":{"playing":true,"muted":false}}`
+
+	if r := sendBeat(t, c, web, csrf, tab); r.Status != 200 || r.Present || r.Reason != "no_hero" || r.Next != 60 {
+		t.Fatalf("before playing = %+v", r)
+	}
+	bobSays(srv, "!rpg")
+	w.Game.Absent("tw", "bob", presence.Timeout) // chat went quiet
+	if r := sendBeat(t, c, web, csrf, tab); r.Present || r.Reason != "offline" {
+		t.Fatalf("stream offline = %+v", r)
+	}
+	twitchHub(srv).Live("SomeStreamer", true)
+	if r := sendBeat(t, c, web, csrf, tab); !r.Present || r.Reason != "" {
+		t.Fatalf("stream live = %+v", r)
+	}
+	if !w.Game.IsOnline(twitchBob) {
+		t.Fatal("the tab didn't put bob online")
+	}
+	if r := sendBeat(t, c, web, csrf, `{"tab":"t2"}`); !r.Present || r.Superseded {
+		t.Fatalf("a second tab = %+v", r)
+	}
+	if r := sendBeat(t, c, web, csrf, tab); !r.Superseded {
+		t.Fatalf("the first tab = %+v; want superseded", r)
+	}
+	if n := len(w.Game.Online()); n != 1 {
+		t.Fatalf("%d heroes online for one viewer", n)
+	}
+}
+
+func TestHeartbeatRefusals(t *testing.T) {
+	_, web, _ := loginServer(t, streamWorld)
+	if r := sendBeat(t, http.DefaultClient, web, "x", `{"tab":"t1"}`); r.Status != http.StatusUnauthorized {
+		t.Errorf("signed out = %d", r.Status)
+	}
+	c, csrf := signInBrowser(t, web)
+	if r := sendBeat(t, c, web, "wrong", `{"tab":"t1"}`); r.Status != http.StatusForbidden {
+		t.Errorf("wrong CSRF token = %d", r.Status)
+	}
+	for _, body := range []string{"", "{}", `{"tab":"` + strings.Repeat("x", 65) + `"}`} {
+		if r := sendBeat(t, c, web, csrf, body); r.Status != http.StatusBadRequest {
+			t.Errorf("body %.20q = %d", body, r.Status)
+		}
+	}
+	last := 0
+	for range 11 {
+		last = sendBeat(t, c, web, csrf, `{"tab":"t1"}`).Status
+	}
+	if last != http.StatusTooManyRequests {
+		t.Errorf("11th beat in a minute = %d", last)
+	}
+}
+
+func TestHeartbeatClassicWorldUnsupported(t *testing.T) {
+	_, web, _ := loginServer(t)
+	c, csrf := signInBrowser(t, web)
+	if r := sendBeat(t, c, web, csrf, `{"tab":"t1"}`); r.Present || r.Reason != "unsupported" {
+		t.Fatalf("classic world = %+v", r)
+	}
+}
+
+// Strict: a Twitch viewer needs both the tab and the chatters list.
+func TestStrictPresence(t *testing.T) {
+	srv, _, _ := loginServer(t, streamWorld, func(c *Config) {
+		c.Worlds[0].Presence.Strict = true
+		c.Worlds[0].Live = liveAlways
+	})
+	w := srv.World("default")
+	sink := twitchHub(srv).Presence("somestreamer")
+	bobSays(srv, "!rpg")
+	sink.Present("", "bob", "1234", "somestreamer")
+	if w.Game.IsOnline(twitchBob) {
+		t.Fatal("chat alone put bob online in a strict world")
+	}
+	if _, err := srv.accounts[0].SignIn(t.Context(), twitchBob, "Bob"); err != nil {
+		t.Fatal(err)
+	}
+	if why := w.gate(twitchBob); why != "" {
+		t.Fatalf("in chat: gate = %q", why)
+	}
+	if r := srv.heartbeat.Beat(presence.Beat{World: "default", Account: twitchBob, Session: "s", Tab: "t"}); !r.Present || !w.Game.IsOnline(twitchBob) {
+		t.Fatalf("tab and chat = %+v", r)
+	}
+	sink.Absent("", "bob", presence.Timeout)
+	if why := w.gate(twitchBob); why != "not_in_chat" {
+		t.Fatalf("left chat: gate = %q", why)
+	}
+
+	// A hero from a platform with no chatters list only needs the tab, and
+	// its own chat still counts.
+	srv.Deliver("default", chat.Message{Network: "chat", Channel: "#idle", Nick: "al", Text: "!rpg"})
+	if !w.Game.IsOnline("chat|al") {
+		t.Fatal("strict changed another platform's chat presence")
+	}
+	if why := w.gate("chat|al"); why != "" {
+		t.Fatalf("no Twitch identity: gate = %q", why)
+	}
+}
+
+func TestWatchLive(t *testing.T) {
+	types := map[string]string{"tw": "twitch", "yt": "youtube", "irc": "irc"}
+	bind := func(nets ...string) (wc WorldConfig) {
+		for _, n := range nets {
+			wc.Channels = append(wc.Channels, ChannelBinding{Network: n, Channel: "c"})
+		}
+		return wc
+	}
+	if !newWatch(bind("irc"), types).isLive() {
+		t.Error("a chat-only world has no stream to wait for")
+	}
+	wc := bind("tw")
+	wc.Live = liveAlways
+	if !newWatch(wc, types).isLive() {
+		t.Error("live: always isn't")
+	}
+	w := newWatch(bind("tw", "yt", "irc"), types)
+	if w.isLive() {
+		t.Error("live before any stream said so")
+	}
+	w.setLive("tw", true)
+	w.setLive("yt", true)
+	w.setLive("tw", false)
+	if !w.isLive() {
+		t.Error("one of two streams ending took the world offline")
+	}
+	w.setLive("yt", false)
+	if w.isLive() {
+		t.Error("live with every stream over")
+	}
+}
+
+func TestPresenceConfigValidation(t *testing.T) {
+	const base = "store: memory\nadapters: [{name: tw, type: twitch}, {name: irc, type: irc}]\nworlds:\n  - "
+	for world, want := range map[string]string{
+		"{id: a, live: sometimes}": "live",
+		"{id: a, presence: {strict: true}, channels: [{network: tw, channel: c}]}":                   "ruleset: stream",
+		"{id: a, ruleset: stream, presence: {strict: true}, channels: [{network: irc, channel: c}]}": "Twitch channel",
+	} {
+		if _, err := Parse([]byte(base + world)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v; want %q", world, err, want)
+		}
+	}
+	ok := "{id: a, ruleset: stream, live: always, presence: {strict: true}, channels: [{network: tw, channel: c}]}"
+	if cfg, err := Parse([]byte(base + ok)); err != nil || !cfg.Worlds[0].Presence.Strict {
+		t.Errorf("valid config: %v", err)
+	}
+}
