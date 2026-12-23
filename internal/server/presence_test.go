@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,5 +192,72 @@ func TestPresenceConfigValidation(t *testing.T) {
 	ok := "{id: a, ruleset: stream, live: always, presence: {strict: true}, channels: [{network: tw, channel: c}]}"
 	if cfg, err := Parse([]byte(base + ok)); err != nil || !cfg.Worlds[0].Presence.Strict {
 		t.Errorf("valid config: %v", err)
+	}
+}
+
+// A viewer who has never chatted makes a hero from the page and is online with
+// the next beat.
+func TestEnlistFromTheWeb(t *testing.T) {
+	srv, web, _ := loginServer(t, streamWorld)
+	twitchHub(srv).Live("somestreamer", true)
+	c, csrf := signInBrowser(t, web)
+	enlist := func(token string) (int, string) {
+		req, _ := http.NewRequest(http.MethodPost, web.URL+"/w/default/api/enlist", nil)
+		req.Header.Set("X-CSRF-Token", token)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	if code, _ := enlist("wrong"); code != http.StatusForbidden {
+		t.Fatalf("wrong token = %d", code)
+	}
+	code, body := enlist(csrf)
+	if code != http.StatusOK || !strings.Contains(body, `"name":"Bob"`) || !strings.Contains(body, `"stash":[]`) {
+		t.Fatalf("enlist = %d %s", code, body)
+	}
+	if r := sendBeat(t, c, web, csrf, `{"tab":"t1"}`); !r.Present {
+		t.Fatalf("beat = %+v", r)
+	}
+	// Again is harmless, and never resets a hero who's got somewhere.
+	g := srv.World("default").Game
+	bobSays(srv, "!rpg")
+	g.SetAuthz(func(chat.Message) bool { return true })
+	bobSays(srv, "!rpg setlevel bob 7")
+	if code, _ := enlist(csrf); code != http.StatusOK {
+		t.Fatalf("second enlist = %d", code)
+	}
+	if lvl, _ := g.HeroLevel(twitchBob); lvl != 7 {
+		t.Fatalf("enlisting again left bob at level %d", lvl)
+	}
+}
+
+// Classic worlds are about being in the channel, so there's no web way in.
+func TestNoEnlistInClassic(t *testing.T) {
+	_, web, _ := loginServer(t)
+	c, csrf := signInBrowser(t, web)
+	req, _ := http.NewRequest(http.MethodPost, web.URL+"/w/default/api/enlist", nil)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("enlist = %d; want 404", resp.StatusCode)
+	}
+}
+
+// The world snapshot says where to watch, and only that: other bindings are
+// the operator's business.
+func TestWorldNamesItsStreams(t *testing.T) {
+	srv, _, _ := loginServer(t, streamWorld)
+	twitchHub(srv).Live("somestreamer", true)
+	got := srv.World("default").streamInfo()
+	if !got.Live || got.Ruleset != "stream" || len(got.Channels) != 1 || got.Channels[0].Channel != "somestreamer" {
+		t.Fatalf("stream info = %+v", got)
 	}
 }

@@ -4,7 +4,7 @@ Each world serves the data the play client draws, live, under `/w/<id>/api/`.
 JSON snapshots to start from, then one Server-Sent Events stream for what
 changes — no polling, no WebSocket.
 
-Everything here is public except `me`, `heartbeat` and your own hero's sheet on
+Everything here is public except `me`, `heartbeat`, `enlist` and your own hero's sheet on
 the stream, which need a signed-in session (the `qw_session` cookie from
 [sign-in](accounts.md)). With no `login:` configured, nobody is signed in:
 `me` is always 401 and streams carry public events only.
@@ -13,12 +13,14 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 
 | Route | What |
 |---|---|
-| `GET /api/me` | Your account and your hero in this world (`hero: null` if you haven't played here yet). 401 signed out. |
+| `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet). 401 signed out. |
 | `GET /api/hero/<key>` | One hero's sheet by character key (`twitch\|1234`, URL-escaped). 404 if there's no such hero. |
 | `GET /api/boards` | The top 25 heroes by level. |
-| `GET /api/world` | The map, who's online, the world boss, the quest, the last 30 feed lines, and `last_id`. |
+| `GET /api/world` | The map, who's online, the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
 
 A hero is the sheet the dashboard shows (`level`, `ttl`, `hp`, `items`, `location`, …) plus `online`.
+`x`, `y` and `biome` say where on the map they are. The stash only shows on your
+own hero.
 
 ## The stream
 
@@ -49,6 +51,13 @@ buffered — the client reconnects and resumes. Behind one reverse proxy, set
 `http.trust_forwarded: true` so the address limit counts clients, not the
 proxy.
 
+## Making a hero
+
+`POST /api/enlist` makes a level 0 hero for a signed-in viewer who has none
+here, and answers like `/api/me`. It takes the same cookie and `X-CSRF-Token` as
+the heartbeat. Calling it with a hero already there changes nothing. Only
+`stream` worlds have it — in `classic` ones you join the channel.
+
 ## The heartbeat
 
 In `stream` worlds, an open game tab is presence: your hero idles while the tab
@@ -70,7 +79,7 @@ The answer is `{present, superseded, reason, next}`. Beat every `next` seconds
 
 | `reason` | Why the beat didn't count |
 |---|---|
-| `no_hero` | You haven't played in this world yet — `!rpg` in chat first. |
+| `no_hero` | You haven't played in this world yet — `POST /api/enlist`, or `!rpg` in chat. |
 | `offline` | No channel bound to this world is live. |
 | `not_in_chat` | A strict world, and Twitch doesn't list you in chat. |
 | `unsupported` | A `classic` world: presence there is the channel itself. |

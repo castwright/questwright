@@ -39,9 +39,9 @@ var worldEventKinds = []worldEvent{
 
 // WorldEventView is the dashboard's read-only view of an active world event.
 type WorldEventView struct {
-	Name string
-	Desc string
-	Left int64 // seconds remaining
+	Name string `json:"name"`
+	Desc string `json:"desc"`
+	Left int64  `json:"left"` // seconds remaining
 }
 
 // ReadWorldEvent returns the active world event, or nil if none.

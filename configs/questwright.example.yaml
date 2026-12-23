@@ -62,7 +62,7 @@ worlds:
 presence:
   chat_activity_window: 10m
 
-# Dashboards at /w/<world id>/, plus /healthz.
+# The play client is at /w/<world id>/, plus /healthz.
 http:
   addr: ":8080"
   # public_url: "https://questwright.example"   # needed for sign-ins (connections, login)

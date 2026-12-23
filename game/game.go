@@ -327,10 +327,7 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 		return
 	}
 	if _, enrolled := sheet["level"]; !enrolled {
-		_ = m.store.HSet(ctx, key, "level", 0)
-		_ = m.store.HSet(ctx, key, "ttl", m.ttlFor(0))
-		_, _ = m.store.ZIncr(ctx, boardKey(), pkey, 0)
-		m.ensureAbilities(ctx, pkey) // roll the D&D ability scores at creation
+		m.enroll(ctx, pkey)
 		m.setOnline(msg.Network, msg.Nick, msg.Channel, pkey)
 		m.out.Say(msg.Network, msg.Channel, "welcome to the grind, "+msg.Nick+". you're level 0 — roll for stats and hush. (!rpg sheet)")
 		return

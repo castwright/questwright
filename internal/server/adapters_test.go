@@ -111,7 +111,7 @@ func dashboard(t *testing.T, srv *Server, world string) string {
 	t.Helper()
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
-	resp, err := http.Get(ts.URL + "/w/" + world + "/")
+	resp, err := http.Get(ts.URL + "/w/" + world + "/classic/")
 	if err != nil {
 		t.Fatal(err)
 	}

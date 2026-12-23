@@ -46,8 +46,8 @@ var biomeWeather = map[string][]string{
 
 // WeatherView is the dashboard's read-only view of the sky.
 type WeatherView struct {
-	Biome string
-	Kind  string
+	Biome string `json:"biome"`
+	Kind  string `json:"kind"`
 }
 
 // ReadWeather returns the current per-biome weather, sorted by biome.

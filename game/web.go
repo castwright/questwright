@@ -47,6 +47,26 @@ func (m *Manager) AbsentHero(key string) {
 	}
 }
 
+// enroll makes a fresh level 0 hero under key.
+func (m *Manager) enroll(ctx context.Context, key string) {
+	_ = m.store.HSet(ctx, sheetKey(key), "level", 0)
+	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlFor(0))
+	_, _ = m.store.ZIncr(ctx, boardKey(), key, 0)
+	m.ensureAbilities(ctx, key) // roll the D&D ability scores at creation
+	m.publish(Event{Kind: EventLevel, Hero: key})
+}
+
+// Enlist makes a hero for key without a word in chat, known as name on
+// network, and reports whether it made one. It doesn't bring them online.
+func (m *Manager) Enlist(key, network, name string) bool {
+	if _, ok := m.HeroLevel(key); ok {
+		return false
+	}
+	m.enroll(context.Background(), key)
+	m.sawNick(network, name, key)
+	return true
+}
+
 // RequireTab makes chat on the networks fn picks stop putting heroes online:
 // they need PresentHero. Chat there still enrolls, commands and earns the
 // ruleset's chat bonus. Call it before the world starts.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/play"
 	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
@@ -149,10 +151,14 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		return nil, err
 	}
 	for _, w := range s.worlds {
-		w.live = live.New(live.Config{
+		lc := live.Config{
 			World: w.ID, Store: w.Store, Game: w.Game, Viewer: s.viewer(), Beat: s.heartbeat.Beat,
-			TrustForwarded: cfg.HTTP.TrustForwarded, Log: log.With("world", w.ID),
-		})
+			Stream: w.streamInfo, TrustForwarded: cfg.HTTP.TrustForwarded, Log: log.With("world", w.ID),
+		}
+		if w.watch != nil {
+			lc.Enlist = w.enlist
+		}
+		w.live = live.New(lc)
 	}
 	return s, nil
 }
@@ -182,7 +188,8 @@ func (s *Server) deliverTo(w *World, msg chat.Message) {
 	w.Game.Handle(msg)
 }
 
-// Handler serves /healthz and each world's dashboard at /w/<id>/.
+// Handler serves /healthz and each world at /w/<id>/: the play client, its API
+// under api/, and the old read-only dashboard under classic/.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -191,7 +198,15 @@ func (s *Server) Handler() http.Handler {
 	})
 	for _, w := range s.worlds {
 		prefix := "/w/" + w.ID
-		mux.Handle(prefix+"/", http.StripPrefix(prefix, rpgweb.NewAt(w.Store, prefix).Handler()))
+		mux.Handle(prefix+"/", http.StripPrefix(prefix, play.Handler(w.platforms()...)))
+		classic := prefix + "/classic"
+		mux.Handle(classic+"/", http.StripPrefix(classic, rpgweb.NewAt(w.Store, classic).Handler()))
+		// The dashboard's pages used to sit right under the world.
+		for _, page := range []string{"/map", "/hall", "/help", "/bestiary", "/p/"} {
+			mux.HandleFunc("GET "+prefix+page, func(rw http.ResponseWriter, r *http.Request) {
+				http.Redirect(rw, r, classic+strings.TrimPrefix(r.URL.EscapedPath(), prefix), http.StatusFound)
+			})
+		}
 		mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
 	}
 	for _, na := range s.adapters {
