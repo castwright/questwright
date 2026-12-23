@@ -1,6 +1,7 @@
 package game
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -63,11 +64,12 @@ func TestUniqueNickIgnoresAccount(t *testing.T) {
 func TestDuelSharedNick(t *testing.T) {
 	n := twoBobs()
 	n.say("al", "3", "!rpg")
-	if got := n.say("al", "3", "!rpg duel bob"); !strings.Contains(got, "more than one hero goes by bob") || !strings.Contains(got, "yt|1, yt|2") {
+	id := func(key string) string { return HeroID(context.Background(), n.store, key)[:shortID] }
+	if got := n.say("al", "3", "!rpg duel bob"); !strings.Contains(got, "more than one hero goes by bob") || !strings.Contains(got, id("yt|1")+", "+id("yt|2")) {
 		t.Errorf("duel with two Bobs around = %q; want to be asked which", got)
 	}
-	if got := n.say("al", "3", "!rpg duel yt|2"); !strings.Contains(got, "and bob [") {
-		t.Errorf("duel by key = %q; want a spar with bob", got)
+	if got := n.say("al", "3", "!rpg duel "+id("yt|2")); !strings.Contains(got, "and bob [") {
+		t.Errorf("duel by ID = %q; want a spar with bob", got)
 	}
 	if got := n.say("Bob", "1", "!rpg duel bob"); !strings.Contains(got, "spar") {
 		t.Errorf("Bob against the other bob = %q; want a spar", got)

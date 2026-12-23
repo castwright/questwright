@@ -15,7 +15,7 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 | Route | What |
 |---|---|
 | `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet). 401 signed out. |
-| `GET /api/hero/<key>` | One hero's sheet by character key (`twitch\|1234`, URL-escaped). 404 if there's no such hero. |
+| `GET /api/hero/<key>` | One hero's sheet, by the `key` the other routes give. 404 if there's no such hero. |
 | `GET /api/boards` | The top 25 heroes by level. |
 | `GET /api/help` | The command reference `!rpg help` lists, in groups, plus the admin commands, classes, races, alignments, companions and item affixes. |
 | `GET /api/hall` | The Hall of Fame: the top 10 by level, kills, gold, duel wins and rebirths (`boards`), then every guild by its members' summed levels (`guilds`). Heroes on zero only show on the level board. |
@@ -23,6 +23,9 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 | `GET /api/world` | The map, who's online, the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
 
 A hero is the sheet the dashboard shows (`level`, `ttl`, `hp`, `items`, `location`, …) plus `online`.
+`key` is an opaque ID: it stays the same across restarts, and it doesn't say which
+account a hero belongs to. `name` is the chat name of the account that first named
+the hero, whichever linked one they're using now.
 `x`, `y` and `biome` say where on the map they are. The stash only shows on your
 own hero.
 
@@ -32,7 +35,7 @@ own hero.
 
 | Event | Who gets it | Data |
 |---|---|---|
-| `feed` | everyone | `{ts, text}` — a feed line, as it appeared in chat |
+| `feed` | everyone | `{ts, text}` — a feed line, as it appeared in chat, except that heroes go by their `name` |
 | `level` | everyone | `{key, name, level}` — the boards moved: a hero levelled up, or left the boards (refetch `/api/boards`) |
 | `online` | everyone | `{key, name, online}` — a hero came online or went offline |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
@@ -87,7 +90,7 @@ curl -H "Authorization: Bearer $QUESTWRIGHT_STREAM_TOKEN" http://localhost:8080/
 
 - **Online heroes only**, highest level first, 300 at most. `class` and `race`
   are empty until they pick one.
-- **`id`** stays the same across restarts. It isn't the hero's key.
+- **`id`** is the hero's `key` everywhere else in this API.
 - **`chat`** lists their accounts on the platforms this world has a channel on,
   and no others. It's empty for someone who only plays elsewhere, like IRC.
 - **`login`** is Twitch only: the login they last chatted under here. It's empty

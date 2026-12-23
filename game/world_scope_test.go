@@ -88,6 +88,7 @@ func TestWorldKeyLayoutOnRedis(t *testing.T) {
 		case strings.HasPrefix(rest, "acct:"):
 			acctKeys++
 		case strings.HasPrefix(rest, "w:alpha:rpg:"), strings.HasPrefix(rest, "w:beta:rpg:"):
+		case rest == "w:alpha:"+idSecretKey, rest == "w:beta:"+idSecretKey:
 		default:
 			t.Errorf("key %q is neither a world game key nor a global account key", k)
 		}

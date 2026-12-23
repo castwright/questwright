@@ -3,6 +3,8 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 )
 
 // The activity feed is a capped, newest-first log of the realm's dramatic
@@ -18,7 +20,7 @@ const (
 // FeedEvent is one entry in the activity log.
 type FeedEvent struct {
 	Ts   int64  `json:"ts"`   // unix seconds when it happened
-	Text string `json:"text"` // the announcement, exactly as it appeared in channel
+	Text string `json:"text"` // the announcement, with heroes under their public names
 }
 
 // record appends an event to the capped feed. Best-effort — a feed hiccup must
@@ -35,7 +37,16 @@ func (m *Manager) record(text string) {
 // drama announces a dramatic event in-channel AND records it to the activity
 // feed. Use it in place of out.Say for highlight-reel moments; keep plain Say for
 // command replies and routine chatter that shouldn't clutter the feed.
-func (m *Manager) drama(network, channel, text string) {
-	m.out.Say(network, channel, text)
-	m.record(text)
+//
+// Pass heroes as players, not nicks: chat hears the nick they go by there, and
+// the feed, which anyone can read, gets their public name.
+func (m *Manager) drama(network, channel, format string, args ...any) {
+	m.out.Say(network, channel, fmt.Sprintf(format, args...))
+	public := slices.Clone(args)
+	for i, a := range public {
+		if p, ok := a.(player); ok {
+			public[i] = m.publicName(p)
+		}
+	}
+	m.record(fmt.Sprintf(format, public...))
 }

@@ -9,7 +9,6 @@ package live
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,9 +70,6 @@ type Config struct {
 	// StreamToken guards what only the streamer's own tools may see. Empty
 	// turns those endpoints off.
 	StreamToken string
-	// IDKey keys the hero IDs overlays get. nil makes one up, so the IDs
-	// change with every restart.
-	IDKey []byte
 	// Chatters lists a hero's identities in this world's own chats.
 	Chatters func(ctx context.Context, key string) []Chatter
 	// Tip hands the game a tip in cents, 0 if nobody knows, and reports whether
@@ -159,10 +155,6 @@ func New(c Config) *API {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	if len(c.IDKey) == 0 {
-		c.IDKey = make([]byte, 32)
-		_, _ = rand.Read(c.IDKey) // never fails: it crashes the program instead
-	}
 	a := &API{
 		c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{},
 		overlayLimit: rateLimit{max: streamRate}, tipLimit: rateLimit{max: tipRate},
@@ -202,13 +194,13 @@ type feedData struct {
 }
 
 type levelData struct {
-	Key   string `json:"key"`
+	Key   string `json:"key"` // a heroID
 	Name  string `json:"name"`
 	Level int64  `json:"level"`
 }
 
 type onlineData struct {
-	Key    string `json:"key"`
+	Key    string `json:"key"` // a heroID
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
 }
@@ -219,15 +211,21 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		a.public("feed", feedData{Ts: e.Ts, Text: e.Text})
 	case game.EventLevel:
 		lvl, _ := a.c.Game.HeroLevel(e.Hero)
-		a.public("level", levelData{Key: e.Hero, Name: game.HeroName(ctx, a.c.Store, e.Hero), Level: lvl})
+		a.public("level", levelData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Level: lvl})
 	case game.EventBoss:
 		boss, _ := game.ReadWorldBoss(ctx, a.c.Store)
 		a.public("boss", boss)
 	case game.EventOnline, game.EventOffline:
-		a.public("online", onlineData{Key: e.Hero, Name: game.HeroName(ctx, a.c.Store, e.Hero), Online: e.Kind == game.EventOnline})
+		a.public("online", onlineData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Online: e.Kind == game.EventOnline})
 	case game.EventHero:
 		a.private(ctx, e.Hero)
 	}
+}
+
+// heroID stands in for a hero's key in everything we send: which account a
+// hero is kept under is private.
+func (a *API) heroID(ctx context.Context, key string) string {
+	return game.HeroID(ctx, a.c.Store, key)
 }
 
 // public numbers an event, keeps it for resume and sends it to every stream.
@@ -405,7 +403,11 @@ func (a *API) enlist(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) hero(w http.ResponseWriter, r *http.Request) {
-	h, ok := a.heroView(r.Context(), r.PathValue("key"))
+	var h HeroView
+	key, ok := game.HeroByID(r.Context(), a.c.Store, r.PathValue("key"))
+	if ok {
+		h, ok = a.heroView(r.Context(), key)
+	}
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such hero")
 		return
@@ -510,7 +512,7 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 	}
 	out := worldView{Map: m, LastID: last, Online: []onlineData{}}
 	for _, k := range a.c.Game.Online() {
-		out.Online = append(out.Online, onlineData{Key: k, Name: game.HeroName(ctx, a.c.Store, k), Online: true})
+		out.Online = append(out.Online, onlineData{Key: a.heroID(ctx, k), Name: game.HeroName(ctx, a.c.Store, k), Online: true})
 	}
 	out.Boss, _ = game.ReadWorldBoss(ctx, a.c.Store)
 	out.Quest, _ = game.ReadQuest(ctx, a.c.Store)

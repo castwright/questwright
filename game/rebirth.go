@@ -61,7 +61,7 @@ func (m *Manager) rebirth(msg chat.Message) {
 	_ = m.store.HSet(ctx, sheetKey(pkey), "ttl", m.ttlForReb(0, reb))
 	_, _ = m.store.ZIncr(ctx, boardKey(), pkey, -old) // rank falls back to 0
 	p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
-	m.drama(p.network, p.channel, fmt.Sprintf(
+	m.drama(p.network, p.channel,
 		"🌟 %s is REBORN — prestige ★%d! their level falls to 0, but they keep their gold, gear, and glory, and now grind %d%% faster forever. a legend begins anew.",
-		msg.Nick, reb, 100-rebSpeed(reb)))
+		p, reb, 100-rebSpeed(reb))
 }

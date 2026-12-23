@@ -3,7 +3,6 @@ package game
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/castwright/questwright/store"
 )
@@ -161,8 +160,8 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 	m.boss = b
 	m.bmu.Unlock()
 	m.saveBoss(ctx, b)
-	m.drama(network, channel, fmt.Sprintf(
-		"🐲 a WORLD BOSS rises — %s, %d HP! every idler strikes it each tick — bring it down before it departs!", b.Name, hp))
+	m.drama(network, channel,
+		"🐲 a WORLD BOSS rises — %s, %d HP! every idler strikes it each tick — bring it down before it departs!", b.Name, hp)
 }
 
 // worldBossDamage is one idler's per-tick contribution to a raid.
@@ -180,7 +179,7 @@ func (m *Manager) worldBossTick(ctx context.Context) {
 		return
 	}
 	if m.now().Unix() >= b.Deadline {
-		m.drama(b.Network, b.Channel, fmt.Sprintf("🌑 %s departs unbroken — the realm exhales, and lives to fight another day.", b.Name))
+		m.drama(b.Network, b.Channel, "🌑 %s departs unbroken — the realm exhales, and lives to fight another day.", b.Name)
 		m.clearBoss(ctx)
 		return
 	}
@@ -189,7 +188,7 @@ func (m *Manager) worldBossTick(ctx context.Context) {
 		s, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 		dmg := worldBossDamage(s)
 		total += dmg
-		b.Players[p.key] = p.nick
+		b.Players[p.key] = m.publicName(p)
 		if b.Damage == nil {
 			b.Damage = map[string]int64{}
 		}
@@ -205,7 +204,7 @@ func (m *Manager) worldBossTick(ctx context.Context) {
 	}
 	for _, milestone := range []int64{75, 50, 25} {
 		if b.LastPct > milestone && pct <= milestone {
-			m.drama(b.Network, b.Channel, fmt.Sprintf("⚔️ %s is at %d%% HP — press the attack!", b.Name, milestone))
+			m.drama(b.Network, b.Channel, "⚔️ %s is at %d%% HP — press the attack!", b.Name, milestone)
 		}
 	}
 	b.LastPct = pct
@@ -224,8 +223,8 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 		n = 1
 	}
 	share := b.MaxHP/(n*2) + 100
-	m.drama(b.Network, b.Channel, fmt.Sprintf(
-		"🏆 %s is SLAIN by %d hero(es)! the spoils are shared — +%dg and a great leap forward to each.", b.Name, len(b.Players), share))
+	m.drama(b.Network, b.Channel,
+		"🏆 %s is SLAIN by %d hero(es)! the spoils are shared — +%dg and a great leap forward to each.", b.Name, len(b.Players), share)
 	topKey, topDmg := topDamager(b.Damage)
 	for key, nick := range b.Players {
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", share)
@@ -242,8 +241,8 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 		bonus := share
 		_, _ = m.store.HIncr(ctx, sheetKey(topKey), "gold", bonus)
 		m.bumpStat("gold", bonus)
-		m.drama(b.Network, b.Channel, fmt.Sprintf(
-			"⭐ %s struck the hardest (%d damage) and claims the champion's purse — +%dg extra!", b.Players[topKey], topDmg, bonus))
+		m.drama(b.Network, b.Channel,
+			"⭐ %s struck the hardest (%d damage) and claims the champion's purse — +%dg extra!", b.Players[topKey], topDmg, bonus)
 	}
 }
 

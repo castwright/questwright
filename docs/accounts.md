@@ -20,6 +20,12 @@ Every chat message resolves to a key:
 If that identity is linked to an account, the account wins. Your hero lives
 under the account's key.
 
+That key is private. Public pages, the live API and chat show a hero's ID instead,
+and one name: the chat name of whichever account named the hero first. It doesn't
+change when you talk on another platform, so nobody can tell from it which accounts
+are yours. Your sheet is still your sheet, though — play the same hero in two chats
+and someone comparing level and gear can work it out.
+
 ## Signing in on the web
 
 When the server has `login:` configured, viewers sign in at `/login` with the

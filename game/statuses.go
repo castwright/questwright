@@ -78,7 +78,7 @@ func (m *Manager) applyPoison(ctx context.Context, p player, n int64) {
 		return
 	}
 	_ = m.store.HSet(ctx, sheetKey(p.key), "poison", n)
-	m.drama(p.network, p.channel, fmt.Sprintf("☠️ %s is poisoned — the venom will sap them until it wears off (or they heal).", p.nick))
+	m.drama(p.network, p.channel, "☠️ %s is poisoned — the venom will sap them until it wears off (or they heal).", p)
 }
 
 // curePoison clears any venom; called whenever a character is healed to full.

@@ -32,8 +32,9 @@ type ItemView struct {
 
 // CharView is a read-only snapshot of one character's sheet.
 type CharView struct {
-	Key        string          `json:"key"`         // canonical character key (network|nick, or a linked account)
-	Name       string          `json:"name"`        // display name: the key with any "network|" prefix stripped
+	Key        string          `json:"-"`           // canonical character key; private, so it's never sent
+	ID         string          `json:"key"`         // the HeroID, which is what the public gets instead
+	Name       string          `json:"name"`        // public name: see HeroName
 	Level      int64           `json:"level"`       // current level
 	Rebirths   int64           `json:"rebirths"`    // prestige count (times reborn)
 	HP         int64           `json:"hp"`          // current hit points
@@ -93,7 +94,8 @@ type QuestView struct {
 
 // MapDot is a player's position on the world map.
 type MapDot struct {
-	Key   string `json:"key"`
+	Key   string `json:"-"`
+	ID    string `json:"key"` // the HeroID
 	Name  string `json:"name"`
 	X     int    `json:"x"`
 	Y     int    `json:"y"`
@@ -127,13 +129,14 @@ func ReadWorld(ctx context.Context, store store.Store, limit int) (WorldView, er
 	for _, e := range towns {
 		w.Towns = append(w.Towns, Town(e))
 	}
+	ids := readHeroIDs(ctx, store)
 	for _, e := range top {
 		sheet, _ := store.HGetAll(ctx, sheetKey(e.Member))
 		if sheet["mx"] == 0 || sheet["my"] == 0 {
 			continue // not placed on the map yet
 		}
 		w.Players = append(w.Players, MapDot{
-			Key: e.Member, Name: HeroName(ctx, store, e.Member), X: int(sheet["mx"]), Y: int(sheet["my"]), Level: sheet["level"],
+			Key: e.Member, ID: ids.of(e.Member), Name: HeroName(ctx, store, e.Member), X: int(sheet["mx"]), Y: int(sheet["my"]), Level: sheet["level"],
 		})
 	}
 	return w, nil
@@ -153,7 +156,7 @@ func ReadLeaderboard(ctx context.Context, store store.Store, n int) ([]CharView,
 }
 
 // ReadChar returns one character's view by its canonical key, and whether that
-// character is enrolled (the dashboard links leaderboard rows to /p/<key>).
+// character is enrolled. Someone outside only has an ID: see HeroByID.
 func ReadChar(ctx context.Context, store store.Store, key string) (CharView, bool) {
 	sheet, err := store.HGetAll(ctx, sheetKey(key))
 	if err != nil {
@@ -199,6 +202,7 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 	}
 	return CharView{
 		Key:        key,
+		ID:         HeroID(ctx, store, key),
 		Name:       HeroName(ctx, store, key),
 		Level:      sheet["level"],
 		Rebirths:   sheet["reb"],
@@ -268,11 +272,11 @@ func mapLocation(sheet map[string]int64) string {
 	return "roaming, near " + nt.Name
 }
 
-// shownKey holds the name a hero was last seen under.
+// shownKey holds a hero's public name.
 func shownKey(player string) string { return "rpg:shown:" + player }
 
-// HeroName is how the hero under key is shown: the nick they were last seen
-// with. Platform heroes are keyed by numeric user ID, so the key alone won't
+// HeroName is how the hero under key is shown in public: the nick of the chat
+// account that first named them, whichever linked one they're using now. Platform heroes are keyed by numeric user ID, so the key alone won't
 // do; it's only the fallback for heroes nobody has seen since names were kept.
 func HeroName(ctx context.Context, store store.Store, key string) string {
 	if n := shownName(ctx, store, key); n != "" {
@@ -288,7 +292,7 @@ func shownName(ctx context.Context, store store.Store, key string) string {
 
 // Brief is the little of a hero it takes to draw them.
 type Brief struct {
-	Name        string // the nick they were last seen with, or "": never the key
+	Name        string // their public name, or "": never the key
 	Class, Race string
 	Level       int64
 	HP, MaxHP   int64
@@ -363,7 +367,8 @@ func ReadFeed(ctx context.Context, store store.Store, n int) ([]FeedEvent, error
 // RankRow is one entry in a Hall-of-Fame ranking.
 type RankRow struct {
 	Name  string `json:"name"`
-	Key   string `json:"key"`
+	Key   string `json:"-"`
+	ID    string `json:"key"` // the HeroID
 	Value int64  `json:"value"`
 }
 
@@ -376,13 +381,14 @@ func ReadRanking(ctx context.Context, store store.Store, field string, n int) ([
 		return nil, err
 	}
 	rows := make([]RankRow, 0, len(members))
+	ids := readHeroIDs(ctx, store)
 	for _, e := range members {
 		v := e.Score
 		if field != "level" {
 			s, _ := store.HGetAll(ctx, sheetKey(e.Member))
 			v = s[field]
 		}
-		rows = append(rows, RankRow{Name: HeroName(ctx, store, e.Member), Key: e.Member, Value: v})
+		rows = append(rows, RankRow{Name: HeroName(ctx, store, e.Member), Key: e.Member, ID: ids.of(e.Member), Value: v})
 	}
 	return topRows(rows, n), nil
 }
@@ -419,6 +425,7 @@ func ReadHall(ctx context.Context, store store.Store, n int) ([]HallBoard, error
 		{"Level", "level"}, {"Kills", "kills"}, {"Gold", "gold"}, {"Duel wins", "duelw"}, {"Rebirths", "reb"},
 	}
 	rows := make([][]RankRow, len(boards))
+	ids := readHeroIDs(ctx, store)
 	for _, e := range members {
 		sheet, err := store.HGetAll(ctx, sheetKey(e.Member))
 		if err != nil {
@@ -432,7 +439,7 @@ func ReadHall(ctx context.Context, store store.Store, n int) ([]HallBoard, error
 			} else if v <= 0 {
 				continue
 			}
-			rows[i] = append(rows[i], RankRow{Name: name, Key: e.Member, Value: v})
+			rows[i] = append(rows[i], RankRow{Name: name, Key: e.Member, ID: ids.of(e.Member), Value: v})
 		}
 	}
 	out := make([]HallBoard, len(boards))

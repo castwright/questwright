@@ -36,15 +36,57 @@ func (m *Manager) sawNick(network, nick, key string) {
 	if sheet, _ := m.store.HGetAll(ctx, sheetKey(key)); sheet["retired"] != 0 {
 		_ = m.store.HSet(ctx, sheetKey(key), "retired", 0) // back in use after an !unlink
 	}
-	_ = m.store.SetStr(ctx, shownKey(key), nick)
 	_ = m.store.SetStr(ctx, wearsKey(network, key), foldNick(nick))
 	_ = m.store.HSet(ctx, wornByKey(network, nick), key, m.now().Unix())
 }
 
+// namedByKey holds the chat account a hero's public name belongs to.
+func namedByKey(player string) string { return "rpg:namedby:" + player }
+
+// nameHero makes nick the hero's public name, if this chat account is the one
+// that names them: the first they were seen under. If the name followed
+// whichever linked account spoke last, watching it change would show which
+// accounts belong together.
+func (m *Manager) nameHero(network, nick, account, key string) {
+	if nick == "" {
+		return
+	}
+	ctx := context.Background()
+	who := strings.ToLower(network) + "|" + account
+	if account == "" {
+		who += foldNick(nick)
+	}
+	shown, _ := m.store.GetStr(ctx, shownKey(key))
+	switch owner, _ := m.store.GetStr(ctx, namedByKey(key)); {
+	case owner == who:
+	case owner != "":
+		return
+	default:
+		// Named before owners were kept. The account the key is made of may
+		// claim it, or one that's already using it.
+		_, own, _ := strings.Cut(key, "|")
+		if shown != "" && (account == "" || own != account) && foldNick(shown) != foldNick(nick) {
+			return
+		}
+		_ = m.store.SetStr(ctx, namedByKey(key), who)
+	}
+	if shown != nick {
+		_ = m.store.SetStr(ctx, shownKey(key), nick)
+	}
+}
+
+// publicName is what p is called outside chat.
+func (m *Manager) publicName(p player) string {
+	if n := shownName(context.Background(), m.store, p.key); n != "" {
+		return n
+	}
+	return p.nick
+}
+
 // named finds the heroes name could mean to someone on network, likeliest
 // first. Whoever is online by that name wins outright; otherwise it's every
-// hero last seen wearing it, most recent first. A full hero key also works,
-// for telling two apart.
+// hero last seen wearing it, most recent first. The start of a hero's ID also
+// works, for telling two apart.
 func (m *Manager) named(ctx context.Context, network, name string) []string {
 	want := foldNick(name)
 	if want == "" {
@@ -82,8 +124,8 @@ func (m *Manager) named(ctx context.Context, network, name string) []string {
 			}
 		}
 	}
-	if len(keys) == 0 && strings.Contains(name, "|") && m.playing(ctx, name) {
-		return []string{name}
+	if len(keys) == 0 {
+		keys, _ = heroesByID(ctx, m.store, name)
 	}
 	sort.Slice(keys, func(i, j int) bool {
 		if seen[keys[i]] != seen[keys[j]] {
@@ -125,11 +167,16 @@ func (m *Manager) lookupOne(ctx context.Context, msg chat.Message, name string) 
 	return "", false
 }
 
-// sayWhich asks for a full key, since name fits every hero in keys.
+// sayWhich asks for a hero ID, since name fits every hero in keys.
 func (m *Manager) sayWhich(msg chat.Message, name string, keys []string) {
 	more := ""
 	if len(keys) > 3 {
 		keys, more = keys[:3], ", …"
 	}
-	m.out.Say(msg.Network, msg.Channel, "more than one hero goes by "+name+". use the full key: "+strings.Join(keys, ", ")+more)
+	ids := readHeroIDs(context.Background(), m.store)
+	short := make([]string, len(keys))
+	for i, k := range keys {
+		short[i] = ids.of(k)[:shortID]
+	}
+	m.out.Say(msg.Network, msg.Channel, "more than one hero goes by "+name+". use one of these instead: "+strings.Join(short, ", ")+more)
 }

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +124,7 @@ func TestCharPage(t *testing.T) {
 	seed(st) // enrolls net|alice, net|bob
 
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/p/"+url.PathEscape("net|alice"), nil)
+	req := httptest.NewRequest(http.MethodGet, "/p/"+game.HeroID(context.Background(), st, "net|alice"), nil)
 	New(st).Handler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("char page status = %d; want 200", rr.Code)
@@ -135,7 +134,7 @@ func TestCharPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	rr = httptest.NewRecorder()
-	New(st).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/p/"+url.PathEscape("net|alice"), nil))
+	New(st).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/p/"+game.HeroID(context.Background(), st, "net|alice"), nil))
 	body := rr.Body.String()
 	for _, want := range []string{"alice", "level", "abilities", "STR", "equipment", "back to the realm",
 		"recent", "slew a goblin"} {
@@ -146,7 +145,7 @@ func TestCharPage(t *testing.T) {
 
 	// An unknown character is a 404.
 	rr2 := httptest.NewRecorder()
-	New(st).Handler().ServeHTTP(rr2, httptest.NewRequest(http.MethodGet, "/p/"+url.PathEscape("net|ghost"), nil))
+	New(st).Handler().ServeHTTP(rr2, httptest.NewRequest(http.MethodGet, "/p/"+game.HeroID(context.Background(), st, "net|ghost"), nil))
 	if rr2.Code != http.StatusNotFound {
 		t.Fatalf("unknown char = %d; want 404", rr2.Code)
 	}
@@ -232,7 +231,7 @@ func TestCharPageShowsItemAffixes(t *testing.T) {
 	_ = st.HSet(ctx, "rpg:p:net|alice", "af:weapon", 1<<0|1<<2) // vampiric + keen
 
 	rr := httptest.NewRecorder()
-	New(st).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/p/net%7Calice", nil))
+	New(st).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/p/"+game.HeroID(ctx, st, "net|alice"), nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d; want 200", rr.Code)
 	}

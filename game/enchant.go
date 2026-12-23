@@ -58,12 +58,12 @@ func (m *Manager) enchant(msg chat.Message, fields []string) {
 			m.bumpStat("legendaries", 1)
 		}
 
-		line := fmt.Sprintf("✨ %s enchants their %s to %s", msg.Nick, slot, rarityName(cur+1))
+		line := fmt.Sprintf(" enchants their %s to %s", slot, rarityName(cur+1))
 		if newName != "" {
 			line += " — “" + newName + "”"
 		}
 		line += affixSuffix(afx)
-		m.record(line + "!") // feed-worthy; the town service Says the return value
-		return line + fmt.Sprintf(" for %dg.", cost)
+		m.record("✨ " + m.publicName(p) + line + "!") // feed-worthy; the town service Says the return value
+		return "✨ " + msg.Nick + line + fmt.Sprintf(" for %dg.", cost)
 	})
 }
