@@ -125,6 +125,9 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 			wc.Interval.D(), wc.BaseTTL.D(), wc.QuestInterval.D(), wc.QuestDuration.D(),
 			log.With("world", wc.ID))
 		g.SetRuleset(rules)
+		if cfg.HTTP.PublicURL != "" {
+			g.SetGuide(strings.TrimRight(cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")
+		}
 		w := &World{ID: wc.ID, Game: g, Store: scoped, accounts: accts}
 		if rules.Name() == "stream" {
 			w.activity = presence.NewActivity(cfg.Presence.ChatActivityWindow.D(), time.Now)

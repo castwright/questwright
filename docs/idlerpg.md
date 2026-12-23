@@ -29,8 +29,9 @@ about it. Everything below happens on its own.
 - [Admin / Dungeon-Master controls](#admin--dungeon-master-controls)
 - [Running questwright](#running-questwright)
 
-The full command list is in [commands.md](commands.md), or type **`!rpg help`** in
-channel (the play page links it as **How to play**).
+The full command list is under **How to play** on the play page
+(`/w/<id>/#help`), or type **`!rpg help`** in channel. With `http.public_url` set,
+that links the page.
 
 ---
 
@@ -150,7 +151,7 @@ one-line summary (and your title).
   more of them, and each is stronger on a rarer item, so where an affix sits matters
   as much as having it. Enchanting can awaken a new property as the item ascends (up
   to four per item). Affixes travel with an item into your stash and show on
-  `!rpg items`, your character page, and the `/help` catalog.
+  `!rpg items`, your character page, and **How to play**.
 - **Guild raids.** A guild can spend its vault (`!rpg guild raid`, 1000g) to summon
   a champion **only that guild may fight**. Every guildmate present chips damage each
   tick; slay it and the spoils split among everyone who struck it, the biggest
