@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.1](https://github.com/castwright/questwright/compare/v0.18.0...v0.18.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **game:** keep a hero's linked accounts private ([0d5395b](https://github.com/castwright/questwright/commit/0d5395b5188c8709c298ce76f77ccb89a2b2b0f2))
+* **game:** keep a hero's linked accounts private ([51a1947](https://github.com/castwright/questwright/commit/51a1947894734faace78e3b6b8f3689470a3d4a7))
+
 ## [0.18.0](https://github.com/castwright/questwright/compare/v0.17.0...v0.18.0) (2026-12-23)
 
 
