@@ -128,6 +128,9 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 			return nil, fmt.Errorf("world %s: can't read the store: %w", wc.ID, err)
 		}
 		g.SetRuleset(rules)
+		if cfg.HTTP.PublicURL != "" {
+			g.SetGuide(strings.TrimRight(cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")
+		}
 		w := &World{ID: wc.ID, Game: g, Store: scoped, accounts: accts}
 		if rules.Name() == "stream" {
 			w.activity = presence.NewActivity(cfg.Presence.ChatActivityWindow.D(), time.Now)

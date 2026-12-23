@@ -88,6 +88,8 @@ type Manager struct {
 	rmu sync.Mutex
 	rng *rand.Rand
 
+	guide string // where the full command guide is, "" when unknown
+
 	rules Ruleset // what chatting, leaving and stream events do in this world
 
 	pub pubHook // structured events for the live API
@@ -166,6 +168,10 @@ func (m *Manager) Interval() time.Duration { return m.interval }
 // SetAuthz wires an admin-authorization predicate, enabling the privileged !rpg
 // verbs (pause/resume/push/hog). Without it those commands are inert.
 func (m *Manager) SetAuthz(fn func(chat.Message) bool) { m.authz = fn }
+
+// SetGuide sets the link !rpg help gives for the full guide. Without one it says
+// where to look.
+func (m *Manager) SetGuide(url string) { m.guide = url }
 
 // authorized reports whether the sender may run privileged !rpg commands.
 func (m *Manager) authorized(msg chat.Message) bool {

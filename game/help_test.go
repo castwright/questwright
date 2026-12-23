@@ -9,7 +9,7 @@ func TestHelpListsCommands(t *testing.T) {
 	m, r, _ := newMgr()
 	m.Handle(chanMsg("alice", "!rpg help"))
 	joined := strings.Join(r.lines, "\n")
-	for _, want := range []string{"!rpg status", "!rpg duel", "quaff", "/help"} {
+	for _, want := range []string{"!rpg status", "!rpg duel", "quaff", "How to play"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("help missing %q in:\n%s", want, joined)
 		}
@@ -17,6 +17,15 @@ func TestHelpListsCommands(t *testing.T) {
 	// a non-admin must NOT see the admin verbs
 	if strings.Contains(joined, "reset all yes") {
 		t.Fatalf("non-admin help leaked admin verbs:\n%s", joined)
+	}
+}
+
+func TestHelpLinksTheGuide(t *testing.T) {
+	m, r, _ := newMgr()
+	m.SetGuide("https://game.example/w/default/#help")
+	m.Handle(chanMsg("alice", "!rpg help"))
+	if !strings.HasSuffix(r.last(), "→ https://game.example/w/default/#help") {
+		t.Fatalf("last line = %q; want the guide's address", r.last())
 	}
 }
 

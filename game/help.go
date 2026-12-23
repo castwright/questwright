@@ -87,7 +87,7 @@ func helpLine(g HelpGroup) string {
 }
 
 // help answers !rpg help in-channel: a terse command list (admins also see the
-// privileged verbs), and a pointer to the full guide on the web dashboard.
+// privileged verbs), and a pointer to the full guide on the web.
 func (m *Manager) help(msg chat.Message) {
 	for _, g := range CommandHelp() {
 		m.out.Say(msg.Network, msg.Channel, helpLine(g))
@@ -95,5 +95,9 @@ func (m *Manager) help(msg chat.Message) {
 	if m.authorized(msg) {
 		m.out.Say(msg.Network, msg.Channel, helpLine(AdminHelp()))
 	}
-	m.out.Say(msg.Network, msg.Channel, "full guide (with what each command does) on the web dashboard → /help")
+	where := m.guide
+	if where == "" {
+		where = "How to play, at the bottom of this world's web page"
+	}
+	m.out.Say(msg.Network, msg.Channel, "full guide (with what each command does) → "+where)
 }
