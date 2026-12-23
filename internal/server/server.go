@@ -37,6 +37,7 @@ type World struct {
 
 	accounts *account.Manager
 	activity *presence.Activity // chat-activity presence; nil in classic worlds
+	present  *presence.Union    // what chat activity and channel lists agree on; nil in classic worlds
 	watch    *watch             // stream state for the heartbeat; nil in classic worlds
 	live     *live.API          // the world's JSON + SSE API
 }
@@ -127,6 +128,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		w := &World{ID: wc.ID, Game: g, Store: scoped, accounts: accts}
 		if rules.Name() == "stream" {
 			w.activity = presence.NewActivity(cfg.Presence.ChatActivityWindow.D(), time.Now)
+			w.present = presence.NewUnion(g)
 			w.watch = newWatch(wc, cfg.adapterTypes())
 			if w.watch.strict {
 				g.RequireTab(w.watch.needsChatters)
@@ -247,7 +249,7 @@ func (s *Server) Run(ctx context.Context) error {
 		wg.Go(func() { tickLoop(ctx, w.Game.Interval(), w.Game.Tick) })
 		wg.Go(func() { _ = w.live.Run(ctx) })
 		if w.activity != nil {
-			wg.Go(func() { _ = w.activity.Run(ctx, w.Game) })
+			wg.Go(func() { _ = w.activity.Run(ctx, w.chatSink()) })
 		}
 	}
 	wg.Go(func() { _ = s.heartbeat.Run(ctx) })

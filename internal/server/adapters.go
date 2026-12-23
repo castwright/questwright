@@ -63,7 +63,7 @@ func (h *hub) Presence(channel string) presence.Sink {
 	if w == nil {
 		return nopSink{}
 	}
-	sink := networkSink{sink: w.Game, network: h.name}
+	sink := networkSink{sink: w.listSink(bindingKey(h.name, channel)), network: h.name}
 	if w.watch != nil && w.watch.needsChatters(h.name) {
 		return chattersSink{Sink: sink, w: w.watch, key: bindingKey(h.name, channel)}
 	}
@@ -85,6 +85,9 @@ func (h *hub) Rename(oldNick, newNick string) {
 	ev := event.Event{Kind: event.Nick, Network: h.name, Nick: oldNick, Text: newNick}
 	for _, w := range h.s.networkWorlds[h.name] {
 		w.Game.OnNick(ev)
+		if w.present != nil {
+			w.present.Rename(h.name, oldNick, newNick, chatSource)
+		}
 	}
 }
 

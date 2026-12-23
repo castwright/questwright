@@ -17,6 +17,22 @@ var platformsWithStreams = map[string]bool{"twitch": true, "youtube": true, "kic
 // worldChannel is one of a world's bindings, with its adapter's type.
 type worldChannel struct{ network, channel, platform string }
 
+// chatSource names chat activity among a world's presence sources.
+const chatSource = "chat"
+
+// chatSink is where a stream world's chat activity goes.
+func (w *World) chatSink() presence.Sink { return w.present.From(chatSource) }
+
+// listSink is where one channel's member or chatters list goes. In a stream
+// world it shares the say with chat activity; in classic, being in the channel
+// is all there is.
+func (w *World) listSink(channelKey string) presence.Sink {
+	if w.present == nil {
+		return w.Game
+	}
+	return w.present.From("list:" + channelKey)
+}
+
 // watch is what a stream world knows about being watched: which of its
 // channels are live, and in a strict world, who Twitch says is in chat.
 type watch struct {
