@@ -48,6 +48,22 @@ jobs:
         with:
           version: v2.16.0
 
+  # The play client in a real headless Chrome, which the runner image ships with.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet -tags browser ./internal/server
+      # Ubuntu 24.04 blocks the user namespaces Chrome's sandbox is built on, and Chrome
+      # won't start without its sandbox. Allow them on this throwaway runner, so the tests
+      # don't need --no-sandbox.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: go test -race -tags browser -run TestBrowser -v -timeout 5m ./internal/server
+
   # The same tests on the other systems and CPUs the binaries ship for.
   go-other-os:
     runs-on: ${{ matrix.os }}

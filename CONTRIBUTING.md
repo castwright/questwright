@@ -19,6 +19,8 @@ golangci-lint run
 
 CI also runs gofmt, a `go mod tidy` check, `go vet`, govulncheck, and the tests on Windows, macOS and arm64 Linux. Run the three above before you push and CI rarely surprises you.
 
+Changing the play client? Its browser tests need Chrome or Chromium installed, so they sit behind a build tag — `go test -tags browser -run TestBrowser ./internal/server`. They take a few seconds.
+
 ## Commits
 
 Every commit needs two things. CI checks both on every PR.
