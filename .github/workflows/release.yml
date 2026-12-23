@@ -149,7 +149,7 @@ jobs:
           TAGS: ${{ steps.tags.outputs.tags }}
           UPLOAD: ${{ inputs.upload }}
         run: |
-          args=(--platform linux/amd64,linux/arm64
+          args=(--platform "linux/amd64,linux/arm64"
             --label "org.opencontainers.image.version=${TAG#v}"
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)")
           for t in $TAGS; do args+=(-t "$IMAGE:$t"); done
