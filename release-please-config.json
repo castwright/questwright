@@ -9,6 +9,16 @@
       "package-name": "questwright",
       "initial-version": "0.1.0",
       "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "deploy/compose/compose.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "deploy/kustomize/base/questwright.yaml"
+        }
+      ],
       "changelog-sections": [
         {
           "type": "feat",

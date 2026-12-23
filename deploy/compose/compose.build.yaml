@@ -1,0 +1,7 @@
+# Runs an image built from this checkout instead of a published one:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  questwright:
+    image: questwright:local
+    build: ../..
