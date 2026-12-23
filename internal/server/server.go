@@ -41,6 +41,12 @@ type World struct {
 	present  *presence.Union    // what chat activity and channel lists agree on; nil in classic worlds
 	watch    *watch             // stream state for the heartbeat; nil in classic worlds
 	live     *live.API          // the world's JSON + SSE API
+
+	// For stream overlays; all empty without a stream token.
+	streamToken string
+	idKey       []byte            // hashes hero keys into overlay IDs
+	netPlatform map[string]string // network → adapter type
+	boundTo     map[string]bool   // adapter types this world has a channel on
 }
 
 // Server runs every configured world and every chat adapter feeding them.
@@ -110,6 +116,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		s.adapters = append(s.adapters, namedAdapter{name: ac.Name, a: a})
 	}
 	platforms := cfg.adapterTypes()
+	streamTokens := map[string]string{} // token → its world
 	shared := func(network string) bool { return platformsWithSharedNicks[platforms[network]] }
 	for _, wc := range cfg.Worlds {
 		rules, err := game.RulesetByName(wc.Ruleset)
@@ -145,6 +152,10 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 			}
 			s.heartbeat.AddWorld(w.ID, tabSink{w}, w.gate)
 		}
+		if err := w.setupOverlay(wc, platforms, streamTokens); err != nil {
+			_ = base.Close()
+			return nil, err
+		}
 		s.worlds = append(s.worlds, w)
 		s.byID[wc.ID] = w
 		for _, b := range wc.Channels {
@@ -166,6 +177,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		lc := live.Config{
 			World: w.ID, Store: w.Store, Game: w.Game, Viewer: s.viewer(), Beat: s.heartbeat.Beat,
 			Stream: w.streamInfo, TrustForwarded: cfg.HTTP.TrustForwarded, Log: log.With("world", w.ID),
+			StreamToken: w.streamToken, IDKey: w.idKey, Chatters: w.chatters,
 		}
 		if w.watch != nil {
 			lc.Enlist = w.enlist
@@ -204,6 +216,7 @@ func (s *Server) deliverTo(w *World, msg chat.Message) {
 	if w.accounts.Handle(msg) {
 		return
 	}
+	w.sawLogin(msg)
 	if w.activity != nil {
 		w.activity.Observe(msg)
 	}

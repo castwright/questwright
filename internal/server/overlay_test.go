@@ -1,0 +1,223 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/store"
+)
+
+const testStreamToken = "test-stream-token-0123456789"
+
+type overlayHero struct {
+	Name string
+	Chat []struct{ Platform, UserID, Login string }
+}
+
+func getOverlay(t *testing.T, web *httptest.Server, world, token string) (int, string, []overlayHero) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, web.URL+"/w/"+world+"/api/overlay", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	var raw struct {
+		Heroes []struct {
+			Name string
+			Chat []struct {
+				Platform string
+				UserID   string `json:"user_id"`
+				Login    string
+			}
+		}
+	}
+	_ = json.Unmarshal(body, &raw)
+	var out []overlayHero
+	for _, h := range raw.Heroes {
+		o := overlayHero{Name: h.Name}
+		for _, c := range h.Chat {
+			o.Chat = append(o.Chat, struct{ Platform, UserID, Login string }{c.Platform, c.UserID, c.Login})
+		}
+		out = append(out, o)
+	}
+	return resp.StatusCode, string(body), out
+}
+
+// overlayServer has a Twitch and YouTube world with a token, and a Discord
+// world without one.
+func overlayServer(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	t.Setenv("TEST_STREAM_TOKEN", testStreamToken)
+	cfg := testConfig("stream", "stream")
+	cfg.Adapters = []AdapterConfig{{Name: "tw", Type: "twitch"}, {Name: "yt", Type: "youtube"}, {Name: "dis", Type: "discord"}}
+	cfg.Worlds[0].StreamTokenEnv = "TEST_STREAM_TOKEN"
+	cfg.Worlds[0].Channels = []ChannelBinding{{Network: "tw", Channel: "streamer"}, {Network: "yt", Channel: "UCx"}}
+	cfg.Worlds[1].Channels = []ChannelBinding{{Network: "dis", Channel: "9"}}
+	types := adapter.Types{}
+	for _, typ := range []string{"twitch", "youtube", "discord"} {
+		types[typ] = fakeTypes(map[string]*fakeAdapter{"tw": newFake(), "yt": newFake(), "dis": newFake()})["fake"]
+	}
+	srv, err := New(cfg, types, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	web := httptest.NewServer(srv.Handler())
+	t.Cleanup(web.Close)
+	return srv, web
+}
+
+func playsAs(srv *Server, network, channel, nick, id string) {
+	(&hub{s: srv, name: network, log: quietLog()}).Deliver(chat.Message{Channel: channel, Nick: nick, Account: id, Text: "!rpg"})
+}
+
+// linkForTest links a platform identity to acct the way the web flow does.
+func linkForTest(srv *Server, acct, id string) error {
+	ctx := context.Background()
+	m := srv.World("default").accounts
+	p, err := m.PlanLink(ctx, acct, id)
+	if err != nil {
+		return err
+	}
+	return m.Link(ctx, p)
+}
+
+func TestOverlayNamesTheChatters(t *testing.T) {
+	srv, web := overlayServer(t)
+	playsAs(srv, "tw", "streamer", "Bob_TV", "1234")
+	playsAs(srv, "yt", "UCx", "Carol C", "UCcarol")
+
+	code, body, heroes := getOverlay(t, web, "default", testStreamToken)
+	if code != http.StatusOK || len(heroes) != 2 {
+		t.Fatalf("%d %s; want two heroes", code, body)
+	}
+	for _, h := range heroes {
+		if len(h.Chat) != 1 {
+			t.Fatalf("%s's chatters = %+v; want one", h.Name, h.Chat)
+		}
+		c := h.Chat[0]
+		switch h.Name {
+		case "Bob_TV":
+			if c.Platform != "twitch" || c.UserID != "1234" || c.Login != "bob_tv" {
+				t.Errorf("Bob = %+v", c)
+			}
+		case "Carol C": // display names aren't unique, so there's no login to give
+			if c.Platform != "youtube" || c.UserID != "UCcarol" || c.Login != "" {
+				t.Errorf("Carol = %+v", c)
+			}
+		default:
+			t.Errorf("unexpected hero %q", h.Name)
+		}
+	}
+
+	playsAs(srv, "tw", "streamer", "bobby", "1234") // renamed
+	if _, body, _ := getOverlay(t, web, "default", testStreamToken); !strings.Contains(body, `"login":"bobby"`) {
+		t.Errorf("after a rename: %s", body)
+	}
+}
+
+// A linked hero shows only what this world's own chats could: not that the
+// same person is on Discord too, and not the account it's kept under.
+func TestOverlayKeepsOtherLinksPrivate(t *testing.T) {
+	srv, web := overlayServer(t)
+	w := srv.World("default")
+	const acct = "secret-account"
+	for _, id := range []string{"twitch|1234", "youtube|UCbob", "discord|777"} {
+		if err := linkForTest(srv, acct, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	playsAs(srv, "tw", "streamer", "bob", "1234")
+	if !w.Game.IsOnline(acct) {
+		t.Fatalf("online = %v; want the linked hero", w.Game.Online())
+	}
+	_, body, heroes := getOverlay(t, web, "default", testStreamToken)
+	if len(heroes) != 1 || len(heroes[0].Chat) != 2 {
+		t.Fatalf("%s; want one hero with a Twitch and a YouTube chatter", body)
+	}
+	for _, private := range []string{acct, "discord", "777"} {
+		if strings.Contains(body, private) {
+			t.Errorf("%q got out: %s", private, body)
+		}
+	}
+}
+
+// A name picked on the web isn't a Twitch login: taking it for one would put
+// their hero on whoever really has it.
+func TestOverlayDoesNotTrustWebNames(t *testing.T) {
+	srv, web := overlayServer(t)
+	w := srv.World("default")
+	w.Game.Enlist("twitch|666", "tw", "famous_streamer")
+	w.Game.PresentHero("twitch|666", "tw", "streamer")
+	_, body, heroes := getOverlay(t, web, "default", testStreamToken)
+	if len(heroes) != 1 || len(heroes[0].Chat) != 1 || heroes[0].Chat[0].Login != "" {
+		t.Fatalf("%s; want the hero with no login", body)
+	}
+}
+
+func TestOverlayTokenIsPerWorld(t *testing.T) {
+	_, web := overlayServer(t)
+	if code, _, _ := getOverlay(t, web, "other", testStreamToken); code != http.StatusNotFound {
+		t.Errorf("a world with no token = %d; want 404", code)
+	}
+	if code, _, _ := getOverlay(t, web, "default", "nope"); code != http.StatusUnauthorized {
+		t.Errorf("wrong token = %d; want 401", code)
+	}
+}
+
+func TestStreamTokenMustBeSetAndLong(t *testing.T) {
+	for _, val := range []string{"", "short"} {
+		t.Setenv("TEST_STREAM_TOKEN", val)
+		cfg := testConfig("stream")
+		cfg.Worlds[0].StreamTokenEnv = "TEST_STREAM_TOKEN"
+		if _, err := New(cfg, nil, quietLog()); err == nil || !strings.Contains(err.Error(), "TEST_STREAM_TOKEN") || (val != "" && strings.Contains(err.Error(), val)) {
+			t.Errorf("token %q: err = %v; want one naming the variable, not its value", val, err)
+		}
+	}
+}
+
+// A Twitch login can be renamed away and picked up by someone else. Only its
+// latest wearer gets to be matched by it.
+func TestOverlayLoginMovesToItsNewOwner(t *testing.T) {
+	srv, web := overlayServer(t)
+	playsAs(srv, "tw", "streamer", "bob", "1234")
+	playsAs(srv, "tw", "streamer", "bob", "5678")
+	srv.World("default").Game.PresentHero("twitch|1234", "tw", "streamer") // still here, in a game tab
+	_, body, heroes := getOverlay(t, web, "default", testStreamToken)
+	if len(heroes) != 2 || strings.Count(body, `"login":"bob"`) != 1 || !strings.Contains(body, `"user_id":"5678","login":"bob"`) {
+		t.Fatalf("%s; want only 5678 as bob", body)
+	}
+}
+
+func TestStreamTokensMustDiffer(t *testing.T) {
+	t.Setenv("TEST_STREAM_TOKEN", testStreamToken)
+	cfg := testConfig("stream", "stream")
+	cfg.Worlds[0].StreamTokenEnv, cfg.Worlds[1].StreamTokenEnv = "TEST_STREAM_TOKEN", "TEST_STREAM_TOKEN"
+	if _, err := New(cfg, nil, quietLog()); err == nil || strings.Contains(err.Error(), testStreamToken) {
+		t.Errorf("err = %v; want a refusal that doesn't show the token", err)
+	}
+}
+
+// Hero IDs have to survive a restart, or every hero on stream would leave and
+// come back.
+func TestOverlayIDKeyIsKept(t *testing.T) {
+	st := store.NewMem()
+	a, err := loadIDKey(context.Background(), st)
+	if err != nil || len(a) != 32 {
+		t.Fatalf("key %x, %v", a, err)
+	}
+	if b, err := loadIDKey(context.Background(), st); err != nil || !bytes.Equal(a, b) {
+		t.Errorf("second load = %x, %v; want the same key", b, err)
+	}
+}

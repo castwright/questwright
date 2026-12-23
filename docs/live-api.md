@@ -6,7 +6,8 @@ changes — no polling, no WebSocket.
 
 Everything here is public except `me`, `heartbeat`, `enlist` and your own hero's sheet on
 the stream, which need a signed-in session (the `qw_session` cookie from
-[sign-in](accounts.md)). With no `login:` configured, nobody is signed in:
+[sign-in](accounts.md)), and [`overlay`](#heroes-for-a-stream-overlay), which
+needs the world's stream token. With no `login:` configured, nobody is signed in:
 `me` is always 401 and streams carry public events only.
 
 ## Snapshots
@@ -54,6 +55,49 @@ that, `429`. A stream that falls 64 events behind is dropped rather than
 buffered — the client reconnects and resumes. Behind one reverse proxy, set
 `http.trust_forwarded: true` so the address limit counts clients, not the
 proxy.
+
+## Heroes for a stream overlay
+
+`GET /api/overlay` tells an overlay who's online and which chatters they are, so
+it can draw someone's avatar as their hero. No public route says that — which
+accounts belong to one person is theirs to share, not ours.
+
+It's off (404) until the world has a stream token. Make one with
+`openssl rand -hex 32`, put it in an environment variable, and name that
+variable:
+
+```yaml
+worlds:
+  - id: default
+    stream_token_env: QUESTWRIGHT_STREAM_TOKEN
+```
+
+Each world needs its own, at least 16 characters long. Send it as a header —
+never in the URL, where it'd end up in logs:
+
+```bash
+curl -H "Authorization: Bearer $QUESTWRIGHT_STREAM_TOKEN" http://localhost:8080/w/default/api/overlay
+```
+
+```json
+{"heroes": [{"id": "9f2c…", "name": "bob", "class": "wizard", "race": "elf",
+  "level": 12, "hp": 80, "max_hp": 95,
+  "chat": [{"platform": "twitch", "user_id": "1234", "login": "bob_tv"}]}]}
+```
+
+- **Online heroes only**, highest level first, 300 at most. `class` and `race`
+  are empty until they pick one.
+- **`id`** stays the same across restarts. It isn't the hero's key.
+- **`chat`** lists their accounts on the platforms this world has a channel on,
+  and no others. It's empty for someone who only plays elsewhere, like IRC.
+- **`login`** is Twitch only: the login they last chatted under here. It's empty
+  until they've chatted with the token set.
+- **Polling.** Send the `ETag` back as `If-None-Match` and you get a `304` when
+  nothing changed. 60 requests a minute per world, then `429`.
+
+**Whoever has the token can see links between accounts.** If a viewer linked
+Twitch and YouTube and your world is on both, `chat` shows both. Give the token to
+your own tools and nobody else, and don't put that link on screen.
 
 ## Making a hero
 

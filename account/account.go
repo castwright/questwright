@@ -66,6 +66,10 @@ func (m *Manager) CloseRegistration(where string) {
 // platforms have stable, global user IDs.
 var platforms = map[string]bool{"twitch": true, "youtube": true, "kick": true, "discord": true}
 
+// IsPlatform reports whether typ has global user IDs, so its identities are
+// the platform and the ID.
+func IsPlatform(typ string) bool { return platforms[typ] }
+
 // PlatformIdentity is the identity key for a platform user ID: the same key a
 // chat message from that user resolves through.
 func PlatformIdentity(typ, id string) string { return strings.ToLower(typ) + "|" + id }
