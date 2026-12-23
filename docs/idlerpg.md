@@ -121,6 +121,9 @@ one-line summary (and your title).
   slows (and takes HP). This is automatic — it just happens on level-up.
 - **Trading.** Share the wealth: `!rpg give <name> <amount>` hands gold to another
   player, and `!rpg give <name> item <#>` passes a stashed item into their stash.
+  `<name>` is the name you see in chat, `@` or not, with `_` for any spaces.
+  Someone online by that name wins; if two heroes who are away share it, the bot
+  lists their full keys and you give to one of those.
   A straight transfer — help a friend or hand down gear.
 - **Duels.** `!rpg duel <name>` challenges a present player to a friendly
   best-of-three spar — effective power (gear + alignment + class) plus luck. It's

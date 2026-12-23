@@ -135,7 +135,7 @@ func (m *Manager) bestiaryStatus(msg chat.Message, fields []string) string {
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
 	if len(fields) >= 3 {
 		name = fields[2]
-		pkey = m.resolve(msg.Network, "", name)
+		pkey = m.lookup(ctx, msg.Network, name)
 	}
 	if s, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(s) == 0 {
 		return name + " isn't playing. !rpg to start the grind."

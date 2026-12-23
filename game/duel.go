@@ -36,7 +36,7 @@ func (m *Manager) onlineByNick(network, nick string) (player, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, p := range m.online {
-		if p.network == network && strings.EqualFold(p.nick, nick) {
+		if p.network == network && foldNick(p.nick) == foldNick(nick) {
 			return p, true
 		}
 	}
