@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/castwright/questwright/compare/v0.13.1...v0.14.0) (2026-12-23)
+
+
+### Features
+
+* **store:** SQLite backend ([d7ab516](https://github.com/castwright/questwright/commit/d7ab516897a6cbea7df6c35d3c12107485feac55))
+
 ## [0.13.1](https://github.com/castwright/questwright/compare/v0.13.0...v0.13.1) (2026-12-23)
 
 
