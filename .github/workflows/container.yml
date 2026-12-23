@@ -58,9 +58,10 @@ jobs:
           test "$(docker inspect -f '{{.State.ExitCode}}' qw)" = 0
       - name: Size
         run: |
-          disk=$(docker image inspect -f '{{.Size}}' questwright:ci)
+          # Not `docker image inspect`: what its Size counts depends on the image store.
+          disk=$(docker export qw | wc -c)
           pull=$(docker save questwright:ci | gzip | wc -c)
-          echo "${{ matrix.arch }}: $((disk / 1000000)) MB on disk, about $((pull / 1000000)) MB to pull" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "${{ matrix.arch }}: $((disk / 1000000)) MB unpacked, about $((pull / 1000000)) MB to pull" | tee -a "$GITHUB_STEP_SUMMARY"
       # How a published image would be built: one machine, both CPUs.
       - name: Cross-build for ${{ matrix.other }}
         env:
@@ -129,6 +130,18 @@ jobs:
           docker compose down
           docker compose up -d --wait --wait-timeout 120
           test -n "$(docker compose exec -T redis redis-cli --scan --pattern 'questwright:*smoketest*')"
+      # A reboot starts both containers with no regard for depends_on.
+      - name: The server waits for Redis
+        run: |
+          docker compose stop
+          docker start questwright-questwright-1
+          sleep 5
+          docker logs --since 5s questwright-questwright-1 | grep -F "waiting for redis"
+          if curl -fsS --max-time 2 http://127.0.0.1:8080/healthz; then
+            echo "It started without Redis."; exit 1
+          fi
+          docker start questwright-redis-1
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
       - name: Back up, lose everything, restore
         run: |
           docker compose stop questwright
