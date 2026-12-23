@@ -313,6 +313,10 @@ the leaderboard. It updates live.
 - **Two tabs, one hero.** The newest tab counts. The older one says so and
   offers to take over.
 - **Play on IRC too** gives you a one-time code that links your nick.
+- **How to play**, **Hall of Fame** and **Bestiary** open from the bottom of the
+  page: every command (same source as `!rpg help`), the top heroes and guilds,
+  and which foes the realm has met. Each has its own link — `#help`, `#hall`,
+  `#bestiary` — so you can paste one in chat.
 
 It works on phones, stops moving if your system asks for reduced motion, and
 needs nothing installed. The sprites are placeholders, listed with their license

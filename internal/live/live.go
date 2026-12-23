@@ -36,6 +36,7 @@ const (
 	inboxSize            = 1024
 	boardSize            = 25
 	mapLimit             = 200
+	hallSize             = 10
 )
 
 // Viewer is who is asking: their account (which is also their hero's key) and
@@ -274,6 +275,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hero/{key}", a.hero)
 	mux.HandleFunc("GET /api/boards", a.boards)
 	mux.HandleFunc("GET /api/world", a.world)
+	mux.HandleFunc("GET /api/help", a.help)
+	mux.HandleFunc("GET /api/hall", a.hall)
+	mux.HandleFunc("GET /api/bestiary", a.bestiary)
 	mux.HandleFunc("GET /api/stream", a.stream)
 	if a.c.Beat != nil {
 		mux.HandleFunc("POST /api/heartbeat", a.heartbeat)
@@ -379,6 +383,69 @@ func (a *API) boards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"levels": top})
+}
+
+type helpView struct {
+	Groups     []game.HelpGroup `json:"groups"` // what !rpg help lists
+	Admin      game.HelpGroup   `json:"admin"`  // only the bot's admins can use these
+	Classes    []game.ClassInfo `json:"classes"`
+	Races      []game.RaceInfo  `json:"races"`
+	Pets       []game.PetInfo   `json:"pets"`
+	Alignments []string         `json:"alignments"`
+	Affixes    []game.HelpItem  `json:"affixes"`
+}
+
+func (a *API) help(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, helpView{
+		Groups: game.CommandHelp(), Admin: game.AdminHelp(),
+		Classes: game.Classes(), Races: game.Races(), Pets: game.Pets(),
+		Alignments: game.Alignments(), Affixes: game.Affixes(),
+	})
+}
+
+type hallView struct {
+	Boards []game.HallBoard `json:"boards"`
+	Guilds []game.GuildView `json:"guilds"` // by their members' summed levels
+}
+
+func (a *API) hall(w http.ResponseWriter, r *http.Request) {
+	boards, err := game.ReadHall(r.Context(), a.c.Store, hallSize)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	guilds, err := game.ReadGuilds(r.Context(), a.c.Store)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	if guilds == nil {
+		guilds = []game.GuildView{}
+	}
+	writeJSON(w, http.StatusOK, hallView{Boards: boards, Guilds: guilds})
+}
+
+type bestiaryView struct {
+	Seen    int                  `json:"seen"`
+	Total   int                  `json:"total"`
+	Entries []game.BestiaryEntry `json:"entries"` // nameless until someone slays one
+}
+
+func (a *API) bestiary(w http.ResponseWriter, r *http.Request) {
+	entries, err := game.ReadBestiary(r.Context(), a.c.Store)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	out := bestiaryView{Total: len(entries), Entries: entries}
+	for i := range entries {
+		if entries[i].Kills > 0 {
+			out.Seen++
+		} else {
+			entries[i].Name = "" // unmet: don't give it away
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 type worldView struct {

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -249,6 +250,72 @@ func TestSnapshots(t *testing.T) {
 	}
 	if len(w.Online) != 1 || w.Online[0].Key != "net|alice" || len(w.Feed) == 0 || w.LastID == 0 {
 		t.Fatalf("world = %+v", w)
+	}
+}
+
+func decode[T any](t *testing.T, resp *http.Response) T {
+	t.Helper()
+	var v T
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// The page's command reference is whatever !rpg help lists.
+func TestHelp(t *testing.T) {
+	h := decode[helpView](t, newRig(t, nil).get(t, "/api/help", ""))
+	if !reflect.DeepEqual(h.Groups, game.CommandHelp()) || !reflect.DeepEqual(h.Admin, game.AdminHelp()) {
+		t.Errorf("commands differ from the game's: %+v", h)
+	}
+	if !reflect.DeepEqual(h.Classes, game.Classes()) || !reflect.DeepEqual(h.Races, game.Races()) ||
+		!reflect.DeepEqual(h.Pets, game.Pets()) || !reflect.DeepEqual(h.Alignments, game.Alignments()) ||
+		!reflect.DeepEqual(h.Affixes, game.Affixes()) {
+		t.Errorf("character options differ from the game's: %+v", h)
+	}
+}
+
+func TestHall(t *testing.T) {
+	r := newRig(t, nil)
+	resp := r.get(t, "/api/hall", "")
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "null") {
+		t.Fatalf("empty hall = %d %s; want empty lists", resp.StatusCode, body)
+	}
+	r.enroll("alice")
+	r.g.Tick()
+	h := decode[hallView](t, r.get(t, "/api/hall", ""))
+	if len(h.Boards) != 5 || h.Boards[0].Title != "Level" || len(h.Boards[0].Rows) != 1 || h.Boards[0].Rows[0].Key != "net|alice" {
+		t.Fatalf("hall = %+v", h)
+	}
+}
+
+// Foes nobody has slain stay a surprise, in the JSON too.
+func TestBestiary(t *testing.T) {
+	st := store.Scoped(store.NewMem(), store.DefaultWorld)
+	r := newRig(t, func(c *Config) { c.Store = st })
+	all, err := game.ReadBestiary(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	met := all[0].Name
+	if _, err := st.HIncr(context.Background(), "rpg:bt:realm", met, 3); err != nil {
+		t.Fatal(err)
+	}
+	b := decode[bestiaryView](t, r.get(t, "/api/bestiary", ""))
+	if b.Seen != 1 || b.Total != len(all) || len(b.Entries) != len(all) {
+		t.Fatalf("seen %d of %d, %d entries; want 1 of %d", b.Seen, b.Total, len(b.Entries), len(all))
+	}
+	for i, e := range b.Entries {
+		if i == 0 && (e.Name != met || e.Kills != 3) {
+			t.Errorf("met foe = %+v; want %s, 3 kills", e, met)
+		}
+		if i > 0 && e.Name != "" {
+			t.Errorf("unmet foe is named: %+v", e)
+		}
 	}
 }
 
