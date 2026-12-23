@@ -41,6 +41,8 @@ jobs:
           curl -fsS http://127.0.0.1:8080/w/default/api/world
       - name: It isn't root
         run: test "$(docker exec qw id -u)" = 65532
+      - name: It carries the licenses of what's in it
+        run: docker exec qw grep -F modernc.org/sqlite /usr/share/licenses/questwright/THIRD_PARTY_NOTICES.txt
       # The runner's curl, trusting only what the image trusts. Any HTTP answer
       # will do; a certificate it can't check fails.
       - name: Its CA certificates cover the platforms
