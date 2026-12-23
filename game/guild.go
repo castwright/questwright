@@ -48,14 +48,14 @@ type guildBook struct {
 
 // GuildView is the dashboard's read-only view of a guild.
 type GuildView struct {
-	Name    string
-	Founder string
-	Members int
-	Level   int64 // summed levels of every member
-	Vault   int64
-	Perks   string // e.g. "swiftness 2, might 1"; empty when none bought
-	Raid    string // the active raid's name; empty when not raiding
-	RaidPct int64  // that raid's remaining HP percentage
+	Name    string `json:"name"`
+	Founder string `json:"founder"`
+	Members int    `json:"members"`
+	Level   int64  `json:"level"` // summed levels of every member
+	Vault   int64  `json:"vault"`
+	Perks   string `json:"perks"`    // e.g. "swiftness 2, might 1"; empty when none bought
+	Raid    string `json:"raid"`     // the active raid's name; empty when not raiding
+	RaidPct int64  `json:"raid_pct"` // that raid's remaining HP percentage
 }
 
 // guildSlug is the lookup form of a guild name: lowercase, spaces collapsed.

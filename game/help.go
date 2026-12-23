@@ -7,26 +7,26 @@ import (
 )
 
 // Command help is defined once here and rendered two ways — the terse in-channel
-// !rpg help, and the full grouped reference on the web dashboard's /help page — so
-// the two can never drift out of sync.
+// !rpg help, and the full grouped reference on the web — so the two can never drift
+// out of sync.
 
 // HelpItem is one command and what it does.
 type HelpItem struct {
-	Cmd  string
-	Desc string
+	Cmd  string `json:"cmd"`
+	Desc string `json:"desc"`
 }
 
 // HelpGroup is a titled set of related commands.
 type HelpGroup struct {
-	Title string
-	Items []HelpItem
+	Title string     `json:"title"`
+	Items []HelpItem `json:"items"`
 }
 
 // CommandHelp returns the public command reference, grouped for display.
 func CommandHelp() []HelpGroup {
 	return []HelpGroup{
 		{"Playing", []HelpItem{
-			{"!rpg", "Enroll, or show your character — then just idle: be present and quiet to level up."},
+			{"!rpg", "Enroll, or show your character — then just idle to level up."},
 			{"!rpg status [name]", "A character sheet — yours, or a named player's."},
 			{"!rpg sheet [name]", "The D&D ability block (STR/DEX/…), HP, gold, kills, draughts."},
 			{"!rpg items (gear)", "Your equipped gear and total power."},

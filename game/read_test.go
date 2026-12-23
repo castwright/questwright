@@ -3,6 +3,8 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/castwright/questwright/store"
@@ -161,5 +163,51 @@ func TestReadRanking(t *testing.T) {
 	byGold, _ := ReadRanking(ctx, st, "gold", 10)
 	if byGold[0].Name != "bob" || byGold[0].Value != 5000 {
 		t.Fatalf("gold ranking wrong: %+v", byGold)
+	}
+}
+
+func TestReadHall(t *testing.T) {
+	st := store.NewMem()
+	ctx := context.Background()
+	hero := func(key string, level, kills, gold, duels, rebirths int64) {
+		t.Helper()
+		for f, v := range map[string]int64{"level": level, "kills": kills, "gold": gold, "duelw": duels, "reb": rebirths} {
+			if err := st.HSet(ctx, sheetKey(key), f, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := st.ZIncr(ctx, boardKey(), key, level); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hero("net|alice", 9, 1, 50, 0, 0)
+	hero("net|bob", 3, 7, 50, 2, 0)
+	hero("net|carol", 0, 4, 0, 5, 0)
+
+	boards, err := ReadHall(ctx, st, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		title string
+		rows  string
+	}{
+		{"Level", "alice 9, bob 3"},
+		{"Kills", "bob 7, carol 4"},
+		{"Gold", "alice 50, bob 50"}, // a tie goes by name
+		{"Duel wins", "carol 5, bob 2"},
+		{"Rebirths", ""}, // nobody has, so nobody's listed
+	}
+	if len(boards) != len(want) {
+		t.Fatalf("got %d boards; want %d", len(boards), len(want))
+	}
+	for i, w := range want {
+		var rows []string
+		for _, r := range boards[i].Rows {
+			rows = append(rows, fmt.Sprintf("%s %d", r.Name, r.Value))
+		}
+		if got := strings.Join(rows, ", "); boards[i].Title != w.title || got != w.rows || boards[i].Rows == nil {
+			t.Errorf("board %d = %s: %q; want %s: %q", i, boards[i].Title, got, w.title, w.rows)
+		}
 	}
 }
