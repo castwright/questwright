@@ -27,10 +27,9 @@ func openRedis(t *testing.T) store.Store {
 }
 
 func TestRedisStore(t *testing.T) {
-	storetest.Run(t, openRedis)
 	var skip []string
 	if os.Getenv("QUESTWRIGHT_TEST_REDIS") == "" {
 		skip = append(skip, "HashOverflowIsAnError") // miniredis wraps around; Redis doesn't
 	}
-	storetest.RunShared(t, openRedis, skip...)
+	storetest.Run(t, openRedis, skip...)
 }
