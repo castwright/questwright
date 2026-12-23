@@ -3,7 +3,8 @@ name: container
 # Builds the image for both CPUs, runs it, and tries the deployments under
 # deploy/ for real: Compose on the runner, the kustomize overlay on a throwaway
 # kind cluster. The steps follow docs/self-hosting.md — change them together.
-# Nothing is pushed anywhere.
+# Everything runs the image built from the PR, bar one check that the published
+# one still starts. Nothing is pushed from here; release.yml does that.
 on:
   pull_request:
   workflow_dispatch:
@@ -64,7 +65,7 @@ jobs:
           disk=$(docker export qw | wc -c)
           pull=$(docker save questwright:ci | gzip | wc -c)
           echo "${{ matrix.arch }}: $((disk / 1000000)) MB unpacked, about $((pull / 1000000)) MB to pull" | tee -a "$GITHUB_STEP_SUMMARY"
-      # How a published image would be built: one machine, both CPUs.
+      # How release.yml builds the published image: one machine, both CPUs.
       - name: Cross-build for ${{ matrix.other }}
         env:
           OTHER: ${{ matrix.other }}
@@ -83,6 +84,8 @@ jobs:
     defaults:
       run:
         working-directory: deploy/compose
+    env:
+      COMPOSE_FILE: compose.yaml:compose.build.yaml
     steps:
       - uses: actions/checkout@v7
       - name: Fill in .env
@@ -92,6 +95,21 @@ jobs:
           sed -i "s|^QUESTWRIGHT_ADMIN_TOKEN=.*|QUESTWRIGHT_ADMIN_TOKEN=$(openssl rand -hex 32)|" .env
       - name: Validate
         run: docker compose config --quiet
+      # What people get without the build file. Right after a release its image
+      # can still be on the way, so a missing one is a notice, not a failure.
+      - name: The published image starts
+        env:
+          COMPOSE_FILE: compose.yaml
+        run: |
+          image=$(docker compose config --format json | jq -r .services.questwright.image)
+          if docker manifest inspect "$image" > /dev/null; then
+            docker compose up -d --wait --wait-timeout 120
+            curl -fsS http://127.0.0.1:8080/healthz
+            docker compose ps --format '{{.Service}} {{.Image}}'
+            docker compose down -v
+          else
+            echo "::notice::$image isn't published yet"
+          fi
       - name: Start
         run: |
           docker compose up -d --build --wait --wait-timeout 120
@@ -184,7 +202,7 @@ jobs:
           kind load docker-image questwright:ci
       - name: Deploy the example
         run: |
-          (cd deploy/kustomize/example && kustomize edit set image questwright=questwright:ci)
+          (cd deploy/kustomize/example && kustomize edit set image ghcr.io/castwright/questwright=questwright:ci)
           kubectl apply -f deploy/kustomize/example/namespace.yaml
           kubectl -n "$NS" create secret generic questwright-secrets \
             --from-literal=REDIS_PASSWORD="$(openssl rand -hex 32)" \

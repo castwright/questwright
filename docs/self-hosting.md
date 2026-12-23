@@ -15,8 +15,9 @@ running.
 - [Backups](#backups)
 - [Upgrades](#upgrades)
 
-**There's no published image yet.** Compose builds one from your checkout. For a
-cluster you build it and push it to a registry of your own.
+Each release publishes an image for amd64 and arm64:
+`ghcr.io/castwright/questwright`. Compose and the cluster setup both pin the
+version they came with.
 
 ## With Docker Compose
 
@@ -39,7 +40,7 @@ Put a copy of the first one somewhere that isn't this machine.
 [Here's why](#the-secrets-key). Then start it:
 
 ```bash
-docker compose up -d --build --wait
+docker compose up -d --wait
 curl http://127.0.0.1:8080/healthz
 ```
 
@@ -64,6 +65,13 @@ Compose doesn't notice a change inside a mounted file, which is what the
 `--force-recreate` is for. IRC and Discord work from here. Twitch, YouTube and Kick
 need a sign-in, and that needs [HTTPS](#behind-https) first.
 
+**Running your own changes.** To build the image from your checkout instead of
+pulling one:
+
+```bash
+docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
+```
+
 **When something's off:** `docker compose logs questwright`. A typo in the config
 stops the server with the line it's on.
 
@@ -87,18 +95,8 @@ memory, not in Redis. Two copies would disagree about it, and both would sign in
 chat. The Deployment uses `Recreate` for the same reason — an upgrade is a few
 seconds of downtime, not an overlap.
 
-1. **Build the image** and push it to a registry your cluster can pull from. Go
-   cross-compiles, so any machine can build for both CPUs. Building for two at
-   once needs a builder that can — `docker buildx create --use` makes one:
-
-   ```bash
-   docker buildx build --platform linux/amd64,linux/arm64 \
-     -t registry.example/questwright:dev --push .
-   ```
-
-2. **Copy `deploy/kustomize/example`** into the repo your cluster runs from. In
-   `kustomization.yaml`, set `images:` to your registry and point the base at a
-   release instead of `../base`:
+1. **Copy `deploy/kustomize/example`** into the repo your cluster runs from. In
+   `kustomization.yaml`, point the base at a release instead of `../base`:
 
    ```yaml
    resources:
@@ -106,9 +104,10 @@ seconds of downtime, not an overlap.
      - https://github.com/castwright/questwright//deploy/kustomize/base?ref=<tag>
    ```
 
-   `config.yaml` is your questwright config. Changing it rolls the pod.
+   The base from a release runs that release's image. `config.yaml` is your
+   questwright config. Changing it rolls the pod.
 
-3. **Make the Secret.** The base expects one called `questwright-secrets`. Its keys
+2. **Make the Secret.** The base expects one called `questwright-secrets`. Its keys
    become the environment variables your config names, so platform secrets go here
    too. `REDIS_PASSWORD` is the one it can't start without:
 
@@ -120,7 +119,7 @@ seconds of downtime, not an overlap.
      --from-literal=QUESTWRIGHT_ADMIN_TOKEN="$(openssl rand -hex 32)"
    ```
 
-4. **Apply it**, from your copy of the overlay:
+3. **Apply it**, from your copy of the overlay:
 
    ```bash
    kubectl apply -k .
@@ -133,6 +132,25 @@ seconds of downtime, not an overlap.
 Changing the Secret doesn't restart anything. Changed a platform secret? Run
 `kubectl -n questwright rollout restart deployment/questwright`. Changed
 `REDIS_PASSWORD`? Restart `statefulset/questwright-redis` first, then the server.
+
+### With your own image
+
+Go cross-compiles, so any machine can build for both CPUs. Building for two at
+once needs a builder that can — `docker buildx create --use` makes one:
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t registry.example/questwright:dev --push .
+```
+
+Then swap it in from your overlay's `kustomization.yaml`:
+
+```yaml
+images:
+  - name: ghcr.io/castwright/questwright
+    newName: registry.example/questwright
+    newTag: dev
+```
 
 ### With Flux
 
@@ -294,15 +312,18 @@ Read the [changelog](../CHANGELOG.md), take a backup, then move to the new tag.
 ```bash
 git fetch --tags
 git checkout <tag>
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
 
 If you've edited `questwright.yaml`, commit it to a branch of your own or keep it
 outside the checkout and change the path in `compose.yaml` — otherwise git
 stops the checkout when a release touches the same file.
 
-**On a cluster:** build and push the new tag, then change it in both places in your
-overlay — `newTag` and the base's `?ref=`.
+**On a cluster:** change the base's `?ref=` in your overlay. The image version
+comes with it.
+
+A release's image shows up a few minutes after its tag. If the pull fails right
+after a release, give it ten.
 
 Either way the server is gone for a few seconds. Everyone's hero is safe in Redis,
 and viewers come back online by themselves as their tabs reconnect and chat

@@ -10,11 +10,6 @@ resources:
   - namespace.yaml
   - ../base
 
-images:
-  - name: questwright
-    newName: registry.example/questwright
-    newTag: dev
-
 configMapGenerator:
   - name: questwright-config
     behavior: replace

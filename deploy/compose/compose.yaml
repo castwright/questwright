@@ -1,16 +1,17 @@
 # questwright and its Redis. From this directory:
 #
 #   cp .env.example .env      # then fill it in
-#   docker compose up -d --build
+#   docker compose up -d
+#
+# To build the image from this checkout instead, see compose.build.yaml.
 #
 # The walkthrough is docs/self-hosting.md.
 name: questwright
 
 services:
   questwright:
-    # No published image yet, so Compose builds one from this checkout.
-    image: ${QUESTWRIGHT_IMAGE:-questwright:local}
-    build: ../..
+    # The release this checkout is (or on main, the last one). Releases bump it.
+    image: ${QUESTWRIGHT_IMAGE:-ghcr.io/castwright/questwright:0.14.1} # x-release-please-version
     restart: unless-stopped
     depends_on:
       redis:
