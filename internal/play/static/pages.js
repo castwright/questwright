@@ -52,7 +52,7 @@ function hall(d, { me, open }) {
 
 function bestiary(d) {
   return [
-    el('p', { class: 'pitch' }, `${num(d.seen)} of ${num(d.total)} species met in this realm.`),
+    el('p', { class: 'pitch' }, `${num(d.seen)} of ${num(d.total)} foes met in this realm.`),
     el('ul', { class: 'beasts' }, d.entries.map((e) => el('li', { class: e.kills ? null : 'unmet' },
       el('span', {}, e.kills ? e.name : 'Not met yet', e.boss && el('small', {}, ' legend')),
       el('span', { class: 'n' }, e.kills ? `${num(e.kills)} slain` : '')))),
