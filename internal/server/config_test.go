@@ -84,6 +84,16 @@ func TestParseRedisPrefixDefault(t *testing.T) {
 	}
 }
 
+func TestParseSQLiteStore(t *testing.T) {
+	cfg, err := Parse([]byte("store: {sqlite_path: \"questwright.db\"}\nworlds:\n  - id: default\n"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if s := cfg.Store; s.SQLitePath != "questwright.db" || s.Memory || s.Prefix != "" {
+		t.Errorf("store = %+v; want only sqlite_path", s)
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	cases := map[string]struct{ yaml, want string }{
 		"unknown ruleset":    {"store: memory\nworlds:\n  - id: a\n    ruleset: chaos\n", "chaos"},
@@ -92,6 +102,10 @@ func TestParseRejects(t *testing.T) {
 		"no worlds":          {"store: memory\n", "at least one world"},
 		"no store":           {"worlds:\n  - id: a\n", "store"},
 		"redis without addr": {"store:\n  prefix: x\nworlds:\n  - id: a\n", "redis_addr"},
+		"sqlite and redis":   {"store: {sqlite_path: q.db, redis_addr: r:6379}\nworlds:\n  - id: a\n", "redis_addr is a Redis setting"},
+		"sqlite and prefix":  {"store: {sqlite_path: q.db, prefix: x}\nworlds:\n  - id: a\n", "prefix is a Redis setting"},
+		"empty store":        {"store: {}\nworlds:\n  - id: a\n", "sqlite_path or redis_addr"},
+		"sqlite typo":        {"store: {sqlite_file: q.db}\nworlds:\n  - id: a\n", "sqlite_file"},
 		"bad store scalar":   {"store: postgres\nworlds:\n  - id: a\n", "postgres"},
 		"bad duration":       {"store: memory\nworlds:\n  - id: a\n    interval: soon\n", "soon"},
 		"negative duration":  {"store: memory\nworlds:\n  - id: a\n    interval: -5s\n", "interval"},

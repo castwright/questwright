@@ -31,7 +31,8 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
   present) or `stream` (chat freely; subs, raids and cheers shake up the world).
 - `account` — one player across platforms: web sign-in links Twitch, YouTube,
   Kick and Discord; IRC links by code (`!link <code>`).
-- `store` — shared state store (Redis or in-memory).
+- `store` — shared state store (Redis or in-memory), and `store/sqlite` for one
+  file on disk. SQLite is its own package because it adds about 4 MB to a binary.
 - `event` — platform-neutral join, part, quit and presence events.
 - `chat` — the inbound message and outbound sender types adapters translate to.
 - `presence` — who's here in a world: channel membership, chat activity or an open
