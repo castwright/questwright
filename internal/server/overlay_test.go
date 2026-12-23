@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/internal/adapter"
@@ -62,6 +63,7 @@ func overlayServer(t *testing.T) (*Server, *httptest.Server) {
 	cfg := testConfig("stream", "stream")
 	cfg.Adapters = []AdapterConfig{{Name: "tw", Type: "twitch"}, {Name: "yt", Type: "youtube"}, {Name: "dis", Type: "discord"}}
 	cfg.Worlds[0].StreamTokenEnv = "TEST_STREAM_TOKEN"
+	cfg.Worlds[0].BaseTTL = Duration(time.Minute) // whole seconds, so a godsend has something to cut
 	cfg.Worlds[0].Channels = []ChannelBinding{{Network: "tw", Channel: "streamer"}, {Network: "yt", Channel: "UCx"}}
 	cfg.Worlds[1].Channels = []ChannelBinding{{Network: "dis", Channel: "9"}}
 	types := adapter.Types{}

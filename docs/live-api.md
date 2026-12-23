@@ -6,8 +6,8 @@ changes — no polling, no WebSocket.
 
 Everything here is public except `me`, `heartbeat`, `enlist` and your own hero's sheet on
 the stream, which need a signed-in session (the `qw_session` cookie from
-[sign-in](accounts.md)), and [`overlay`](#heroes-for-a-stream-overlay), which
-needs the world's stream token. With no `login:` configured, nobody is signed in:
+[sign-in](accounts.md)), and [`overlay`](#heroes-for-a-stream-overlay) and
+[`tips`](#tips), which need the world's stream token. With no `login:` configured, nobody is signed in:
 `me` is always 401 and streams carry public events only.
 
 ## Snapshots
@@ -98,6 +98,42 @@ curl -H "Authorization: Bearer $QUESTWRIGHT_STREAM_TOKEN" http://localhost:8080/
 **Whoever has the token can see links between accounts.** If a viewer linked
 Twitch and YouTube and your world is on both, `chat` shows both. Give the token to
 your own tools and nobody else, and don't put that link on screen.
+
+## Tips
+
+Subs, cheers, raids and Super Chats reach the game on their own. Tips through
+Streamlabs or StreamElements don't, so `POST /api/tips` is the way in. It takes
+the same [stream token](#heroes-for-a-stream-overlay) as the overlay:
+
+```bash
+curl -H "Authorization: Bearer $QUESTWRIGHT_STREAM_TOKEN" \
+  -d "{\"id\": \"tip-123\", \"at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"cents\": 500}" \
+  http://localhost:8080/w/default/api/tips
+```
+
+In a `stream` world, a tip is a godsend for **one random online hero** — it cuts
+3% off the time to their next level, plus 1% per dollar, 30% at most. The world's first
+channel hears about it. Donors type their own name on a tip, so it can't decide
+who benefits: the endpoint takes these three fields and refuses anything else.
+
+| Field | |
+|---|---|
+| `id` | The tip's own ID, up to 200 characters. The same one counts once. |
+| `at` | When it was given, like `2026-12-23T20:15:00Z`. |
+| `cents` | US cents. Leave it out if you can't convert the currency — it counts as the smallest tip. Anything over $500 counts as $500. |
+
+The answer is `{"accepted": true}`, or `false` with a `reason`. Either way it's a
+`200`, and there's no point sending it again:
+
+| `reason` | Why it didn't count |
+|---|---|
+| `duplicate` | Already counted. IDs are remembered for an hour, or until a restart. |
+| `stale` | Over 10 minutes old. |
+| `future` | Over 10 minutes from now — check the clocks. |
+| `no_effect` | Nobody's online, or it's a `classic` world. |
+
+30 tips a minute per world, then `429` with `Retry-After`. That one is worth
+sending again.
 
 ## Making a hero
 

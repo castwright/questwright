@@ -29,6 +29,7 @@ const (
 	SuperChat                   // a YouTube Super Chat (Amount)
 	Member                      // a YouTube channel membership
 	Follow                      // a follow
+	Tip                         // money through a tipping service (Amount); no Actor, since donors type their own name
 )
 
 // StreamEvent is something a stream's audience did that a world can react to.
@@ -40,7 +41,7 @@ type StreamEvent struct {
 	Channel string
 	Actor   string // the viewer's nick; empty for anonymous gifts
 	Account string // the viewer's verified account, when known
-	Amount  int64  // Cheer/SuperChat value in cents (bits count 1:1)
+	Amount  int64  // Cheer/SuperChat/Tip value in cents (bits count 1:1)
 	Count   int64  // Gift: subs gifted. Raid: viewers raiding in.
 }
 
@@ -203,8 +204,8 @@ func (*Stream) OnRename(Hero) (int64, bool) { return 0, false }
 const maxGiftDrops = 5
 
 // OnStreamEvent is the first-cut mapping, tunable: a raid raises a world boss
-// scaled to the raid, a sub or gift drops loot, a cheer or Super Chat is a
-// godsend weighted by its value, and a follow does nothing (too spammy).
+// scaled to the raid, a sub or gift drops loot, a cheer, Super Chat or tip is
+// a godsend weighted by its value, and a follow does nothing (too spammy).
 func (*Stream) OnStreamEvent(ev StreamEvent) Effect {
 	switch ev.Kind {
 	case Raid:
@@ -218,6 +219,8 @@ func (*Stream) OnStreamEvent(ev StreamEvent) Effect {
 			return Effect{}
 		}
 		return Effect{Kind: Godsend, Scale: ev.Amount}
+	case Tip: // an amount we couldn't convert is still a tip
+		return Effect{Kind: Godsend, Scale: max(ev.Amount, 0)}
 	default:
 		return Effect{}
 	}
