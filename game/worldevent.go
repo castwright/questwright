@@ -61,18 +61,19 @@ func ReadWorldEvent(ctx context.Context, store store.Store, now int64) (*WorldEv
 	return &WorldEventView{Name: e.Name, Desc: e.Desc, Left: left}, nil
 }
 
-func (m *Manager) loadWorldEvent(ctx context.Context) {
+func (m *Manager) loadWorldEvent(ctx context.Context) error {
 	blob, err := m.store.GetStr(ctx, eventKey())
 	if err != nil || blob == "" {
-		return
+		return err
 	}
 	var e worldEvent
 	if json.Unmarshal([]byte(blob), &e) != nil {
-		return
+		return nil
 	}
 	m.emu.Lock()
 	m.wevent = &e
 	m.emu.Unlock()
+	return nil
 }
 
 func (m *Manager) saveWorldEvent(ctx context.Context, e *worldEvent) {
