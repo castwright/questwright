@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: questwright
+  labels:
+    # The base meets the strictest Pod Security level; have the cluster hold it to that.
+    pod-security.kubernetes.io/enforce: restricted
