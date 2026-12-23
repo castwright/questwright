@@ -81,14 +81,14 @@ type worldBoss struct {
 }
 
 // loadBoss rehydrates an in-flight raid from the store at startup.
-func (m *Manager) loadBoss(ctx context.Context) {
+func (m *Manager) loadBoss(ctx context.Context) error {
 	blob, err := m.store.GetStr(ctx, bossKey())
 	if err != nil || blob == "" {
-		return
+		return err
 	}
 	var b worldBoss
 	if json.Unmarshal([]byte(blob), &b) != nil {
-		return
+		return nil
 	}
 	if b.Damage == nil { // tolerate pre-damage-tracking blobs
 		b.Damage = map[string]int64{}
@@ -96,6 +96,7 @@ func (m *Manager) loadBoss(ctx context.Context) {
 	m.bmu.Lock()
 	m.boss = &b
 	m.bmu.Unlock()
+	return nil
 }
 
 func (m *Manager) saveBoss(ctx context.Context, b *worldBoss) {

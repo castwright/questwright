@@ -68,18 +68,19 @@ type quest struct {
 }
 
 // loadQuest rehydrates an in-flight quest from the store at startup.
-func (m *Manager) loadQuest(ctx context.Context) {
+func (m *Manager) loadQuest(ctx context.Context) error {
 	blob, err := m.store.GetStr(ctx, questKey())
 	if err != nil || blob == "" {
-		return
+		return err
 	}
 	var q quest
 	if json.Unmarshal([]byte(blob), &q) != nil {
-		return
+		return nil
 	}
 	m.qmu.Lock()
 	m.quest = &q
 	m.qmu.Unlock()
+	return nil
 }
 
 func (m *Manager) saveQuest(ctx context.Context, q *quest) {
