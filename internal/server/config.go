@@ -118,6 +118,9 @@ type WorldConfig struct {
 	// channel are always live.
 	Live     string              `yaml:"live"`
 	Presence WorldPresenceConfig `yaml:"presence"`
+	// StreamTokenEnv names the variable holding this world's stream token,
+	// which the streamer's own tools (an overlay) sign their requests with.
+	StreamTokenEnv string `yaml:"stream_token_env"`
 	// Channels this world plays in. A channel belongs to one world only.
 	Channels []ChannelBinding `yaml:"channels"`
 }

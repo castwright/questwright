@@ -9,6 +9,7 @@ package live
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +68,16 @@ type Config struct {
 	TrustForwarded bool
 	Log            *slog.Logger
 
+	// StreamToken guards what only the streamer's own tools may see. Empty
+	// turns those endpoints off.
+	StreamToken string
+	// IDKey keys the hero IDs overlays get. nil makes one up, so the IDs
+	// change with every restart.
+	IDKey []byte
+	// Chatters lists a hero's identities in this world's own chats.
+	Chatters func(ctx context.Context, key string) []Chatter
+	Now      func() time.Time // for rate limits; nil is time.Now
+
 	MaxPerSession int           // SSE streams per signed-in session
 	MaxPerIP      int           // SSE streams per client address
 	Buffer        int           // frames queued per stream before it's dropped as slow
@@ -116,6 +127,8 @@ type API struct {
 	seq  uint64  // id of the newest public event
 	ring []frame // the newest public events, oldest first
 	subs map[*sub]struct{}
+
+	overlayLimit rateLimit
 }
 
 // New builds the API and installs it as g's publisher. Call Run to start
@@ -139,7 +152,17 @@ func New(c Config) *API {
 	if c.Log == nil {
 		c.Log = slog.New(slog.DiscardHandler)
 	}
-	a := &API{c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{}}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	if len(c.IDKey) == 0 {
+		c.IDKey = make([]byte, 32)
+		_, _ = rand.Read(c.IDKey) // never fails: it crashes the program instead
+	}
+	a := &API{
+		c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{},
+		overlayLimit: rateLimit{max: streamRate},
+	}
 	// Start from the clock, not 0, so ids keep rising across restarts and one
 	// from the last run is never taken for one of ours. In milliseconds: no
 	// world has a thousand events a second, and JavaScript reads it exactly.
@@ -283,6 +306,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hall", a.hall)
 	mux.HandleFunc("GET /api/bestiary", a.bestiary)
 	mux.HandleFunc("GET /api/stream", a.stream)
+	if a.c.StreamToken != "" {
+		mux.HandleFunc("GET /api/overlay", a.overlay)
+	}
 	if a.c.Beat != nil {
 		mux.HandleFunc("POST /api/heartbeat", a.heartbeat)
 	}

@@ -58,6 +58,8 @@ worlds:
     # live: always        # count them off air too
     # presence:
     #   strict: true      # Twitch viewers need the tab AND a spot in chat
+    # Lets your stream overlay ask who's online and which chatters they are.
+    # stream_token_env: QUESTWRIGHT_STREAM_TOKEN   # `openssl rand -hex 32`
     # The channels this world plays in. A channel belongs to one world.
     # channels:
     #   - network: libera

@@ -409,6 +409,9 @@ http:
   on the chatters list. Typing in Twitch chat alone doesn't put them online.
   Other platforms have no such list, so nothing changes for them. It needs the
   streamer's grant — without it there's no chatters list to check.
+- **Stream overlays** (`stream_token_env` on a world) can ask who's online and
+  which chatters they are — see
+  [the overlay endpoint](live-api.md#heroes-for-a-stream-overlay).
 - **Secrets** never go in the file. `redis_password_env` names the environment
   variable that holds the password.
 - **It won't start without its store.** If Redis isn't answering, the server exits

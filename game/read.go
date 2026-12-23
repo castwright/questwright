@@ -275,10 +275,42 @@ func shownKey(player string) string { return "rpg:shown:" + player }
 // with. Platform heroes are keyed by numeric user ID, so the key alone won't
 // do; it's only the fallback for heroes nobody has seen since names were kept.
 func HeroName(ctx context.Context, store store.Store, key string) string {
-	if n, err := store.GetStr(ctx, shownKey(key)); err == nil && n != "" {
+	if n := shownName(ctx, store, key); n != "" {
 		return n
 	}
 	return bareKey(key)
+}
+
+func shownName(ctx context.Context, store store.Store, key string) string {
+	n, _ := store.GetStr(ctx, shownKey(key))
+	return n
+}
+
+// Brief is the little of a hero it takes to draw them.
+type Brief struct {
+	Name        string // the nick they were last seen with, or "": never the key
+	Class, Race string
+	Level       int64
+	HP, MaxHP   int64
+}
+
+// ReadBrief returns the brief for key, and whether there is such a hero. It
+// reads far less than ReadChar, for callers that want many at once.
+func ReadBrief(ctx context.Context, store store.Store, key string) (Brief, bool) {
+	sheet, err := store.HGetAll(ctx, sheetKey(key))
+	if err != nil {
+		return Brief{}, false
+	}
+	level, ok := sheet["level"]
+	if !ok {
+		return Brief{}, false
+	}
+	class, _ := store.GetStr(ctx, classKey(key))
+	race, _ := store.GetStr(ctx, raceKey(key))
+	return Brief{
+		Name: shownName(ctx, store, key), Class: class, Race: race,
+		Level: level, HP: curHP(sheet, class), MaxHP: maxHP(sheet, class),
+	}, true
 }
 
 // bareKey strips a leading "network|" from a character key.
