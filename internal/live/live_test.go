@@ -67,6 +67,9 @@ func (r *rig) enroll(nick string) {
 	r.g.Handle(chat.Message{Network: "net", Channel: "#chan", Nick: nick, Text: "!rpg"})
 }
 
+// id is what the API calls the hero under key.
+func (r *rig) id(key string) string { return r.api.heroID(context.Background(), key) }
+
 func (r *rig) get(t *testing.T, path, viewer string) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, r.srv.URL+path, nil)
@@ -217,7 +220,7 @@ func TestMeSignedIn(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&me); err != nil {
 		t.Fatal(err)
 	}
-	if me.Account != "net|alice" || me.Hero == nil || me.Hero.Key != "net|alice" || !me.Hero.Online {
+	if me.Account != "net|alice" || me.Hero == nil || me.Hero.Key != r.id("net|alice") || !me.Hero.Online {
 		t.Fatalf("me = %+v hero %+v", me, me.Hero)
 	}
 
@@ -233,7 +236,7 @@ func TestSnapshots(t *testing.T) {
 	r := newRig(t, nil)
 	r.enroll("alice")
 	r.g.Tick()
-	if resp := r.get(t, "/api/hero/net%7Calice", ""); resp.StatusCode != http.StatusOK {
+	if resp := r.get(t, "/api/hero/"+r.id("net|alice"), ""); resp.StatusCode != http.StatusOK {
 		t.Fatalf("hero status %d", resp.StatusCode)
 	}
 	if resp := r.get(t, "/api/hero/net%7Cnobody", ""); resp.StatusCode != http.StatusNotFound {
@@ -241,7 +244,7 @@ func TestSnapshots(t *testing.T) {
 	}
 	resp := r.get(t, "/api/boards", "")
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"key":"net|alice"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"key":"`+r.id("net|alice")+`"`) {
 		t.Fatalf("boards = %d %s", resp.StatusCode, body)
 	}
 	resp = r.get(t, "/api/world", "")
@@ -249,7 +252,7 @@ func TestSnapshots(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&w); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Online) != 1 || w.Online[0].Key != "net|alice" || len(w.Feed) == 0 || w.LastID == 0 {
+	if len(w.Online) != 1 || w.Online[0].Key != r.id("net|alice") || len(w.Feed) == 0 || w.LastID == 0 {
 		t.Fatalf("world = %+v", w)
 	}
 }
@@ -289,7 +292,7 @@ func TestHall(t *testing.T) {
 	r.enroll("alice")
 	r.g.Tick()
 	h := decode[hallView](t, r.get(t, "/api/hall", ""))
-	if len(h.Boards) != 5 || h.Boards[0].Title != "Level" || len(h.Boards[0].Rows) != 1 || h.Boards[0].Rows[0].Key != "net|alice" {
+	if len(h.Boards) != 5 || h.Boards[0].Title != "Level" || len(h.Boards[0].Rows) != 1 || h.Boards[0].Rows[0].ID != r.id("net|alice") {
 		t.Fatalf("hall = %+v", h)
 	}
 }
@@ -367,7 +370,7 @@ func TestPrivateEventsStayPrivate(t *testing.T) {
 	for _, f := range collect(bob) {
 		if f.event == "hero" {
 			heroes++
-			if !strings.Contains(f.data, `"key":"net|bob"`) {
+			if !strings.Contains(f.data, `"key":"`+r.id("net|bob")+`"`) {
 				t.Fatalf("bob got someone else's sheet: %s", f.data)
 			}
 		}

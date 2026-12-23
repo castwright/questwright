@@ -44,7 +44,6 @@ type World struct {
 
 	// For stream overlays; all empty without a stream token.
 	streamToken string
-	idKey       []byte            // hashes hero keys into overlay IDs
 	netPlatform map[string]string // network → adapter type
 	boundTo     map[string]bool   // adapter types this world has a channel on
 	home        ChannelBinding    // its first channel, where tips are announced
@@ -178,7 +177,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		lc := live.Config{
 			World: w.ID, Store: w.Store, Game: w.Game, Viewer: s.viewer(), Beat: s.heartbeat.Beat,
 			Stream: w.streamInfo, TrustForwarded: cfg.HTTP.TrustForwarded, Log: log.With("world", w.ID),
-			StreamToken: w.streamToken, IDKey: w.idKey, Chatters: w.chatters, Tip: w.tip,
+			StreamToken: w.streamToken, Chatters: w.chatters, Tip: w.tip,
 		}
 		if w.watch != nil {
 			lc.Enlist = w.enlist

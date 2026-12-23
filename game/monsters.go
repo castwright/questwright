@@ -143,8 +143,8 @@ func (m *Manager) fightMonster(ctx context.Context, p player) {
 	mon := m.pickMonster(sheet["level"], biome)
 	if boss, ok := m.pickBoss(sheet["level"], biome); ok {
 		mon = boss
-		m.drama(p.network, p.channel, fmt.Sprintf(
-			"🌩️ the sky darkens and the ground splits — %s rises to challenge %s!", mon.Name, p.nick))
+		m.drama(p.network, p.channel,
+			"🌩️ the sky darkens and the ground splits — %s rises to challenge %s!", mon.Name, p)
 	}
 	m.resolveFight(ctx, p, sheet, class, mon)
 }
@@ -261,15 +261,15 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -reward)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", bossKills)
-			m.drama(p.network, p.channel, fmt.Sprintf(
+			m.drama(p.network, p.channel,
 				"🏆 %s has slain %s%s! a legend is born — +%dg, %d kills, and %ds toward glory.",
-				p.nick, mon.Name, flourish, gold, bossKills, reward))
+				p, mon.Name, flourish, gold, bossKills, reward)
 			// guaranteed top-tier spoils: two drops rolled as if far higher level.
 			m.findItem(ctx, p, sheet["level"]+30)
 			m.findItem(ctx, p, sheet["level"]+30)
 			if pet := m.maybeTamePet(ctx, p.key); pet != "" {
-				m.drama(p.network, p.channel, fmt.Sprintf(
-					"🐾 from the carnage a %s emerges and takes to %s — a new companion joins the hunt!", pet, p.nick))
+				m.drama(p.network, p.channel,
+					"🐾 from the carnage a %s emerges and takes to %s — a new companion joins the hunt!", pet, p)
 			}
 			m.recordKill(ctx, p.key, mon.Name)
 			m.checkCombatFeats(ctx, p, true)
@@ -283,8 +283,8 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -reward)
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", 1)
-		m.drama(p.network, p.channel, fmt.Sprintf(
-			"⚔️ %s slew %s%s — +%dg, %ds closer to the next level.", p.nick, mon.Name, flourish, gold, reward))
+		m.drama(p.network, p.channel,
+			"⚔️ %s slew %s%s — +%dg, %ds closer to the next level.", p, mon.Name, flourish, gold, reward)
 		if m.roll(3) == 0 {
 			m.findItem(ctx, p, sheet["level"])
 		}
@@ -297,8 +297,8 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 	}
 
 	if pHP <= 0 {
-		m.drama(p.network, p.channel, fmt.Sprintf(
-			"💀 %s was felled by %s and left for dead — they must recover before pressing on.", p.nick, mon.Name))
+		m.drama(p.network, p.channel,
+			"💀 %s was felled by %s and left for dead — they must recover before pressing on.", p, mon.Name)
 		return
 	}
 	m.out.Say(p.network, p.channel, fmt.Sprintf(

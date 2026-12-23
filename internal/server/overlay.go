@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
@@ -12,15 +10,10 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/live"
-	"github.com/castwright/questwright/store"
 )
 
 // minStreamToken catches a placeholder left in the environment.
 const minStreamToken = 16
-
-// overlayIDKey is where a world keeps the secret its overlay IDs are hashed
-// with. It's stored so the IDs survive a restart.
-const overlayIDKey = "overlay:idkey"
 
 // Twitch logins get renamed and then taken by someone else, so both ways are
 // kept: a login only counts for the user who chatted under it last.
@@ -41,11 +34,7 @@ func (w *World) setupOverlay(wc WorldConfig, platforms map[string]string, taken 
 		return fmt.Errorf("world %s: %s holds the same stream token as world %s: give each world its own", wc.ID, wc.StreamTokenEnv, other)
 	}
 	taken[token] = wc.ID
-	key, err := loadIDKey(context.Background(), w.Store)
-	if err != nil {
-		return fmt.Errorf("world %s: overlay key: %w", wc.ID, err)
-	}
-	w.streamToken, w.idKey = token, key
+	w.streamToken = token
 	w.netPlatform, w.boundTo = platforms, map[string]bool{}
 	if len(wc.Channels) > 0 {
 		w.home = wc.Channels[0]
@@ -54,21 +43,6 @@ func (w *World) setupOverlay(wc WorldConfig, platforms map[string]string, taken 
 		w.boundTo[platforms[b.Network]] = true
 	}
 	return nil
-}
-
-func loadIDKey(ctx context.Context, st store.Store) ([]byte, error) {
-	enc, err := st.GetStr(ctx, overlayIDKey)
-	if err != nil {
-		return nil, err
-	}
-	if enc != "" {
-		return base64.StdEncoding.DecodeString(enc)
-	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, err
-	}
-	return key, st.SetStr(ctx, overlayIDKey, base64.StdEncoding.EncodeToString(key))
 }
 
 // sawLogin remembers the login a Twitch user chats under. It comes from chat

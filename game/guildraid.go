@@ -84,9 +84,9 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 	m.gmu.Unlock()
 	m.saveGuilds(ctx)
 
-	m.drama(network, channel, fmt.Sprintf(
+	m.drama(network, channel,
 		"🛡️⚔️ %s calls a GUILD RAID — %s answers with %d HP! only %s may strike it.",
-		gname, r.Name, hp, gname))
+		gname, r.Name, hp, gname)
 	return ""
 }
 
@@ -114,8 +114,8 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 	for _, a := range running {
 		r := a.raid
 		if m.now().Unix() >= r.Deadline {
-			m.drama(r.Network, r.Channel, fmt.Sprintf(
-				"🌑 %s departs unbroken — %s's vault bought only a story.", r.Name, a.guild.Name))
+			m.drama(r.Network, r.Channel,
+				"🌑 %s departs unbroken — %s's vault bought only a story.", r.Name, a.guild.Name)
 			m.gmu.Lock()
 			a.guild.Raid = nil
 			m.gmu.Unlock()
@@ -132,7 +132,7 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 			dmg := worldBossDamage(s)
 			total += dmg
 			r.Damage[p.key] += dmg
-			r.Names[p.key] = p.nick
+			r.Names[p.key] = m.publicName(p)
 		}
 		if total == 0 {
 			continue // no guildmates around this tick
@@ -145,7 +145,7 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 		}
 		for _, milestone := range []int64{75, 50, 25} {
 			if r.LastPct > milestone && pct <= milestone {
-				m.drama(r.Network, r.Channel, fmt.Sprintf("⚔️ %s is at %d%% — %s presses on!", r.Name, milestone, a.guild.Name))
+				m.drama(r.Network, r.Channel, "⚔️ %s is at %d%% — %s presses on!", r.Name, milestone, a.guild.Name)
 			}
 		}
 		r.LastPct = pct
@@ -176,15 +176,15 @@ func (m *Manager) rewardGuildRaid(ctx context.Context, g *guild, r *guildRaid) {
 		reward := m.pctOfTTL(ctx, key, 12, 20)
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "ttl", -reward)
 	}
-	m.drama(r.Network, r.Channel, fmt.Sprintf(
+	m.drama(r.Network, r.Channel,
 		"🏆 %s falls to %s! %d guildmates split %dg and a march toward glory.",
-		r.Name, g.Name, len(r.Damage), share*int64(len(r.Damage))))
+		r.Name, g.Name, len(r.Damage), share*int64(len(r.Damage)))
 	if topKey != "" {
 		bonus := purse / 2
 		_, _ = m.store.HIncr(ctx, sheetKey(topKey), "gold", bonus)
 		m.bumpStat("gold", bonus)
-		m.drama(r.Network, r.Channel, fmt.Sprintf(
-			"⭐ %s struck hardest (%d damage) — a champion's cut of %dg.", r.Names[topKey], topDmg, bonus))
+		m.drama(r.Network, r.Channel,
+			"⭐ %s struck hardest (%d damage) — a champion's cut of %dg.", r.Names[topKey], topDmg, bonus)
 	}
 	// The guild keeps a share of the hoard in its vault.
 	m.gmu.Lock()

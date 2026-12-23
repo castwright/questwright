@@ -125,7 +125,7 @@ one-line summary (and your title).
   player, and `!rpg give <name> item <#>` passes a stashed item into their stash.
   `<name>` is the name you see in chat, `@` or not, with `_` for any spaces.
   Someone online by that name wins; if two heroes who are away share it, the bot
-  lists their full keys and you give to one of those.
+  lists an ID for each and you give to one of those.
   A straight transfer — help a friend or hand down gear.
 - **Duels.** `!rpg duel <name>` challenges a present player to a friendly
   best-of-three spar — effective power (gear + alignment + class) plus luck. It's
@@ -330,7 +330,7 @@ they're gone. Old links redirect there.
 
 - **Home** — realm stats, the leaderboard, the active quest and the feed.
 - **Map (`map`)** — every player, the towns and their biomes.
-- **Character (`p/<key>`)** — a hero's full page.
+- **Character (`p/<id>`)** — a hero's full page.
 - **Hall of Fame (`hall`)** — top by level, kills, gold, duel wins and rebirths.
 - **How to play (`help`)** — the full command reference (same source as
   `!rpg help`).

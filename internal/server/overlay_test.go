@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -12,8 +11,8 @@ import (
 	"time"
 
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
-	"github.com/castwright/questwright/store"
 )
 
 const testStreamToken = "test-stream-token-0123456789"
@@ -211,15 +210,48 @@ func TestStreamTokensMustDiffer(t *testing.T) {
 	}
 }
 
-// Hero IDs have to survive a restart, or every hero on stream would leave and
-// come back.
-func TestOverlayIDKeyIsKept(t *testing.T) {
-	st := store.NewMem()
-	a, err := loadIDKey(context.Background(), st)
-	if err != nil || len(a) != 32 {
-		t.Fatalf("key %x, %v", a, err)
+// What anyone can read must not say that two accounts are one person: not by
+// showing a hero's key, and not by showing one hero under both names.
+func TestPublicPagesKeepLinksPrivate(t *testing.T) {
+	srv, web := overlayServer(t)
+	w := srv.World("default")
+	playsAs(srv, "tw", "streamer", "linda_tv", "77")
+	if err := linkForTest(srv, "twitch|77", "youtube|UClinda"); err != nil {
+		t.Fatal(err)
 	}
-	if b, err := loadIDKey(context.Background(), st); err != nil || !bytes.Equal(a, b) {
-		t.Errorf("second load = %x, %v; want the same key", b, err)
+	playsAs(srv, "yt", "UCx", "Linda Streams", "UClinda")
+	if code, body := postTip(t, web, "default", "t1"); code != http.StatusOK || !strings.Contains(body, `"accepted":true`) {
+		t.Fatalf("tip: %d %s", code, body) // puts her in the feed
+	}
+	id := game.HeroID(t.Context(), w.Store, "twitch|77")
+	for path, shows := range map[string]string{
+		"api/boards": id, "api/hall": id, "api/world": id, "api/hero/" + id: id,
+		"classic/": id, "classic/hall": id, "classic/map": "", "classic/p/" + id: "linda_tv",
+	} {
+		resp, err := http.Get(web.URL + "/w/default/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		body := string(b)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, shows) {
+			t.Errorf("%s: %d, without %q", path, resp.StatusCode, shows)
+		}
+		for _, private := range []string{"Linda Streams", "UClinda", "twitch|77", "twitch%7C77"} {
+			if strings.Contains(body, private) {
+				t.Errorf("%s shows %q", path, private)
+			}
+		}
+	}
+	for _, path := range []string{"api/hero/twitch%7C77", "classic/p/twitch%7C77"} {
+		resp, err := http.Get(web.URL + "/w/default/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: %d; want 404, or it confirms whose hero is whose", path, resp.StatusCode)
+		}
 	}
 }

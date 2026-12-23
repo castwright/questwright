@@ -3,7 +3,6 @@ package game
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/castwright/questwright/store"
 )
@@ -106,7 +105,7 @@ func (m *Manager) worldEventTick(ctx context.Context) {
 	m.emu.Unlock()
 	if e != nil {
 		if m.now().Unix() >= e.Deadline {
-			m.drama(e.Network, e.Channel, fmt.Sprintf("🌙 %s passes. the realm returns to its usual cruelty.", e.Name))
+			m.drama(e.Network, e.Channel, "🌙 %s passes. the realm returns to its usual cruelty.", e.Name)
 			m.clearWorldEvent(ctx)
 		}
 		return
@@ -128,7 +127,7 @@ func (m *Manager) worldEventTick(ctx context.Context) {
 	m.wevent = ev
 	m.emu.Unlock()
 	m.saveWorldEvent(ctx, ev)
-	m.drama(ev.Network, ev.Channel, fmt.Sprintf("🌕 %s falls over the realm — %s! (for the next %s)", ev.Name, ev.Desc, dur(worldEventDuration)))
+	m.drama(ev.Network, ev.Channel, "🌕 %s falls over the realm — %s! (for the next %s)", ev.Name, ev.Desc, dur(worldEventDuration))
 }
 
 // harvestGold applies the Harvest Festival bonus to a gold reward.

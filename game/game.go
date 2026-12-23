@@ -45,6 +45,9 @@ type player struct {
 	web     bool   // here through an open game tab; network and channel are where to announce
 }
 
+// String is the hero's nick, so announcements can take a player for %s.
+func (p player) String() string { return p.nick }
+
 // Resolver maps a sender's (network, account, nick) to their canonical player key
 // — the account/identity system, so a linked person is one character everywhere.
 type Resolver func(network, account, nick string) string
@@ -140,7 +143,7 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 // read.
 func (m *Manager) load(ctx context.Context) error {
 	for _, f := range []func(context.Context) error{
-		m.loadGuilds, m.loadQuest, m.loadBoss, m.loadWorldEvent, m.loadWeather,
+		m.loadHeroIDs, m.loadGuilds, m.loadQuest, m.loadBoss, m.loadWorldEvent, m.loadWeather,
 	} {
 		if err := f(ctx); err != nil {
 			return err
@@ -208,7 +211,7 @@ func (m *Manager) Handle(msg chat.Message) bool {
 			m.notify(msg.Network, msg.Nick, fmt.Sprintf("🤐 quiet — you broke the silence; +%s added to your next level.", dur(delta)))
 		}
 		if fails {
-			m.questViolation(ctx, p.key, p.nick, "spoke up")
+			m.questViolation(ctx, p.key, "spoke up")
 		}
 	}
 	return false
@@ -757,6 +760,7 @@ func (m *Manager) wipeChar(ctx context.Context, key string) {
 		_ = m.store.Del(ctx, nameKey(key, s))
 	}
 	_ = m.store.Del(ctx, shownKey(key))
+	_ = m.store.Del(ctx, namedByKey(key))
 	_ = m.store.Del(ctx, classKey(key))
 	_ = m.store.Del(ctx, raceKey(key))
 	_ = m.store.Del(ctx, stashKey(key))
@@ -936,7 +940,7 @@ func (m *Manager) Absent(network, nick, account string, reason presence.AbsentRe
 
 // failQuestBy ruins the active quest if (network, nick) is a quester.
 func (m *Manager) failQuestBy(network, nick, account, reason string) {
-	m.questViolation(context.Background(), m.heroFor(network, nick, account).Key, nick, reason)
+	m.questViolation(context.Background(), m.heroFor(network, nick, account).Key, reason)
 }
 
 // OnNick follows the player to their new nick. The ruleset prices the rename:
@@ -1010,7 +1014,7 @@ func (m *Manager) Tick() {
 		}
 		_ = m.store.HSet(ctx, key, "ttl", m.ttlForReb(lvl, reb))
 		_, _ = m.store.ZIncr(ctx, boardKey(), p.key, 1)
-		m.drama(p.network, p.channel, fmt.Sprintf("✨ %s has attained level %d! the idle is strong with this one.", p.nick, lvl))
+		m.drama(p.network, p.channel, "✨ %s has attained level %d! the idle is strong with this one.", p, lvl)
 		m.publish(Event{Kind: EventLevel, Hero: p.key, Level: lvl})
 		m.findItem(ctx, p, lvl)
 		m.battle(ctx, p, lvl)
@@ -1128,7 +1132,7 @@ func (m *Manager) pctOfTTL(ctx context.Context, key string, lo, hi int) int64 {
 func (m *Manager) godsend(ctx context.Context, p player) {
 	amt := m.pctOfTTL(ctx, p.key, 5, 12)
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -amt)
-	m.drama(p.network, p.channel, fmt.Sprintf("🍀 godsend! the gods smile on %s — %ds closer to the next level.", p.nick, amt))
+	m.drama(p.network, p.channel, "🍀 godsend! the gods smile on %s — %ds closer to the next level.", p, amt)
 }
 
 func (m *Manager) calamity(ctx context.Context, p player) {
@@ -1145,24 +1149,24 @@ func (m *Manager) calamity(ctx context.Context, p player) {
 			slot := owned[m.roll(len(owned))]
 			nl := sheet[itemField(slot)] * 9 / 10
 			_ = m.store.HSet(ctx, sheetKey(p.key), itemField(slot), nl)
-			m.drama(p.network, p.channel, fmt.Sprintf("💀 calamity! %s's %s loses its luster — now level %d.", p.nick, slot, nl))
+			m.drama(p.network, p.channel, "💀 calamity! %s's %s loses its luster — now level %d.", p, slot, nl)
 			return
 		}
 	}
 	amt := m.pctOfTTL(ctx, p.key, 5, 12)
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", amt)
-	m.drama(p.network, p.channel, fmt.Sprintf("💀 calamity! disaster befalls %s — %ds further from the next level.", p.nick, amt))
+	m.drama(p.network, p.channel, "💀 calamity! disaster befalls %s — %ds further from the next level.", p, amt)
 }
 
 func (m *Manager) handOfGod(ctx context.Context, p player) {
 	amt := m.pctOfTTL(ctx, p.key, 15, 30)
 	if m.roll(2) == 0 {
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -amt)
-		m.drama(p.network, p.channel, fmt.Sprintf("✋ the Hand of God carries %s %ds forward!", p.nick, amt))
+		m.drama(p.network, p.channel, "✋ the Hand of God carries %s %ds forward!", p, amt)
 		return
 	}
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", amt)
-	m.drama(p.network, p.channel, fmt.Sprintf("✋ the Hand of God flings %s %ds backward!", p.nick, amt))
+	m.drama(p.network, p.channel, "✋ the Hand of God flings %s %ds backward!", p, amt)
 }
 
 // randomOnline picks any online player.
@@ -1228,7 +1232,7 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 
 	m.recordFind(ctx, p.key, rarityName(rIdx))
 	label := rarityName(rIdx)
-	out := fmt.Sprintf("%s found %s %s level %d %s", p.nick, article(label), label, found, slot)
+	out := fmt.Sprintf(" found %s %s level %d %s", article(label), label, found, slot)
 	if name != "" {
 		out += " — “" + name + "”"
 	}
@@ -1236,9 +1240,9 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 	if scrap > 0 {
 		out += fmt.Sprintf(" (salvaged the old one for %dg)", scrap)
 	}
-	m.out.Say(p.network, p.channel, out+"!")
+	m.out.Say(p.network, p.channel, p.nick+out+"!")
 	if rarities[rIdx].named { // epic & legendary finds are feed-worthy; commons aren't
-		m.record(out + "!")
+		m.record(m.publicName(p) + out + "!")
 	}
 	if rarities[rIdx].name == "legendary" {
 		m.awardFeat(ctx, p, 1<<4) // Treasure Hunter
@@ -1297,6 +1301,7 @@ func (m *Manager) ttlFor(level int64) int64 {
 func (m *Manager) setOnline(network, nick, account, channel, key string) {
 	// Not on a rename: an IRC hero keyed by nick stays under the old one.
 	m.sawNick(network, nick, key)
+	m.nameHero(network, nick, account, key)
 	if m.needsTab != nil && m.needsTab(network) {
 		return
 	}

@@ -33,14 +33,15 @@ func (m *Manager) duelPower(ctx context.Context, key string) int64 {
 	return pow
 }
 
-// opponents finds who on network name could mean, by nick or full hero key,
-// leaving out the challenger.
+// opponents finds who on network name could mean, by nick or the start
+// of a hero ID, leaving out the challenger.
 func (m *Manager) opponents(network, name, challenger string) []player {
+	byID, _ := heroesByID(context.Background(), m.store, name)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	found := map[string]player{} // by key: chatting with the tab open is two entries
 	for _, p := range m.online {
-		if p.network == network && p.key != challenger && (p.key == name || foldNick(p.nick) == foldNick(name)) {
+		if p.network == network && p.key != challenger && (slices.Contains(byID, p.key) || foldNick(p.nick) == foldNick(name)) {
 			found[p.key] = p
 		}
 	}
@@ -93,14 +94,15 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 		}
 	}
 
-	winnerNick, winnerKey, ws, ls := msg.Nick, chKey, chWins, oppWins
+	ch := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: chKey}
+	winner, ws, ls := ch, chWins, oppWins
 	if oppWins > chWins {
-		winnerNick, winnerKey, ws, ls = opp.nick, opp.key, oppWins, chWins
+		winner, ws, ls = opp, oppWins, chWins
 	}
-	wins, _ := m.store.HIncr(ctx, sheetKey(winnerKey), duelWinsField(), 1)
-	m.drama(msg.Network, msg.Channel, fmt.Sprintf(
+	wins, _ := m.store.HIncr(ctx, sheetKey(winner.key), duelWinsField(), 1)
+	m.drama(msg.Network, msg.Channel,
 		"⚔️ %s [%d] and %s [%d] spar — %s takes it %d–%d! (friendly; %s's %s career win.)",
-		msg.Nick, chPow, opp.nick, oppPow, winnerNick, ws, ls, winnerNick, ordinal(wins)))
+		ch, chPow, opp, oppPow, winner, ws, ls, winner, ordinal(wins))
 }
 
 // ordinal renders 1→"1st", 2→"2nd", 3→"3rd", 11→"11th", 21→"21st", …

@@ -69,8 +69,8 @@ func (m *Manager) maybeDiscoverDungeon(ctx context.Context, p player) {
 	name := dungeonNames[m.roll(len(dungeonNames))]
 	_ = m.store.HSet(ctx, sheetKey(p.key), "dgn", rooms)
 	_ = m.store.SetStr(ctx, dungeonKey(p.key), name)
-	m.drama(p.network, p.channel, fmt.Sprintf(
-		"🏚 %s stumbles on %s — %d rooms of darkness yawn ahead. they descend…", p.nick, name, rooms))
+	m.drama(p.network, p.channel,
+		"🏚 %s stumbles on %s — %d rooms of darkness yawn ahead. they descend…", p, name, rooms)
 }
 
 // dungeonTick delves a single room. The last room is the dungeon lord.
@@ -93,14 +93,14 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 			HP:     60 + lvl*4,
 			Gold:   120 + lvl*10,
 		}
-		m.drama(p.network, p.channel, fmt.Sprintf("🕯 %s reaches the final chamber of %s — %s awaits!", p.nick, name, lord.Name))
+		m.drama(p.network, p.channel, "🕯 %s reaches the final chamber of %s — %s awaits!", p, name, lord.Name)
 		m.resolveFight(ctx, p, sheet, class, lord)
 		after, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 		if !isDowned(after, class) {
 			plunder := m.harvestGold(200 + lvl*12)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", plunder)
 			m.bumpStat("gold", plunder)
-			m.drama(p.network, p.channel, fmt.Sprintf("🏆 %s plunders %s — +%dg and treasure hauled from the dark!", p.nick, name, plunder))
+			m.drama(p.network, p.channel, "🏆 %s plunders %s — +%dg and treasure hauled from the dark!", p, name, plunder)
 			m.findItem(ctx, p, lvl+12) // guaranteed good spoils
 			m.bumpStat("delves", 1)
 			m.awardFeat(ctx, p, 1<<8) // Delver
@@ -114,22 +114,22 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 	case 0: // something lurks
 		mon := m.pickMonster(lvl, biomeOf(sheet["mx"], sheet["my"]))
 		mon.HP += lvl // tougher in the dark
-		m.drama(p.network, p.channel, fmt.Sprintf("🕯 deeper into %s, %s meets %s.", name, p.nick, mon.Name))
+		m.drama(p.network, p.channel, "🕯 deeper into %s, %s meets %s.", name, p, mon.Name)
 		m.resolveFight(ctx, p, sheet, class, mon)
 	case 1: // a chest
 		g := m.harvestGold(int64(20 + m.roll(int(lvl)*4+30)))
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", g)
 		m.bumpStat("gold", g)
-		m.drama(p.network, p.channel, fmt.Sprintf("💰 %s prises open a chest in %s — +%dg.", p.nick, name, g))
+		m.drama(p.network, p.channel, "💰 %s prises open a chest in %s — +%dg.", p, name, g)
 	default: // a trap
 		dmg := 2 + lvl/8
 		m.damage(ctx, p.key, dmg)
-		m.drama(p.network, p.channel, fmt.Sprintf("🪤 a trap bites %s in %s — %d damage.", p.nick, name, dmg))
+		m.drama(p.network, p.channel, "🪤 a trap bites %s in %s — %d damage.", p, name, dmg)
 	}
 
 	after, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 	if isDowned(after, class) {
-		m.drama(p.network, p.channel, fmt.Sprintf("💀 %s is dragged senseless from %s — the delve is lost.", p.nick, name))
+		m.drama(p.network, p.channel, "💀 %s is dragged senseless from %s — the delve is lost.", p, name)
 		m.exitDungeon(ctx, p.key)
 		return
 	}

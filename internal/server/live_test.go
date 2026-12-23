@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
 )
 
 // The live API sits under each world, behind the real session cookie.
@@ -24,6 +25,7 @@ func TestLiveAPIMountedPerWorld(t *testing.T) {
 		t.Fatalf("signed-out me = %d", anon.StatusCode)
 	}
 
+	id := game.HeroID(t.Context(), srv.World("default").Store, "twitch|1234")
 	c, _ := signInBrowser(t, web)
 	resp, err := c.Get(web.URL + "/w/default/api/me")
 	if err != nil {
@@ -31,7 +33,7 @@ func TestLiveAPIMountedPerWorld(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"key":"twitch|1234"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"key":"`+id+`"`) {
 		t.Fatalf("signed-in me = %d %s", resp.StatusCode, body)
 	}
 
@@ -41,7 +43,7 @@ func TestLiveAPIMountedPerWorld(t *testing.T) {
 	}
 	body, _ = io.ReadAll(world.Body)
 	_ = world.Body.Close()
-	if world.StatusCode != http.StatusOK || !strings.Contains(string(body), `"online":[{"key":"twitch|1234"`) {
+	if world.StatusCode != http.StatusOK || !strings.Contains(string(body), `"online":[{"key":"`+id+`"`) {
 		t.Fatalf("world = %d %s", world.StatusCode, body)
 	}
 }

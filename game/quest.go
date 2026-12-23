@@ -300,6 +300,9 @@ func (m *Manager) draftParty() []player {
 	if len(pool) > questPartyMax {
 		pool = pool[:questPartyMax]
 	}
+	for i, p := range pool {
+		pool[i].nick = m.publicName(p) // the party list is public
+	}
 	return pool
 }
 
@@ -339,14 +342,15 @@ func (m *Manager) completeQuest(ctx context.Context) {
 
 // questViolation fails the active quest if key belongs to a quester. reason is a
 // short verb phrase ("spoke up", "abandoned the party") for the announcement.
-func (m *Manager) questViolation(ctx context.Context, key, nick, reason string) {
+func (m *Manager) questViolation(ctx context.Context, key, reason string) {
 	m.qmu.Lock()
 	q := m.quest
 	if q == nil {
 		m.qmu.Unlock()
 		return
 	}
-	if _, ok := q.Members[key]; !ok {
+	name, ok := q.Members[key]
+	if !ok {
 		m.qmu.Unlock()
 		return
 	}
@@ -360,7 +364,7 @@ func (m *Manager) questViolation(ctx context.Context, key, nick, reason string) 
 	}
 	m.out.Say(q.Network, q.Channel, fmt.Sprintf(
 		"💥 the quest is RUINED! %s %s — the gods are furious and fling the whole party (%s) backward.",
-		nick, reason, strings.Join(questNicks(q), ", ")))
+		name, reason, strings.Join(questNicks(q), ", ")))
 }
 
 // questNicks lists the party's display nicks in a stable order.

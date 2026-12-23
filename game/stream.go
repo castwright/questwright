@@ -60,7 +60,7 @@ func (m *Manager) raidBoss(ctx context.Context, ev StreamEvent, raiders int64) b
 	if who == "" {
 		who = "a raid"
 	}
-	m.drama(ev.Network, ev.Channel, fmt.Sprintf("⚔️ %s storms in with %d raiders — and something follows them…", who, raiders))
+	m.drama(ev.Network, ev.Channel, "⚔️ %s storms in with %d raiders — and something follows them…", who, raiders)
 	m.spawnRaidBoss(ctx, ev.Network, ev.Channel, raiders)
 	return true
 }
@@ -95,6 +95,6 @@ func (m *Manager) streamGodsend(ctx context.Context, p player, ev StreamEvent, c
 	if ev.Kind == Tip {
 		why = "a tip reaches the gods!"
 	}
-	m.drama(ev.Network, ev.Channel, fmt.Sprintf("🍀 %s the gods smile on %s — %ds closer to the next level.", why, p.nick, amt))
+	m.drama(ev.Network, ev.Channel, "🍀 %s the gods smile on %s — %ds closer to the next level.", why, p, amt)
 	return true
 }

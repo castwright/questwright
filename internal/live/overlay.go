@@ -2,7 +2,6 @@ package live
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -131,7 +130,7 @@ func (a *API) overlayHeroes(ctx context.Context) []OverlayHero {
 	out := make([]OverlayHero, 0, len(online))
 	for _, e := range online {
 		h := OverlayHero{
-			ID: a.overlayID(e.key), Name: e.Name, Class: e.Class, Race: e.Race,
+			ID: a.heroID(ctx, e.key), Name: e.Name, Class: e.Class, Race: e.Race,
 			Level: e.Level, HP: e.HP, MaxHP: e.MaxHP, Chat: []Chatter{},
 		}
 		if h.Name == "" {
@@ -143,12 +142,4 @@ func (a *API) overlayHeroes(ctx context.Context) []OverlayHero {
 		out = append(out, h)
 	}
 	return out
-}
-
-// overlayID hides a hero's key. The hash is keyed with a secret the token's
-// holder doesn't have: platform user IDs are short enough to guess otherwise.
-func (a *API) overlayID(key string) string {
-	mac := hmac.New(sha256.New, a.c.IDKey)
-	mac.Write([]byte(key))
-	return hex.EncodeToString(mac.Sum(nil)[:12])
 }

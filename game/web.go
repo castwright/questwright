@@ -64,6 +64,9 @@ func (m *Manager) Enlist(key, network, name string) bool {
 	}
 	m.enroll(context.Background(), key)
 	m.sawNick(network, name, key)
+	ctx := context.Background()
+	_ = m.store.SetStr(ctx, shownKey(key), name)
+	_ = m.store.SetStr(ctx, namedByKey(key), "web") // no chat account's, so none can change it
 	return true
 }
 

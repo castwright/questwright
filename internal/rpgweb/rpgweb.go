@@ -262,17 +262,16 @@ func (s *Server) help(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// char renders one character's sheet at /p/<key>.
+// char renders one character's sheet at /p/<hero ID>.
 func (s *Server) char(w http.ResponseWriter, r *http.Request) {
-	key := strings.TrimPrefix(r.URL.Path, "/p/")
-	key, err := url.PathUnescape(key)
-	if key == "" || err != nil {
-		http.NotFound(w, r)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
+	key, ok := game.HeroByID(ctx, s.store, strings.TrimPrefix(r.URL.Path, "/p/"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
 	cv, ok := game.ReadChar(ctx, s.store, key)
 	if !ok {
 		http.NotFound(w, r)
@@ -418,7 +417,7 @@ const indexTmpl = `<!doctype html>
   {{range $i, $c := .Board}}
   <tr>
     <td class="rank">{{add $i 1}}</td>
-    <td>{{if $c.Rebirths}}<span class="star">★{{$c.Rebirths}}</span> {{end}}<a href="{{base}}/p/{{pathesc $c.Key}}">{{$c.Name}}</a>{{if $c.Title}} <span class="ttl">{{$c.Title}}</span>{{end}}</td>
+    <td>{{if $c.Rebirths}}<span class="star">★{{$c.Rebirths}}</span> {{end}}<a href="{{base}}/p/{{pathesc $c.ID}}">{{$c.Name}}</a>{{if $c.Title}} <span class="ttl">{{$c.Title}}</span>{{end}}</td>
     <td class="lvl">{{$c.Level}}</td>
     <td class="muted">{{dur $c.TTL}}</td>
     <td>{{$c.Power}}</td>
@@ -797,7 +796,7 @@ const hallTmpl = `<!doctype html>
     <h2>{{.Title}}</h2>
     <table>
       {{range $i, $r := .Rows}}
-      <tr><td class="rank">{{add $i 1}}</td><td><a href="{{base}}/p/{{pathesc $r.Key}}">{{$r.Name}}</a></td><td class="val">{{$r.Value}}{{if $unit}}<span class="muted"> {{$unit}}</span>{{end}}</td></tr>
+      <tr><td class="rank">{{add $i 1}}</td><td><a href="{{base}}/p/{{pathesc $r.ID}}">{{$r.Name}}</a></td><td class="val">{{$r.Value}}{{if $unit}}<span class="muted"> {{$unit}}</span>{{end}}</td></tr>
       {{else}}
       <tr><td colspan="3" class="muted">no one yet.</td></tr>
       {{end}}

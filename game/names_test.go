@@ -86,12 +86,13 @@ func TestSharedNames(t *testing.T) {
 	if key := n.lookup(context.Background(), "tube", "bob"); key != "yt|2" {
 		t.Errorf("read = %s; want the bob seen last", key)
 	}
-	if got := n.say("al", "9", "!rpg reset bob"); !strings.Contains(got, "more than one") || !strings.Contains(got, "yt|1") {
+	first := HeroID(context.Background(), n.store, "yt|1")[:shortID]
+	if got := n.say("al", "9", "!rpg reset bob"); !strings.Contains(got, "more than one") || !strings.Contains(got, first) || strings.Contains(got, "yt|") {
 		t.Errorf("reset = %q", got)
 	}
-	n.say("al", "9", "!rpg give yt|1 10")
+	n.say("al", "9", "!rpg give "+first+" 10")
 	if n.gold("1") != 10 {
-		t.Errorf("giving by key: %q", n.r.last())
+		t.Errorf("giving by ID: %q", n.r.last())
 	}
 	// Once the first bob renames, the name means one hero again.
 	n.say("Robert", "1", "!rpg")
