@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.1](https://github.com/castwright/questwright/compare/v0.12.0...v0.12.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **game:** name the top idler by nick in !rpg info ([bb91d92](https://github.com/castwright/questwright/commit/bb91d922c494957cb0937aa509ea0cca0fdb8c0b))
+* **game:** show heroes by nick instead of numeric ID ([9a3ab0d](https://github.com/castwright/questwright/commit/9a3ab0d1053f491a216cc7fa0c041df81d7704cb))
+* **game:** show heroes by nick instead of numeric ID ([d9e6a11](https://github.com/castwright/questwright/commit/d9e6a111b802b666cc6457514e51ea62c91bf3f3))
+
 ## [0.12.0](https://github.com/castwright/questwright/compare/v0.11.0...v0.12.0) (2026-12-22)
 
 
