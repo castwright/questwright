@@ -1,8 +1,10 @@
 package game
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,8 +23,9 @@ func bestiaryKey(player string) string   { return "rpg:bt:" + player }
 func realmBestiaryKey() string           { return "rpg:bt:realm" }
 func collectionKey(player string) string { return "rpg:coll:" + player }
 
-// speciesNames lists every nameable foe in the bestiary table, sorted. Dynamic
-// foes (dungeon lords, world bosses) aren't species and never appear here.
+// speciesNames lists every foe in the bestiary table, sorted: the ones it takes to
+// complete the guide. Legends are recorded too, but nobody's guide waits on a
+// Tarrasque. Dynamic foes (dungeon lords, world bosses) are neither.
 func speciesNames() []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(bestiary))
@@ -36,20 +39,21 @@ func speciesNames() []string {
 	return out
 }
 
-// isSpecies reports whether a name is a catalogued foe (not a generated one).
-func isSpecies(name string) bool {
-	for _, mon := range bestiary {
-		if mon.Name == name {
-			return true
-		}
-	}
-	return false
+// isLegend reports whether a name is one of the named bosses.
+func isLegend(name string) bool {
+	return slices.ContainsFunc(bosses, func(b monster) bool { return b.Name == name })
 }
 
-// recordKill credits a slain species to the character and the realm.
+// isCatalogued reports whether a name belongs in the guide: a species or a
+// legend, not a generated foe.
+func isCatalogued(name string) bool {
+	return isLegend(name) || slices.ContainsFunc(bestiary, func(b monster) bool { return b.Name == name })
+}
+
+// recordKill credits a slain species or legend to the character and the realm.
 func (m *Manager) recordKill(ctx context.Context, key, name string) {
-	if !isSpecies(name) {
-		return // a dungeon lord or world boss — not a catalogued species
+	if !isCatalogued(name) {
+		return // a dungeon lord or world boss
 	}
 	_, _ = m.store.HIncr(ctx, bestiaryKey(key), name, 1)
 	_, _ = m.store.HIncr(ctx, realmBestiaryKey(), name, 1)
@@ -60,35 +64,30 @@ func (m *Manager) recordFind(ctx context.Context, key, rarity string) {
 	_, _ = m.store.HIncr(ctx, collectionKey(key), rarity, 1)
 }
 
-// BestiaryEntry is one species and how often it's fallen.
+// BestiaryEntry is one species or legend and how often it's fallen.
 type BestiaryEntry struct {
 	Name  string `json:"name"`
 	Kills int64  `json:"kills"`
 	Boss  bool   `json:"boss"`
 }
 
-// ReadBestiary returns the realm's field guide: every species, with how many have
-// fallen realm-wide (0 for species nobody has met yet), bosses last.
+// ReadBestiary returns the realm's field guide: every species by name, then every
+// legend from the weakest up, with how many have fallen realm-wide (0 for the ones
+// nobody has beaten yet).
 func ReadBestiary(ctx context.Context, store store.Store) ([]BestiaryEntry, error) {
 	counts, err := store.HGetAll(ctx, realmBestiaryKey())
 	if err != nil {
 		return nil, err
 	}
-	bossOf := map[string]bool{}
-	for _, mon := range bestiary {
-		bossOf[mon.Name] = mon.Boss
-	}
 	names := speciesNames()
-	out := make([]BestiaryEntry, 0, len(names))
+	out := make([]BestiaryEntry, 0, len(names)+len(bosses))
 	for _, n := range names {
-		out = append(out, BestiaryEntry{Name: n, Kills: counts[n], Boss: bossOf[n]})
+		out = append(out, BestiaryEntry{Name: n, Kills: counts[n]})
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Boss != out[j].Boss {
-			return !out[i].Boss // ordinary foes first, legends last
-		}
-		return out[i].Name < out[j].Name
-	})
+	legends := slices.SortedFunc(slices.Values(bosses), func(a, b monster) int { return cmp.Compare(a.MinLvl, b.MinLvl) })
+	for _, b := range legends {
+		out = append(out, BestiaryEntry{Name: b.Name, Kills: counts[b.Name], Boss: true})
+	}
 	return out, nil
 }
 
@@ -144,6 +143,15 @@ func (m *Manager) bestiaryStatus(msg chat.Message, fields []string) string {
 	counts, _ := m.store.HGetAll(ctx, bestiaryKey(pkey))
 
 	out := fmt.Sprintf("📖 %s's bestiary — %d/%d species", name, seen, total)
+	legends := 0
+	for _, b := range bosses {
+		if counts[b.Name] > 0 {
+			legends++
+		}
+	}
+	if legends > 0 {
+		out += fmt.Sprintf(" · legends: %d/%d", legends, len(bosses))
+	}
 	if top, n := topCount(counts); top != "" {
 		out += fmt.Sprintf(" · favourite prey: %s (%d)", top, n)
 	}
