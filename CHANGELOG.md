@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.2](https://github.com/castwright/questwright/compare/v0.12.1...v0.12.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **game:** find named players on ID-keyed platforms ([11e536b](https://github.com/castwright/questwright/commit/11e536b8238d5f4d947c7a8a9fe666a24fa0ee42))
+* **game:** find named players on ID-keyed platforms ([d90cb79](https://github.com/castwright/questwright/commit/d90cb795989b0354edc7fc7521d2cd9cc0eceb13))
+
 ## [0.12.1](https://github.com/castwright/questwright/compare/v0.12.0...v0.12.1) (2026-12-23)
 
 
