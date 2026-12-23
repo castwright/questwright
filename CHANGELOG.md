@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/castwright/questwright/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+
+### Features
+
+* **game:** tips help a random hero ([1baf56c](https://github.com/castwright/questwright/commit/1baf56c2727751927bf96c0c965c8f994119a77c))
+
 ## [0.16.0](https://github.com/castwright/questwright/compare/v0.15.0...v0.16.0) (2026-12-23)
 
 
