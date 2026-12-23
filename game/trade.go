@@ -31,9 +31,12 @@ func (m *Manager) give(msg chat.Message, fields []string) {
 		m.out.Say(msg.Network, msg.Channel, "you can't give to yourself.")
 		return
 	}
-	toKey := m.resolve(msg.Network, "", target)
-	if s, _ := m.store.HGetAll(ctx, sheetKey(toKey)); len(s) == 0 {
-		m.out.Say(msg.Network, msg.Channel, target+" isn't playing.")
+	toKey, ok := m.lookupOne(ctx, msg, target)
+	if !ok {
+		return
+	}
+	if toKey == fromKey { // another of your own names; an item would be copied
+		m.out.Say(msg.Network, msg.Channel, "you can't give to yourself.")
 		return
 	}
 

@@ -101,7 +101,7 @@ func (m *Manager) featsStatus(msg chat.Message, fields []string) string {
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
 	if len(fields) >= 3 {
 		name = fields[2]
-		pkey = m.resolve(msg.Network, "", name)
+		pkey = m.lookup(ctx, msg.Network, name)
 	}
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
 	if len(sheet) == 0 {

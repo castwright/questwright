@@ -550,7 +550,7 @@ func (m *Manager) status(msg chat.Message, fields []string) string {
 	var pkey string
 	if len(fields) >= 3 {
 		name = fields[2]
-		pkey = m.resolve(msg.Network, "", name) // a named other: resolve by nick
+		pkey = m.lookup(ctx, msg.Network, name) // a named other
 	} else {
 		pkey = m.resolve(msg.Network, msg.Account, msg.Nick) // self
 	}
@@ -573,7 +573,7 @@ func (m *Manager) sheet(msg chat.Message, fields []string) string {
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
 	if len(fields) >= 3 {
 		name = fields[2]
-		pkey = m.resolve(msg.Network, "", name)
+		pkey = m.lookup(ctx, msg.Network, name)
 	}
 	if s, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(s) == 0 {
 		return name + " isn't playing. !rpg to start the grind."
@@ -627,9 +627,8 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, "that's not a number of seconds.")
 			return
 		}
-		pkey := m.resolve(msg.Network, "", fields[2])
-		if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) == 0 {
-			m.out.Say(msg.Network, msg.Channel, fields[2]+" isn't playing.")
+		pkey, ok := m.lookupOne(ctx, msg, fields[2])
+		if !ok {
 			return
 		}
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "ttl", secs)
@@ -643,10 +642,11 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 		var p player
 		ok := false
 		if len(fields) >= 3 {
-			pkey := m.resolve(msg.Network, "", fields[2])
-			if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) > 0 {
-				p, ok = player{network: msg.Network, nick: fields[2], channel: msg.Channel, key: pkey}, true
+			pkey, found := m.lookupOne(ctx, msg, fields[2])
+			if !found {
+				return
 			}
+			p, ok = player{network: msg.Network, nick: fields[2], channel: msg.Channel, key: pkey}, true
 		} else {
 			p, ok = m.randomOnline()
 		}
@@ -683,9 +683,8 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("💥 the realm is wiped clean — %d characters gone. a new age begins.", n))
 			return
 		}
-		pkey := m.resolve(msg.Network, "", fields[2])
-		if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) == 0 {
-			m.out.Say(msg.Network, msg.Channel, fields[2]+" isn't playing.")
+		pkey, ok := m.lookupOne(ctx, msg, fields[2])
+		if !ok {
 			return
 		}
 		m.wipeChar(ctx, pkey)
@@ -701,12 +700,11 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, "level must be a non-negative number.")
 			return
 		}
-		pkey := m.resolve(msg.Network, "", fields[2])
-		sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
-		if len(sheet) == 0 {
-			m.out.Say(msg.Network, msg.Channel, fields[2]+" isn't playing.")
+		pkey, ok := m.lookupOne(ctx, msg, fields[2])
+		if !ok {
 			return
 		}
+		sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
 		_, _ = m.store.ZIncr(ctx, boardKey(), pkey, lvl-sheet["level"]) // keep the board in sync
 		_ = m.store.HSet(ctx, sheetKey(pkey), "level", lvl)
 		_ = m.store.HSet(ctx, sheetKey(pkey), "ttl", m.ttlFor(lvl))
@@ -722,9 +720,8 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, "that's not an amount of gold.")
 			return
 		}
-		pkey := m.resolve(msg.Network, "", fields[2])
-		if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) == 0 {
-			m.out.Say(msg.Network, msg.Channel, fields[2]+" isn't playing.")
+		pkey, ok := m.lookupOne(ctx, msg, fields[2])
+		if !ok {
 			return
 		}
 		now, _ := m.store.HIncr(ctx, sheetKey(pkey), "gold", amt)
@@ -762,6 +759,9 @@ func (m *Manager) Retire(key string) {
 	ctx := context.Background()
 	m.dropFromGuild(ctx, key)
 	_ = m.store.ZRem(ctx, boardKey(), key)
+	if m.playing(ctx, key) { // never write to a sheet that isn't there: that would enrol them
+		_ = m.store.HSet(ctx, sheetKey(key), "retired", 1) // no longer answers to its name
+	}
 	m.dropHero(key)
 }
 
@@ -911,10 +911,9 @@ func (m *Manager) Absent(network, nick string, reason presence.AbsentReason) {
 	}
 }
 
-// failQuestBy ruins the active quest if (network, nick) resolves to a quester.
+// failQuestBy ruins the active quest if (network, nick) is a quester.
 func (m *Manager) failQuestBy(network, nick, reason string) {
-	key := m.resolve(network, "", nick)
-	m.questViolation(context.Background(), key, nick, reason)
+	m.questViolation(context.Background(), m.heroFor(network, nick).Key, nick, reason)
 }
 
 // OnNick follows the player to their new nick. The ruleset prices the rename:
@@ -1272,20 +1271,15 @@ func (m *Manager) ttlFor(level int64) int64 {
 }
 
 func (m *Manager) setOnline(network, nick, channel, key string) {
+	// Not on a rename: an IRC hero keyed by nick stays under the old one.
+	m.sawNick(network, nick, key)
 	if m.needsTab != nil && m.needsTab(network) {
-		if nick != "" {
-			_ = m.store.SetStr(context.Background(), shownKey(key), nick)
-		}
 		return
 	}
 	m.mu.Lock()
 	fresh := !m.onlineKeyLocked(key)
 	m.online[okey(network, nick)] = player{network: network, nick: nick, channel: channel, key: key}
 	m.mu.Unlock()
-	// Not on a rename: an IRC hero keyed by nick stays under the old one.
-	if nick != "" {
-		_ = m.store.SetStr(context.Background(), shownKey(key), nick)
-	}
 	if fresh {
 		m.publish(Event{Kind: EventOnline, Hero: key})
 	}
