@@ -130,12 +130,14 @@ function drawPresence() {
   pill.className = s?.live ? 'pill on' : 'pill';
   pill.textContent = s?.live ? 'Live' : 'Stream offline';
 
+  const n = $('notice'), shown = !n.hidden && n.dataset.kind === 'tab';
   if (b?.superseded) {
+    if (shown) return; // rebuilding it would drop the button's focus
     const here = el('button', { type: 'button' }, 'Play in this tab');
     here.onclick = () => { state.beat = null; heart.takeOver(); drawPresence(); };
     note('Your hero is playing from another tab.', here);
-  } else if ($('notice').dataset.kind === 'tab') {
-    $('notice').hidden = true;
+  } else if (shown) {
+    n.hidden = true;
   }
 }
 

@@ -23,7 +23,8 @@ a { color: var(--ember); }
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-block: .8rem; }
 .top h1 { font-size: 1.1rem; }
 .top h1 span { color: var(--dim); font-weight: 400; }
-.session { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.session { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
+.session span { min-width: 0; overflow-wrap: anywhere; }
 .pill { font-size: .85rem; padding: .1rem .6rem; border: 1px solid var(--line); border-radius: 99px; color: var(--dim); }
 .pill.on { color: var(--night); background: var(--leaf); border-color: var(--leaf); font-weight: 600; }
 footer { display: flex; gap: 1.2rem; padding-block: 1.5rem; font-size: .9rem; }
