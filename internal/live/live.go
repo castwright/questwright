@@ -163,12 +163,12 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		a.public("feed", feedData{Ts: e.Ts, Text: e.Text})
 	case game.EventLevel:
 		lvl, _ := a.c.Game.HeroLevel(e.Hero)
-		a.public("level", levelData{Key: e.Hero, Name: game.DisplayName(e.Hero), Level: lvl})
+		a.public("level", levelData{Key: e.Hero, Name: game.HeroName(ctx, a.c.Store, e.Hero), Level: lvl})
 	case game.EventBoss:
 		boss, _ := game.ReadWorldBoss(ctx, a.c.Store)
 		a.public("boss", boss)
 	case game.EventOnline, game.EventOffline:
-		a.public("online", onlineData{Key: e.Hero, Name: game.DisplayName(e.Hero), Online: e.Kind == game.EventOnline})
+		a.public("online", onlineData{Key: e.Hero, Name: game.HeroName(ctx, a.c.Store, e.Hero), Online: e.Kind == game.EventOnline})
 	case game.EventHero:
 		a.private(ctx, e.Hero)
 	}
@@ -343,7 +343,7 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 	}
 	out := worldView{Map: m, LastID: last, Online: []onlineData{}}
 	for _, k := range a.c.Game.Online() {
-		out.Online = append(out.Online, onlineData{Key: k, Name: game.DisplayName(k), Online: true})
+		out.Online = append(out.Online, onlineData{Key: k, Name: game.HeroName(ctx, a.c.Store, k), Online: true})
 	}
 	out.Boss, _ = game.ReadWorldBoss(ctx, a.c.Store)
 	out.Quest, _ = game.ReadQuest(ctx, a.c.Store)
