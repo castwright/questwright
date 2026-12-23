@@ -402,6 +402,9 @@ http:
   streamer's grant — without it there's no chatters list to check.
 - **Secrets** never go in the file. `redis_password_env` names the environment
   variable that holds the password.
+- **It won't start without its store.** If Redis isn't answering, the server exits
+  and says so, rather than run an empty world over the saved one. Have whatever
+  runs it restart it (systemd's `Restart=on-failure`, say).
 
 ### Adapters and channels
 

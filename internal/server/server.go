@@ -124,6 +124,10 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		g := game.New(scoped, out, accts.Resolve,
 			wc.Interval.D(), wc.BaseTTL.D(), wc.QuestInterval.D(), wc.QuestDuration.D(),
 			log.With("world", wc.ID))
+		if err := g.LoadErr(); err != nil {
+			_ = base.Close()
+			return nil, fmt.Errorf("world %s: can't read the store: %w", wc.ID, err)
+		}
 		g.SetRuleset(rules)
 		if cfg.HTTP.PublicURL != "" {
 			g.SetGuide(strings.TrimRight(cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")

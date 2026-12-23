@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1](https://github.com/castwright/questwright/compare/v0.13.0...v0.13.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **youtube:** score Super Chats in other currencies by tier ([6aaea70](https://github.com/castwright/questwright/commit/6aaea707f09794b7f52d4d8ce35fe9ac30429c15))
+* **youtube:** score Super Chats in other currencies by tier ([d3cc7de](https://github.com/castwright/questwright/commit/d3cc7de0b6ef4bd893f25385767fc67d7af6d528))
+
 ## [0.13.0](https://github.com/castwright/questwright/compare/v0.12.2...v0.13.0) (2026-12-23)
 
 

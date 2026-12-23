@@ -68,18 +68,19 @@ func ReadWeather(ctx context.Context, store store.Store) ([]WeatherView, error) 
 	return out, nil
 }
 
-func (m *Manager) loadWeather(ctx context.Context) {
+func (m *Manager) loadWeather(ctx context.Context) error {
 	blob, err := m.store.GetStr(ctx, weatherKey())
 	if err != nil || blob == "" {
-		return
+		return err
 	}
 	var w weatherState
 	if json.Unmarshal([]byte(blob), &w) != nil {
-		return
+		return nil
 	}
 	m.wmu.Lock()
 	m.weather = &w
 	m.wmu.Unlock()
+	return nil
 }
 
 func (m *Manager) saveWeather(ctx context.Context, w *weatherState) {

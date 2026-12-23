@@ -63,22 +63,31 @@ func guildSlug(name string) string {
 	return strings.ToLower(strings.Join(strings.Fields(name), " "))
 }
 
-func (m *Manager) loadGuilds(ctx context.Context) {
+func (m *Manager) loadGuilds(ctx context.Context) error {
 	blob, err := m.store.GetStr(ctx, guildsKey())
 	if err != nil || blob == "" {
-		return
+		return err
 	}
 	var b guildBook
-	if json.Unmarshal([]byte(blob), &b) != nil || b.Guilds == nil {
-		return
+	if err := json.Unmarshal([]byte(blob), &b); err != nil {
+		return fmt.Errorf("the guild book is damaged: %w", err)
+	}
+	if b.Guilds == nil {
+		return nil
 	}
 	m.gmu.Lock()
 	m.guilds = &b
 	m.gmu.Unlock()
+	return nil
 }
 
-// saveGuilds persists the book. The caller must not hold gmu.
+// saveGuilds persists the book. The caller must not hold gmu. If the saved book
+// couldn't be read at startup, ours is missing guilds, so it stays in memory.
 func (m *Manager) saveGuilds(ctx context.Context) {
+	if m.loadErr != nil {
+		m.log.Error("guild book not saved: the stored one was never read", "err", m.loadErr)
+		return
+	}
 	m.gmu.Lock()
 	blob, err := json.Marshal(m.guilds)
 	m.gmu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,6 +75,23 @@ func TestHelpLinksTheWorldsGuide(t *testing.T) {
 	srv.Deliver("alpha", chat.Message{Network: "net", Channel: "#c", Nick: "alice", Text: "!rpg help"})
 	if want := "https://game.example/w/alpha/#help"; !strings.Contains(log.String(), want) {
 		t.Fatalf("help never linked %s:\n%s", want, log.String())
+	}
+}
+
+// No Redis means no start: running without the saved world would save over it.
+func TestWontStartWithoutItsStore(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close() // nothing listens there now
+	cfg, err := Parse([]byte("store:\n  redis_addr: \"" + addr + "\"\nworlds:\n  - id: alpha\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(cfg, nil, quietLog()); err == nil || !strings.Contains(err.Error(), "alpha: can't read the store") {
+		t.Fatalf("err = %v; want it to say the store can't be read", err)
 	}
 }
 
