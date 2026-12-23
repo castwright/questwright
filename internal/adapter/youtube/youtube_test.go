@@ -251,7 +251,7 @@ func TestLiveChatIn(t *testing.T) {
 			text("UCviewer", "@Some Viewer", "!rpg"),
 			text("UCbot", "questwright", "welcome to the grind"),
 			item("superChatEvent", "UCfan", "Fan", map[string]any{"superChatDetails": map[string]any{"amountMicros": "5000000", "currency": "USD"}}),
-			item("superStickerEvent", "UCfan", "Fan", map[string]any{"superStickerDetails": map[string]any{"amountMicros": "2000000"}}),
+			item("superStickerEvent", "UCfan", "Fan", map[string]any{"superStickerDetails": map[string]any{"amountMicros": "1000000000", "currency": "JPY", "tier": 3}}),
 			item("newSponsorEvent", "UCnew", "Newbie", nil),
 			item("membershipGiftingEvent", "UCgift", "Gifter", map[string]any{"membershipGiftingDetails": map[string]any{"giftMembershipsCount": 3}}),
 			item("chatEndedEvent", "UCstreamer", "Streamer", nil),
@@ -267,7 +267,7 @@ func TestLiveChatIn(t *testing.T) {
 	}
 	want := []game.StreamEvent{
 		{Kind: game.SuperChat, Channel: "UCstreamer", Actor: "Fan", Account: "UCfan", Amount: 500, Count: 1},
-		{Kind: game.SuperChat, Channel: "UCstreamer", Actor: "Fan", Account: "UCfan", Amount: 200, Count: 1},
+		{Kind: game.SuperChat, Channel: "UCstreamer", Actor: "Fan", Account: "UCfan", Amount: 500, Count: 1},
 		{Kind: game.Member, Channel: "UCstreamer", Actor: "Newbie", Account: "UCnew", Count: 1},
 		{Kind: game.Gift, Channel: "UCstreamer", Actor: "Gifter", Account: "UCgift", Count: 3},
 	}
@@ -277,6 +277,27 @@ func TestLiveChatIn(t *testing.T) {
 	for i := range want {
 		if events[i] != want[i] {
 			t.Errorf("event %d = %+v; want %+v", i, events[i], want[i])
+		}
+	}
+}
+
+// Only dollars are taken at face value: 1,000 yen isn't $1,000.
+func TestPaymentCents(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		p    payment
+		want int64
+	}{
+		{"dollars are exact", payment{7_500_000, "USD", 3}, 750},
+		{"yen go by tier", payment{1_000_000_000, "JPY", 3}, 500},
+		{"smallest tier", payment{90_000_000, "INR", 1}, 100},
+		{"past the last tier", payment{50_000_000_000, "JPY", 11}, 10000},
+		{"no tier", payment{1_000_000_000, "JPY", 0}, 100},
+		{"no currency", payment{AmountMicros: 1_000_000_000}, 100},
+		{"nothing paid", payment{0, "JPY", 3}, 0},
+	} {
+		if got := tt.p.cents(); got != tt.want {
+			t.Errorf("%s: %+v = %d cents; want %d", tt.name, tt.p, got, tt.want)
 		}
 	}
 }

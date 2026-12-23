@@ -122,17 +122,37 @@ func (a *api) activeChat(ctx context.Context) (string, error) {
 	return "", nil
 }
 
+// payment is what a Super Chat or Super Sticker cost.
+type payment struct {
+	AmountMicros int64  `json:"amountMicros,string"`
+	Currency     string `json:"currency"` // ISO 4217
+	Tier         int    `json:"tier"`     // YouTube's own size for it, 1 is the smallest
+}
+
+// tierCents is the least each tier costs in US cents, from tier 1 up. Past
+// $100 a godsend is already at its cap, so the higher tiers don't matter.
+var tierCents = []int64{100, 200, 500, 1000, 2000, 5000, 10000}
+
+// cents is the payment in US cents: exact in dollars, else from the tier,
+// which YouTube sets with the currency in mind. We have no exchange rates, so
+// without a tier it counts as the smallest.
+func (p payment) cents() int64 {
+	if p.AmountMicros <= 0 {
+		return 0
+	}
+	if p.Currency == "USD" {
+		return p.AmountMicros / microsPerCent
+	}
+	return tierCents[min(max(p.Tier, 1), len(tierCents))-1]
+}
+
 // message is one live chat item.
 type message struct {
 	Snippet struct {
-		Type             string `json:"type"`
-		DisplayMessage   string `json:"displayMessage"`
-		SuperChatDetails struct {
-			AmountMicros int64 `json:"amountMicros,string"`
-		} `json:"superChatDetails"`
-		SuperStickerDetails struct {
-			AmountMicros int64 `json:"amountMicros,string"`
-		} `json:"superStickerDetails"`
+		Type                     string  `json:"type"`
+		DisplayMessage           string  `json:"displayMessage"`
+		SuperChatDetails         payment `json:"superChatDetails"`
+		SuperStickerDetails      payment `json:"superStickerDetails"`
 		MembershipGiftingDetails struct {
 			GiftMembershipsCount int64 `json:"giftMembershipsCount"`
 		} `json:"membershipGiftingDetails"`
