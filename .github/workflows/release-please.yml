@@ -86,6 +86,26 @@ jobs:
           gh workflow run commit-checks.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH" -f title="$(jq -r .title <<<"$pr")"
           echo "number=$(jq -r .number <<<"$pr")" >> "$GITHUB_OUTPUT"
           echo "head=$head" >> "$GITHUB_OUTPUT"
+          # Every CI job has to pass except the macOS one: GitHub's macOS runners can sit queued
+          # until the job is cancelled, and it isn't a required check on other PRs either.
+          passed_but_macos() {
+            local jobs
+            for _ in $(seq 1 120); do
+              jobs=$(gh run view "$1" -R "$GITHUB_REPOSITORY" --json jobs \
+                --jq '[.jobs[] | select(.name | contains("macos") | not)]') || jobs='[]'
+              if jq -e 'any(.status == "completed" and .conclusion != "success")' <<<"$jobs" >/dev/null; then
+                jq -r '.[] | select(.status == "completed" and .conclusion != "success") | "\(.name): \(.conclusion)"' <<<"$jobs"
+                return 1
+              fi
+              # go and lint by name, so a list that's still filling in can't pass.
+              if jq -e '(map(.name) | index("go") and index("lint")) and all(.status == "completed")' <<<"$jobs" >/dev/null; then
+                return 0
+              fi
+              sleep 10
+            done
+            echo "CI didn't finish within 20 minutes"
+            return 1
+          }
           # Wait for both runs to start, then for them to finish.
           for wf in ci.yml commit-checks.yml; do
             id=
@@ -96,11 +116,16 @@ jobs:
               sleep 5
             done
             [[ -n "$id" ]] || { echo "$wf never started on $head (the branch is now at $(tip))"; exit 1; }
-            gh run watch "$id" -R "$GITHUB_REPOSITORY" --exit-status
-            [[ "$wf" == ci.yml ]] && run_ci=$id || run_commits=$id
+            if [[ "$wf" == ci.yml ]]; then
+              passed_but_macos "$id"
+              run_ci=$id
+            else
+              gh run watch "$id" -R "$GITHUB_REPOSITORY" --exit-status
+              run_commits=$id
+            fi
           done
           # Check runs from dispatched workflows don't count toward a PR's required checks;
-          # commit statuses do. Both runs passed, so report each required check as a status.
+          # commit statuses do. Both runs passed (macOS aside), so report each required check as a status.
           # These names must match the protect-main ruleset's required checks exactly.
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs"
           status() {
