@@ -10,6 +10,7 @@ import (
 
 	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/store"
 )
@@ -46,6 +47,9 @@ func (w *World) setupOverlay(wc WorldConfig, platforms map[string]string, taken 
 	}
 	w.streamToken, w.idKey = token, key
 	w.netPlatform, w.boundTo = platforms, map[string]bool{}
+	if len(wc.Channels) > 0 {
+		w.home = wc.Channels[0]
+	}
 	for _, b := range wc.Channels {
 		w.boundTo[platforms[b.Network]] = true
 	}
@@ -106,4 +110,12 @@ func (w *World) chatters(ctx context.Context, key string) []live.Chatter {
 		out = append(out, c)
 	}
 	return out
+}
+
+// tip gives one online hero a hand. Nobody picks which: a tip only carries a
+// name its donor typed.
+func (w *World) tip(cents int64) bool {
+	return w.Game.StreamEvent(game.StreamEvent{
+		Kind: game.Tip, Network: w.home.Network, Channel: w.home.Channel, Amount: cents,
+	})
 }

@@ -412,6 +412,8 @@ http:
 - **Stream overlays** (`stream_token_env` on a world) can ask who's online and
   which chatters they are — see
   [the overlay endpoint](live-api.md#heroes-for-a-stream-overlay).
+- **Tips** from Streamlabs or StreamElements come in through
+  [the tips endpoint](live-api.md#tips), with the same token.
 - **Secrets** never go in the file. `redis_password_env` names the environment
   variable that holds the password.
 - **It won't start without its store.** If Redis isn't answering, the server exits
