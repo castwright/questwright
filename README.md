@@ -55,7 +55,9 @@ Game rules and running the server are documented in
 [docs/idlerpg.md](docs/idlerpg.md), and viewer sign-in and identity linking in
 [docs/accounts.md](docs/accounts.md), and the live JSON + SSE API in
 [docs/live-api.md](docs/live-api.md). To run your own with Docker Compose or on a
-cluster, see [docs/self-hosting.md](docs/self-hosting.md).
+cluster, see [docs/self-hosting.md](docs/self-hosting.md). If you stream with
+Castwright, its plugin brings your tips into the game:
+[docs/castwright.md](docs/castwright.md).
 
 ## Build
 

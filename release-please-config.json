@@ -17,6 +17,10 @@
         {
           "type": "generic",
           "path": "deploy/kustomize/base/questwright.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "cmd/castwright/castwright-plugin.toml"
         }
       ],
       "changelog-sections": [
