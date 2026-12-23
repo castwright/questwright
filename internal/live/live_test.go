@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -407,11 +408,34 @@ func TestResumeTooOldResets(t *testing.T) {
 	waitFor(t, frames, "reset", time.Second)
 }
 
+// A client that slept through a restart comes back with an id from the last run.
+// It missed something, however many events either run had.
+func TestResumeAcrossRestartResets(t *testing.T) {
+	before := newRig(t, nil)
+	for range 5 {
+		before.api.public("feed", feedData{Text: "x"})
+	}
+	id := decode[worldView](t, before.get(t, "/api/world", "")).LastID
+	time.Sleep(10 * time.Millisecond) // a very quick restart
+
+	after := newRig(t, nil)
+	for _, last := range []uint64{id, id + 1_000_000_000} { // and one from a clock that ran ahead
+		_, frames := after.stream(t, map[string]string{"Last-Event-ID": strconv.FormatUint(last, 10)})
+		waitFor(t, frames, "reset", time.Second)
+	}
+	for range 10 {
+		after.api.public("feed", feedData{Text: "y"})
+	}
+	_, frames := after.stream(t, map[string]string{"Last-Event-ID": strconv.FormatUint(id, 10)})
+	waitFor(t, frames, "reset", time.Second)
+}
+
 func TestFirstConnectResumesFromWorld(t *testing.T) {
 	r := newRig(t, nil)
 	r.api.public("feed", feedData{Text: "old"})
+	last := decode[worldView](t, r.get(t, "/api/world", "")).LastID
 	r.api.public("feed", feedData{Text: "new"})
-	resp, err := http.Get(r.srv.URL + "/api/stream?last_id=1")
+	resp, err := http.Get(fmt.Sprintf("%s/api/stream?last_id=%d", r.srv.URL, last))
 	if err != nil {
 		t.Fatal(err)
 	}

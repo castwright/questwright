@@ -140,6 +140,10 @@ func New(c Config) *API {
 		c.Log = slog.New(slog.DiscardHandler)
 	}
 	a := &API{c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{}}
+	// Start from the clock, not 0, so ids keep rising across restarts and one
+	// from the last run is never taken for one of ours. In milliseconds: no
+	// world has a thousand events a second, and JavaScript reads it exactly.
+	a.seq = uint64(time.Now().UnixMilli())
 	c.Game.SetPublisher(a.enqueue)
 	return a
 }
@@ -517,7 +521,8 @@ func lastEventID(r *http.Request) (uint64, bool) {
 var errTooMany = errors.New("too many streams")
 
 // subscribe registers s and returns the public frames it missed since last.
-// reset is true when last is older than the ring: the client should refetch.
+// reset is true when last is older than the ring or not ours: the client should
+// refetch.
 func (a *API) subscribe(s *sub, last uint64, resume bool) (missed []frame, reset bool, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -534,10 +539,11 @@ func (a *API) subscribe(s *sub, last uint64, resume bool) (missed []frame, reset
 		return nil, false, errTooMany
 	}
 	a.subs[s] = struct{}{}
-	if !resume || last >= a.seq {
+	if !resume || last == a.seq {
 		return nil, false, nil
 	}
-	if len(a.ring) == 0 || last+1 < a.ring[0].id {
+	// An id ahead of ours isn't one we sent: the clock went back over a restart.
+	if last > a.seq || len(a.ring) == 0 || last+1 < a.ring[0].id {
 		return nil, true, nil
 	}
 	for _, f := range a.ring {
