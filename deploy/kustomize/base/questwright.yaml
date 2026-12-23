@@ -29,8 +29,8 @@ spec:
         runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
-      # A server that starts without its Redis starts with an empty guild book
-      # (#83), so don't let it.
+      # The server exits if it can't read its Redis. Waiting here beats sitting out
+      # a crash loop's back-off.
       initContainers:
         - name: wait-for-redis
           image: redis:8-alpine

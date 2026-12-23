@@ -16,8 +16,8 @@ services:
       redis:
         condition: service_healthy
     # Wait for Redis here too: after a reboot Docker restarts both containers at
-    # once and ignores depends_on, and a server that starts without its Redis
-    # starts with an empty guild book (#83).
+    # once and ignores depends_on, and the server exits if it can't read its
+    # Redis.
     entrypoint:
       - sh
       - -c
