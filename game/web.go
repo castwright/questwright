@@ -1,0 +1,93 @@
+package game
+
+import (
+	"context"
+	"sort"
+
+	"github.com/castwright/questwright/chat"
+)
+
+// A hero can be online several ways at once: chatting on two linked
+// platforms, or chatting with the game tab open. Each way is its own entry in
+// m.online, so losing one leaves the others, and the roster counts the hero
+// once.
+
+// webEntry is the m.online key for a hero's open game tab. No chat entry can
+// collide with it: network names never start with a NUL.
+func webEntry(key string) string { return "\x00web|" + key }
+
+// PresentHero marks the hero under key online through an open game tab, and
+// reports whether there is such a hero. Announcements about them go to channel
+// on network.
+func (m *Manager) PresentHero(key, network, channel string) bool {
+	if _, ok := m.HeroLevel(key); !ok {
+		return false
+	}
+	nick := HeroName(context.Background(), m.store, key)
+	m.mu.Lock()
+	fresh := !m.onlineKeyLocked(key)
+	m.online[webEntry(key)] = player{network: network, nick: nick, channel: channel, key: key, web: true}
+	m.mu.Unlock()
+	if fresh {
+		m.publish(Event{Kind: EventOnline, Hero: key})
+	}
+	return true
+}
+
+// AbsentHero ends what PresentHero started. It costs nothing under any
+// ruleset, and a hero still here through chat stays online.
+func (m *Manager) AbsentHero(key string) {
+	m.mu.Lock()
+	_, was := m.online[webEntry(key)]
+	delete(m.online, webEntry(key))
+	gone := was && !m.onlineKeyLocked(key)
+	m.mu.Unlock()
+	if gone {
+		m.publish(Event{Kind: EventOffline, Hero: key})
+	}
+}
+
+// RequireTab makes chat on the networks fn picks stop putting heroes online:
+// they need PresentHero. Chat there still enrolls, commands and earns the
+// ruleset's chat bonus. Call it before the world starts.
+func (m *Manager) RequireTab(fn func(network string) bool) { m.needsTab = fn }
+
+// speaker is the online hero behind a chat line.
+func (m *Manager) speaker(msg chat.Message) (player, bool) {
+	if p, ok := m.onlinePlayer(msg.Network, msg.Nick); ok {
+		return p, true
+	}
+	if m.needsTab == nil || !m.needsTab(msg.Network) {
+		return player{}, false
+	}
+	key := m.resolve(msg.Network, msg.Account, msg.Nick)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.online[webEntry(key)]
+	return p, ok
+}
+
+// rosterLocked is every online hero once, chat entries first so announcements
+// land where they talk. Caller holds m.mu.
+func (m *Manager) rosterLocked() []player {
+	entries := make([]string, 0, len(m.online))
+	for k := range m.online {
+		entries = append(entries, k)
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		a, b := m.online[entries[i]], m.online[entries[j]]
+		if a.web != b.web {
+			return b.web
+		}
+		return entries[i] < entries[j]
+	})
+	seen := make(map[string]bool, len(entries))
+	out := make([]player, 0, len(entries))
+	for _, k := range entries {
+		if p := m.online[k]; !seen[p.key] {
+			seen[p.key] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}

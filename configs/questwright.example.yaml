@@ -48,12 +48,16 @@ worlds:
     base_ttl: 2m          # time from level 0 to 1; later levels take longer
     quest_interval: 6h
     quest_duration: 1h
+    # Open game tabs count while a bound Twitch, YouTube or Kick channel is live.
+    # live: always        # count them off air too
+    # presence:
+    #   strict: true      # Twitch viewers need the tab AND a spot in chat
     # The channels this world plays in. A channel belongs to one world.
     # channels:
     #   - network: libera
     #     channel: "#idlerpg"
 
-# In stream worlds, chatting is presence: anyone who spoke within this window
+# In stream worlds, chatting is presence (and so is an open game tab): anyone who spoke within this window
 # is idling, and they drop out after this long without a word.
 presence:
   chat_activity_window: 10m

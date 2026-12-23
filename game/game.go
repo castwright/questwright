@@ -42,6 +42,7 @@ type player struct {
 	nick    string
 	channel string
 	key     string // resolved character key (state is stored under this)
+	web     bool   // here through an open game tab; network and channel are where to announce
 }
 
 // Resolver maps a sender's (network, account, nick) to their canonical player key
@@ -88,6 +89,8 @@ type Manager struct {
 	rules Ruleset // what chatting, leaving and stream events do in this world
 
 	pub pubHook // structured events for the live API
+
+	needsTab func(network string) bool // networks where chat alone doesn't put a hero online
 }
 
 // Manager is the presence sink for its world.
@@ -175,7 +178,7 @@ func (m *Manager) Handle(msg chat.Message) bool {
 	// The ruleset prices talking. In classic it's the cardinal sin: a penalty,
 	// sent privately so it doesn't spam the channel, and a ruined quest. In a
 	// stream world it's free, or earns a small capped bonus.
-	if p, ok := m.onlinePlayer(msg.Network, msg.Nick); ok {
+	if p, ok := m.speaker(msg); ok {
 		ctx := context.Background()
 		delta, fails := m.rules.OnChat(m.hero(ctx, p), int64(len(msg.Text)))
 		if delta != 0 {
@@ -481,7 +484,7 @@ func (m *Manager) leaderboard() string {
 // top, and whether a quest is afoot.
 func (m *Manager) info() string {
 	m.mu.Lock()
-	online := len(m.online)
+	online := len(m.rosterLocked())
 	m.mu.Unlock()
 
 	lead := "nobody yet"
@@ -989,12 +992,8 @@ func (m *Manager) Tick() {
 		m.findItem(ctx, p, lvl)
 		m.battle(ctx, p, lvl)
 	}
-	seen := map[string]bool{}
 	for _, p := range roster { // every online sheet moved this tick
-		if !seen[p.key] {
-			seen[p.key] = true
-			m.publish(Event{Kind: EventHero, Hero: p.key})
-		}
+		m.publish(Event{Kind: EventHero, Hero: p.key})
 	}
 }
 
@@ -1146,10 +1145,7 @@ func (m *Manager) handOfGod(ctx context.Context, p player) {
 // randomOnline picks any online player.
 func (m *Manager) randomOnline() (player, bool) {
 	m.mu.Lock()
-	var all []player
-	for _, p := range m.online {
-		all = append(all, p)
-	}
+	all := m.rosterLocked()
 	m.mu.Unlock()
 	if len(all) == 0 {
 		return player{}, false
@@ -1161,7 +1157,7 @@ func (m *Manager) randomOnline() (player, bool) {
 func (m *Manager) randomOpponent(key string) (player, bool) {
 	m.mu.Lock()
 	var others []player
-	for _, p := range m.online {
+	for _, p := range m.rosterLocked() {
 		if p.key != key {
 			others = append(others, p)
 		}
@@ -1276,6 +1272,12 @@ func (m *Manager) ttlFor(level int64) int64 {
 }
 
 func (m *Manager) setOnline(network, nick, channel, key string) {
+	if m.needsTab != nil && m.needsTab(network) {
+		if nick != "" {
+			_ = m.store.SetStr(context.Background(), shownKey(key), nick)
+		}
+		return
+	}
 	m.mu.Lock()
 	fresh := !m.onlineKeyLocked(key)
 	m.online[okey(network, nick)] = player{network: network, nick: nick, channel: channel, key: key}
@@ -1299,11 +1301,7 @@ func (m *Manager) onlinePlayer(network, nick string) (player, bool) {
 func (m *Manager) snapshot() []player {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]player, 0, len(m.online))
-	for _, p := range m.online {
-		out = append(out, p)
-	}
-	return out
+	return m.rosterLocked()
 }
 
 // dur renders a seconds count as a compact human duration.

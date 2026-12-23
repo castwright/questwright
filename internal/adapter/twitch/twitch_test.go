@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +38,7 @@ type fakeTwitch struct {
 	subs     []string                   // "type@token"
 	sent     []string                   // "broadcaster sender text"
 	chatters []chatter
+	live     []string // user IDs on air
 	nextID   int
 }
 
@@ -74,6 +76,17 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 				if id.Login == l {
 					data = append(data, user{ID: id.UserID, Login: l})
 				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	})
+	mux.HandleFunc("GET /helix/streams", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		data := []map[string]string{}
+		for _, id := range r.URL.Query()["user_id"] {
+			if slices.Contains(f.live, id) {
+				data = append(data, map[string]string{"user_id": id})
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
@@ -207,6 +220,7 @@ type fakeHub struct {
 	mu       sync.Mutex
 	lines    []chat.Message
 	events   []game.StreamEvent
+	live     []string // "channel:true" as reported
 	presence []string
 }
 
@@ -214,6 +228,21 @@ func (h *fakeHub) Deliver(m chat.Message) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.lines = append(h.lines, m)
+}
+
+func (h *fakeHub) Live(channel string, live bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.live = append(h.live, fmt.Sprintf("%s:%v", channel, live))
+}
+
+func (h *fakeHub) lastLive() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.live) == 0 {
+		return ""
+	}
+	return h.live[len(h.live)-1]
 }
 
 func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
@@ -372,7 +401,7 @@ func TestStreamEvents(t *testing.T) {
 	run(t, newTestAdapter(t, f), hub)
 
 	ev := f.sessionOf("streamer-token")
-	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 7 })
+	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 9 })
 	for _, typ := range []string{"channel.subscribe", "channel.subscription.message", "channel.subscription.gift", "channel.cheer", "channel.raid", "channel.follow"} {
 		if !strings.Contains(f.subscriptions(), typ+"@streamer-token") {
 			t.Fatalf("missing %s; subscriptions = %s", typ, f.subscriptions())
@@ -435,7 +464,7 @@ func TestSessionReconnect(t *testing.T) {
 	hub := connectedHub()
 	run(t, newTestAdapter(t, f), hub)
 	old := f.sessionOf("bot-token")
-	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 7 })
+	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 9 })
 	before := f.subscriptions()
 
 	f.mu.Lock()

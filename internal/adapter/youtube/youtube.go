@@ -212,12 +212,14 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 			}
 			continue
 		case chatID == "":
+			hub.Live(channel, false)
 			if !sleep(ctx, time.Duration(a.cfg.DiscoverInterval)) {
 				return
 			}
 			continue
 		}
 		log.Info("live: reading chat", "live_chat", chatID)
+		hub.Live(channel, true)
 		a.mu.Lock()
 		a.live[channel] = &liveChat{id: chatID, sender: sender, self: self}
 		a.mu.Unlock()
@@ -225,6 +227,10 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 		a.mu.Lock()
 		delete(a.live, channel)
 		a.mu.Unlock()
+		if ctx.Err() != nil {
+			return // stopping, not over
+		}
+		hub.Live(channel, false)
 		log.Info("broadcast over")
 	}
 }

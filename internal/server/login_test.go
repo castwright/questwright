@@ -56,7 +56,7 @@ func twitchIDP(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func loginServer(t *testing.T) (*Server, *httptest.Server, *fakeAdapter) {
+func loginServer(t *testing.T, tweaks ...func(*Config)) (*Server, *httptest.Server, *fakeAdapter) {
 	t.Helper()
 	setConnEnv(t)
 	idp := twitchIDP(t)
@@ -68,6 +68,9 @@ func loginServer(t *testing.T) (*Server, *httptest.Server, *fakeAdapter) {
 	cfg, err := Parse(fmt.Appendf(nil, loginConfig, web.URL, idp.URL, idp.URL, idp.URL))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, tweak := range tweaks {
+		tweak(cfg)
 	}
 	chatFake := newFake()
 	fakes := fakeTypes(map[string]*fakeAdapter{"tw": newFake(), "chat": chatFake})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -131,12 +132,28 @@ type fakeHub struct {
 	mu     sync.Mutex
 	lines  []chat.Message
 	events []game.StreamEvent
+	live   []string // "channel:true" as reported
 }
 
 func (h *fakeHub) Deliver(m chat.Message) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.lines = append(h.lines, m)
+}
+
+func (h *fakeHub) Live(channel string, live bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.live = append(h.live, fmt.Sprintf("%s:%v", channel, live))
+}
+
+func (h *fakeHub) lastLive() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.live) == 0 {
+		return ""
+	}
+	return h.live[len(h.live)-1]
 }
 
 func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
@@ -352,4 +369,16 @@ func TestConfig(t *testing.T) {
 	if bad.defaults() == nil {
 		t.Fatal("negative interval accepted")
 	}
+}
+
+// Broadcast state follows discovery: off, on, then off when the chat ends.
+func TestLiveStatus(t *testing.T) {
+	f := newFakeYouTube(t)
+	hub := streamerHub()
+	start(t, f, hub)
+	waitFor(t, "offline", func() bool { return hub.lastLive() == "UCstreamer:false" })
+	f.set(func(f *fakeYouTube) { f.live = true })
+	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
+	f.set(func(f *fakeYouTube) { f.live, f.ended = false, true })
+	waitFor(t, "offline again", func() bool { return hub.lastLive() == "UCstreamer:false" })
 }

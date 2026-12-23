@@ -35,6 +35,7 @@ type World struct {
 
 	accounts *account.Manager
 	activity *presence.Activity // chat-activity presence; nil in classic worlds
+	watch    *watch             // stream state for the heartbeat; nil in classic worlds
 	live     *live.API          // the world's JSON + SSE API
 }
 
@@ -60,6 +61,8 @@ type Server struct {
 
 	accounts []*account.Manager // every account front end, all over the one global store
 	login    *login.Service     // nil without login configured
+
+	heartbeat *presence.Heartbeat // open game tabs, across every world
 }
 
 type namedAdapter struct {
@@ -82,6 +85,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		bindings: map[string]*World{}, firstWorld: map[string]*World{},
 		networkWorlds: map[string][]*World{}, channels: map[string][]string{},
 		restartBase: defaultRestartBase, restartMax: defaultRestartMax,
+		heartbeat: presence.NewHeartbeat(time.Now),
 	}
 	if err := s.setupConnections(); err != nil {
 		_ = base.Close()
@@ -121,6 +125,11 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 		w := &World{ID: wc.ID, Game: g, Store: scoped, accounts: accts}
 		if rules.Name() == "stream" {
 			w.activity = presence.NewActivity(cfg.Presence.ChatActivityWindow.D(), time.Now)
+			w.watch = newWatch(wc, cfg.adapterTypes())
+			if w.watch.strict {
+				g.RequireTab(w.watch.needsChatters)
+			}
+			s.heartbeat.AddWorld(w.ID, tabSink{w}, w.gate)
 		}
 		s.worlds = append(s.worlds, w)
 		s.byID[wc.ID] = w
@@ -141,7 +150,7 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 	}
 	for _, w := range s.worlds {
 		w.live = live.New(live.Config{
-			Store: w.Store, Game: w.Game, Viewer: s.viewer(),
+			World: w.ID, Store: w.Store, Game: w.Game, Viewer: s.viewer(), Beat: s.heartbeat.Beat,
 			TrustForwarded: cfg.HTTP.TrustForwarded, Log: log.With("world", w.ID),
 		})
 	}
@@ -226,6 +235,7 @@ func (s *Server) Run(ctx context.Context) error {
 			wg.Go(func() { _ = w.activity.Run(ctx, w.Game) })
 		}
 	}
+	wg.Go(func() { _ = s.heartbeat.Run(ctx) })
 	for _, na := range s.adapters {
 		wg.Go(func() { s.supervise(ctx, na.name, na.a) })
 	}

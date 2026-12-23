@@ -4,8 +4,8 @@ Each world serves the data the play client draws, live, under `/w/<id>/api/`.
 JSON snapshots to start from, then one Server-Sent Events stream for what
 changes — no polling, no WebSocket.
 
-Everything here is public except `me` and your own hero's sheet on the
-stream, which need a signed-in session (the `qw_session` cookie from
+Everything here is public except `me`, `heartbeat` and your own hero's sheet on
+the stream, which need a signed-in session (the `qw_session` cookie from
 [sign-in](accounts.md)). With no `login:` configured, nobody is signed in:
 `me` is always 401 and streams carry public events only.
 
@@ -48,6 +48,43 @@ that, `429`. A stream that falls 64 events behind is dropped rather than
 buffered — the client reconnects and resumes. Behind one reverse proxy, set
 `http.trust_forwarded: true` so the address limit counts clients, not the
 proxy.
+
+## The heartbeat
+
+In `stream` worlds, an open game tab is presence: your hero idles while the tab
+is open and the stream is live, whichever platform you watch on. The tab says
+so with `POST /api/heartbeat`:
+
+```json
+{"tab": "k3v9…", "visible": true, "player": {"playing": true, "muted": false}}
+```
+
+Send the session cookie and its CSRF token (`csrf` from `/login/me`) as
+`X-CSRF-Token`. `tab` is an ID the page makes up when it loads, up to 64
+characters. `visible` and `player` are optional and only logged — the game is a
+second tab by design, so hidden or muted is normal.
+
+The answer is `{present, superseded, reason, next}`. Beat every `next` seconds
+(60), plus once on load and whenever the tab becomes visible. A hero drops out
+150 seconds after the last beat that counted.
+
+| `reason` | Why the beat didn't count |
+|---|---|
+| `no_hero` | You haven't played in this world yet — `!rpg` in chat first. |
+| `offline` | No channel bound to this world is live. |
+| `not_in_chat` | A strict world, and Twitch doesn't list you in chat. |
+| `unsupported` | A `classic` world: presence there is the channel itself. |
+
+- **One world at a time.** The latest beat wins, and the world you left drops
+  you right away.
+- **One tab per world.** A newer tab takes over and the older one hears
+  `"superseded": true` — it should stop beating. To play in that tab again,
+  make a new `tab` ID.
+- **Rate.** Beats under 20 seconds apart are acknowledged but don't count. More
+  than 10 a minute per session gets a `429`.
+
+Chat presence still works alongside it. Either one keeps a hero online, and
+having both doesn't speed anything up.
 
 ```bash
 curl -N http://localhost:8080/w/default/api/stream

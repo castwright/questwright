@@ -63,7 +63,22 @@ func (h *hub) Presence(channel string) presence.Sink {
 	if w == nil {
 		return nopSink{}
 	}
-	return networkSink{sink: w.Game, network: h.name}
+	sink := networkSink{sink: w.Game, network: h.name}
+	if w.watch != nil && w.watch.needsChatters(h.name) {
+		return chattersSink{Sink: sink, w: w.watch, key: bindingKey(h.name, channel)}
+	}
+	return sink
+}
+
+func (h *hub) Live(channel string, live bool) {
+	key := bindingKey(h.name, channel)
+	w := h.s.bindings[key]
+	if w == nil || w.watch == nil {
+		return
+	}
+	if w.watch.setLive(key, live) {
+		h.log.Info("stream status changed", "world", w.ID, "channel", channel, "live", live)
+	}
 }
 
 func (h *hub) Rename(oldNick, newNick string) {

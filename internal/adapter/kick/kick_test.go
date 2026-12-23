@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -84,7 +85,7 @@ func newFakeKick(t *testing.T) *fakeKick {
 	mux.HandleFunc("GET /channels", func(w http.ResponseWriter, r *http.Request) {
 		data := []map[string]any{}
 		if r.URL.Query().Get("slug") == "streamer" {
-			data = append(data, map[string]any{"broadcaster_user_id": 100, "slug": "streamer"})
+			data = append(data, map[string]any{"broadcaster_user_id": 100, "slug": "streamer", "stream": map[string]any{"is_live": true}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
@@ -133,12 +134,28 @@ type fakeHub struct {
 	mu     sync.Mutex
 	lines  []chat.Message
 	events []game.StreamEvent
+	live   []string // "channel:true" as reported
 }
 
 func (h *fakeHub) Deliver(m chat.Message) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.lines = append(h.lines, m)
+}
+
+func (h *fakeHub) Live(channel string, live bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.live = append(h.live, fmt.Sprintf("%s:%v", channel, live))
+}
+
+func (h *fakeHub) lastLive() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.live) == 0 {
+		return ""
+	}
+	return h.live[len(h.live)-1]
 }
 
 func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
@@ -319,7 +336,17 @@ func TestWebhookEvents(t *testing.T) {
 	post(t, hook, "e4", "channel.subscription.gifts", now, map[string]any{"broadcaster": bc,
 		"gifter": map[string]any{"is_anonymous": true}, "giftees": []any{map[string]any{"user_id": 5}, map[string]any{"user_id": 6}, map[string]any{"user_id": 7}}}, false)
 	post(t, hook, "e5", "kicks.gifted", now, map[string]any{"broadcaster": bc, "sender": map[string]any{"user_id": 3, "username": "fan"}, "gift": map[string]any{"amount": 250}}, false)
-	post(t, hook, "e6", "livestream.status.updated", now, map[string]any{"broadcaster": bc}, false)
+	if got := hub.lastLive(); got != "streamer:true" {
+		t.Fatalf("live at start = %q", got)
+	}
+	post(t, hook, "e6", "livestream.status.updated", now, map[string]any{"broadcaster": bc, "is_live": false}, false)
+	if got := hub.lastLive(); got != "streamer:false" {
+		t.Fatalf("after the stream ended = %q", got)
+	}
+	post(t, hook, "e7", "livestream.status.updated", now, map[string]any{"broadcaster": bc, "is_live": true}, false)
+	if got := hub.lastLive(); got != "streamer:true" {
+		t.Fatalf("after going live = %q", got)
+	}
 
 	_, events := hub.snapshot()
 	want := []game.StreamEvent{

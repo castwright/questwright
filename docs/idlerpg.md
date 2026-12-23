@@ -375,7 +375,17 @@ http:
 - **`stream`** is for a streamer's chat. Chatting is free, and chatting is how
   you count as present: anyone who spoke within `chat_activity_window` idles,
   and drops out after that long without a word. Subs, gifts, raids and cheers
-  shake up the world (loot drops, world bosses, godsends).
+  shake up the world (loot drops, world bosses, godsends). A signed-in viewer
+  with the game tab open idles too, for as long as the stream is live — see
+  [the heartbeat](live-api.md#the-heartbeat).
+- **Live** follows the bound Twitch, YouTube and Kick channels: any one of them
+  on air counts. A world with none of those is always live. `live: always` on a
+  world counts open tabs even off air.
+- **Strict presence** (`presence: {strict: true}` on a stream world with a
+  Twitch channel) makes Twitch viewers prove it twice: an open tab *and* a spot
+  on the chatters list. Typing in Twitch chat alone doesn't put them online.
+  Other platforms have no such list, so nothing changes for them. It needs the
+  streamer's grant — without it there's no chatters list to check.
 - **Secrets** never go in the file. `redis_password_env` names the environment
   variable that holds the password.
 
