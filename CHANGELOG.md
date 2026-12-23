@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/castwright/questwright/compare/v0.14.0...v0.14.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **store:** make the in-memory store behave like Redis ([02ed1c6](https://github.com/castwright/questwright/commit/02ed1c672b41f2621e429eca8c3385fa25868018))
+
 ## [0.14.0](https://github.com/castwright/questwright/compare/v0.13.1...v0.14.0) (2026-12-23)
 
 
