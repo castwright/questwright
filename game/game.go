@@ -462,7 +462,8 @@ func article(s string) string {
 }
 
 func (m *Manager) leaderboard() string {
-	top, err := m.store.ZTop(context.Background(), boardKey(), 5)
+	ctx := context.Background()
+	top, err := m.store.ZTop(ctx, boardKey(), 5)
 	if err != nil {
 		return "the realm is unreachable right now."
 	}
@@ -471,7 +472,7 @@ func (m *Manager) leaderboard() string {
 	}
 	parts := make([]string, 0, len(top))
 	for _, e := range top {
-		parts = append(parts, fmt.Sprintf("%s (lvl %d)", e.Member, e.Score))
+		parts = append(parts, fmt.Sprintf("%s (lvl %d)", HeroName(ctx, m.store, e.Member), e.Score))
 	}
 	return "top idlers: " + strings.Join(parts, ", ")
 }
@@ -485,7 +486,7 @@ func (m *Manager) info() string {
 
 	lead := "nobody yet"
 	if top, err := m.store.ZTop(context.Background(), boardKey(), 1); err == nil && len(top) > 0 {
-		lead = fmt.Sprintf("%s (lvl %d)", top[0].Member, top[0].Score)
+		lead = fmt.Sprintf("%s (lvl %d)", HeroName(context.Background(), m.store, top[0].Member), top[0].Score)
 	}
 
 	quest := "no quest underway"
@@ -738,6 +739,7 @@ func (m *Manager) wipeChar(ctx context.Context, key string) {
 	for _, s := range itemSlots {
 		_ = m.store.Del(ctx, nameKey(key, s))
 	}
+	_ = m.store.Del(ctx, shownKey(key))
 	_ = m.store.Del(ctx, classKey(key))
 	_ = m.store.Del(ctx, raceKey(key))
 	_ = m.store.Del(ctx, stashKey(key))
@@ -794,6 +796,7 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 		for _, s := range itemSlots {
 			_ = m.store.Del(ctx, nameKey(e.Member, s))
 		}
+		_ = m.store.Del(ctx, shownKey(e.Member))
 		_ = m.store.Del(ctx, classKey(e.Member))
 		_ = m.store.Del(ctx, raceKey(e.Member))
 		_ = m.store.Del(ctx, stashKey(e.Member))
@@ -1277,6 +1280,10 @@ func (m *Manager) setOnline(network, nick, channel, key string) {
 	fresh := !m.onlineKeyLocked(key)
 	m.online[okey(network, nick)] = player{network: network, nick: nick, channel: channel, key: key}
 	m.mu.Unlock()
+	// Not on a rename: an IRC hero keyed by nick stays under the old one.
+	if nick != "" {
+		_ = m.store.SetStr(context.Background(), shownKey(key), nick)
+	}
 	if fresh {
 		m.publish(Event{Kind: EventOnline, Hero: key})
 	}

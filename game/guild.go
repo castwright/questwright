@@ -179,7 +179,7 @@ func ReadGuilds(ctx context.Context, store store.Store) ([]GuildView, error) {
 			level += sheet["level"]
 		}
 		gv := GuildView{
-			Name: g.Name, Founder: displayName(g.Founder),
+			Name: g.Name, Founder: HeroName(ctx, store, g.Founder),
 			Members: len(g.Members), Level: level, Vault: g.Vault,
 			Perks: strings.TrimPrefix(perkSummary(g.Perks), " · perks: "),
 		}
@@ -285,15 +285,15 @@ func (m *Manager) guildStatus(ctx context.Context, nick, key string) string {
 		return nick + " belongs to no guild. !rpg guild create <name>, or join one."
 	}
 	m.gmu.Lock()
-	names := make([]string, len(g.Members))
 	members := append([]string(nil), g.Members...)
-	for i, member := range g.Members {
-		names[i] = displayName(member)
-	}
 	name, vault := g.Name, g.Vault
 	perks := perkSummary(g.Perks)
 	raid := raidStatus(g, m.now().Unix())
 	m.gmu.Unlock()
+	names := make([]string, len(members))
+	for i, member := range members {
+		names[i] = HeroName(ctx, m.store, member)
+	}
 	sort.Strings(names)
 	return fmt.Sprintf("🛡 %s — level %d · vault %dg%s%s · %s",
 		name, m.guildLevel(ctx, members), vault, perks, raid, strings.Join(names, ", "))

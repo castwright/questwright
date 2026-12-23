@@ -51,7 +51,7 @@ func (m *Manager) topBoard(arg string) string {
 	rows := make([]row, 0, len(members))
 	for _, e := range members {
 		s, _ := m.store.HGetAll(ctx, sheetKey(e.Member))
-		rows = append(rows, row{displayName(e.Member), s[field]})
+		rows = append(rows, row{HeroName(ctx, m.store, e.Member), s[field]})
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].val != rows[j].val {

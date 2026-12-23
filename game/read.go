@@ -129,7 +129,7 @@ func ReadWorld(ctx context.Context, store store.Store, limit int) (WorldView, er
 			continue // not placed on the map yet
 		}
 		w.Players = append(w.Players, MapDot{
-			Name: displayName(e.Member), X: int(sheet["mx"]), Y: int(sheet["my"]), Level: sheet["level"],
+			Name: HeroName(ctx, store, e.Member), X: int(sheet["mx"]), Y: int(sheet["my"]), Level: sheet["level"],
 		})
 	}
 	return w, nil
@@ -190,7 +190,7 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 	}
 	return CharView{
 		Key:        key,
-		Name:       displayName(key),
+		Name:       HeroName(ctx, store, key),
 		Level:      sheet["level"],
 		Rebirths:   sheet["reb"],
 		HP:         curHP(sheet, class),
@@ -239,11 +239,21 @@ func mapLocation(sheet map[string]int64) string {
 	return "roaming, near " + nt.Name
 }
 
-// DisplayName is how a character key is shown: the key without its "network|".
-func DisplayName(key string) string { return displayName(key) }
+// shownKey holds the name a hero was last seen under.
+func shownKey(player string) string { return "rpg:shown:" + player }
 
-// displayName strips a leading "network|" from a character key for presentation.
-func displayName(key string) string {
+// HeroName is how the hero under key is shown: the nick they were last seen
+// with. Platform heroes are keyed by numeric user ID, so the key alone won't
+// do; it's only the fallback for heroes nobody has seen since names were kept.
+func HeroName(ctx context.Context, store store.Store, key string) string {
+	if n, err := store.GetStr(ctx, shownKey(key)); err == nil && n != "" {
+		return n
+	}
+	return bareKey(key)
+}
+
+// bareKey strips a leading "network|" from a character key.
+func bareKey(key string) string {
 	if i := strings.IndexByte(key, '|'); i >= 0 {
 		return key[i+1:]
 	}
@@ -311,7 +321,7 @@ func ReadRanking(ctx context.Context, store store.Store, field string, n int) ([
 			s, _ := store.HGetAll(ctx, sheetKey(e.Member))
 			v = s[field]
 		}
-		rows = append(rows, RankRow{Name: displayName(e.Member), Key: e.Member, Value: v})
+		rows = append(rows, RankRow{Name: HeroName(ctx, store, e.Member), Key: e.Member, Value: v})
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Value != rows[j].Value {
