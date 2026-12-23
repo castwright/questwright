@@ -5,6 +5,7 @@ import { Watch } from './player.js';
 import { loadSprites } from './sprites.js';
 import { Scene } from './scene.js';
 import * as panels from './panels.js';
+import { PAGES } from './pages.js';
 
 const state = { who: null, hero: null, world: null, boards: [], beat: null, link: true, code: null };
 const watch = new Watch($('watch'));
@@ -129,12 +130,14 @@ function drawPresence() {
   pill.className = s?.live ? 'pill on' : 'pill';
   pill.textContent = s?.live ? 'Live' : 'Stream offline';
 
+  const n = $('notice'), shown = !n.hidden && n.dataset.kind === 'tab';
   if (b?.superseded) {
+    if (shown) return; // rebuilding it would drop the button's focus
     const here = el('button', { type: 'button' }, 'Play in this tab');
     here.onclick = () => { state.beat = null; heart.takeOver(); drawPresence(); };
     note('Your hero is playing from another tab.', here);
-  } else if ($('notice').dataset.kind === 'tab') {
-    $('notice').hidden = true;
+  } else if (shown) {
+    n.hidden = true;
   }
 }
 
@@ -210,15 +213,54 @@ const soonBoards = later(refreshBoards, 1500);
 
 async function openHero(key) {
   const d = $('other');
+  const close = el('button', { type: 'button', class: 'close' }, 'Close');
+  close.onclick = () => d.close();
+  let body;
   try {
-    const h = await get(`hero/${encodeURIComponent(key)}`);
-    const close = el('button', { type: 'button', class: 'close' }, 'Close');
-    close.onclick = () => d.close();
-    d.replaceChildren(close, ...panels.sheet(h));
-    if (!d.open) d.showModal();
+    body = panels.sheet(await get(`hero/${encodeURIComponent(key)}`));
   } catch {
-    note("Couldn't open that hero. Try again in a moment.");
+    body = [el('p', {}, "Couldn't open that hero. Try again in a moment.")];
   }
+  d.replaceChildren(close, ...body);
+  if (!d.open) d.showModal();
+}
+
+// The address says which page is open (#help, #hall, #bestiary), so pages can be
+// linked to and the back button closes them.
+const pageName = () => (Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : null);
+
+async function showPage() {
+  const d = $('page'), name = pageName();
+  if (!name) return d.close();
+  const { title, draw } = PAGES[name];
+  for (const a of d.querySelectorAll('nav a')) {
+    if (a.hash === `#${name}`) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  $('page-title').textContent = title;
+  $('page-body').replaceChildren(el('p', { class: 'sub' }, 'Loading…'));
+  $('page-scroll').scrollTop = 0;
+  if (!d.open) d.showModal();
+  $('page-title').focus();
+  let body;
+  try {
+    body = draw(await get(name), { stream: isStream(), me: state.hero?.key, open: openHero });
+  } catch (e) {
+    console.error(e);
+    const again = el('button', { type: 'button' }, 'Try again');
+    again.onclick = showPage;
+    body = [el('p', { class: 'pitch' }, "Couldn't load this page."), again];
+  }
+  if (pageName() === name) $('page-body').replaceChildren(...body);
+}
+
+function setupPages() {
+  const d = $('page');
+  $('page-close').onclick = () => d.close();
+  d.onclose = () => { if (pageName()) history.replaceState(null, '', location.pathname + location.search); };
+  window.addEventListener('hashchange', showPage);
+  $('more').hidden = false;
+  if (pageName()) showPage();
 }
 
 function setupTabs() {
@@ -270,6 +312,7 @@ async function boot() {
   drawWorld();
   panels.boards($('panel-boards'), state.boards, state.hero?.key, openHero);
   setupClock();
+  setupPages();
   // The game runs without its pictures, so nothing waits for them.
   loadSprites().then((s) => { scene = new Scene($('scene'), s); drawScene(); }).catch(console.error);
 

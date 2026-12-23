@@ -36,6 +36,7 @@ var types = map[string]string{
 	".js":   "text/javascript; charset=utf-8",
 	".json": "application/json",
 	".png":  "image/png",
+	".svg":  "image/svg+xml",
 	".md":   "text/markdown; charset=utf-8",
 }
 

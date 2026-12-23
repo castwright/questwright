@@ -62,8 +62,11 @@ func TestReadBestiaryListsEverySpeciesWithLegendsLast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != len(speciesNames()) {
-		t.Fatalf("the guide should list every species: %d vs %d", len(entries), len(speciesNames()))
+	if want := len(speciesNames()) + len(bosses); len(entries) != want {
+		t.Fatalf("the guide should list every species and legend: %d vs %d", len(entries), want)
+	}
+	if last := entries[len(entries)-1]; !last.Boss {
+		t.Fatalf("no legends at the end: %+v", last)
 	}
 	// legends sort last
 	seenBoss := false
@@ -83,6 +86,29 @@ func TestReadBestiaryListsEverySpeciesWithLegendsLast(t *testing.T) {
 	}
 	if zero == 0 {
 		t.Fatal("a fresh realm should have unmet species")
+	}
+}
+
+// Slain legends show in the guide, but completing it doesn't take them.
+func TestLegendsAreRecordedButNotRequired(t *testing.T) {
+	m, r, st := newMgr()
+	ctx := context.Background()
+	m.Handle(chanMsg("alice", "!rpg"))
+	m.recordKill(ctx, "net|alice", "the Tarrasque")
+
+	if seen, total := m.charBestiary(ctx, "net|alice"); seen != 0 || total != len(speciesNames()) {
+		t.Errorf("progress = %d/%d; a legend isn't one of the species", seen, total)
+	}
+	entries, err := ReadBestiary(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := entries[len(speciesNames())]; e.Name != "the Tarrasque" || e.Kills != 1 || !e.Boss {
+		t.Errorf("first legend = %+v; want one Tarrasque slain", e)
+	}
+	m.Handle(chanMsg("alice", "!rpg bestiary"))
+	if !r.has("legends: 1/8") {
+		t.Errorf("!rpg bestiary = %q; want the legend counted", r.last())
 	}
 }
 

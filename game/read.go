@@ -352,6 +352,11 @@ func ReadRanking(ctx context.Context, store store.Store, field string, n int) ([
 		}
 		rows = append(rows, RankRow{Name: HeroName(ctx, store, e.Member), Key: e.Member, Value: v})
 	}
+	return topRows(rows, n), nil
+}
+
+// topRows sorts rows highest first, ties by name, and keeps the first n.
+func topRows(rows []RankRow, n int) []RankRow {
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Value != rows[j].Value {
 			return rows[i].Value > rows[j].Value
@@ -361,7 +366,48 @@ func ReadRanking(ctx context.Context, store store.Store, field string, n int) ([
 	if n > 0 && len(rows) > n {
 		rows = rows[:n]
 	}
-	return rows, nil
+	return rows
+}
+
+// HallBoard is one of the Hall of Fame's rankings.
+type HallBoard struct {
+	Title string    `json:"title"`
+	Rows  []RankRow `json:"rows"` // best first; empty until someone has scored
+}
+
+// ReadHall returns the Hall of Fame: the top n heroes by level, kills, gold,
+// duel wins and rebirths. Every hero has a level, but the other boards leave out
+// anyone still on zero.
+func ReadHall(ctx context.Context, store store.Store, n int) ([]HallBoard, error) {
+	members, err := store.ZTop(ctx, boardKey(), 5000)
+	if err != nil {
+		return nil, err
+	}
+	boards := []struct{ title, field string }{
+		{"Level", "level"}, {"Kills", "kills"}, {"Gold", "gold"}, {"Duel wins", "duelw"}, {"Rebirths", "reb"},
+	}
+	rows := make([][]RankRow, len(boards))
+	for _, e := range members {
+		sheet, err := store.HGetAll(ctx, sheetKey(e.Member))
+		if err != nil {
+			return nil, err
+		}
+		name := HeroName(ctx, store, e.Member)
+		for i, b := range boards {
+			v := sheet[b.field]
+			if b.field == "level" {
+				v = e.Score
+			} else if v <= 0 {
+				continue
+			}
+			rows[i] = append(rows[i], RankRow{Name: name, Key: e.Member, Value: v})
+		}
+	}
+	out := make([]HallBoard, len(boards))
+	for i, b := range boards {
+		out[i] = HallBoard{Title: b.title, Rows: append([]RankRow{}, topRows(rows[i], n)...)}
+	}
+	return out, nil
 }
 
 // ReadCharFeed returns up to n recent feed events that mention a character by its

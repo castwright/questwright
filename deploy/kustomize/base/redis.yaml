@@ -1,0 +1,99 @@
+# All the game's state: heroes, accounts and encrypted sign-ins.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: questwright-redis
+  labels:
+    app.kubernetes.io/name: questwright-redis
+spec:
+  serviceName: questwright-redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: questwright-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: questwright-redis
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        # The redis user in the image.
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          # Append-only: a crash costs about a second of game, not everything
+          # since the last snapshot.
+          args: ["redis-server", "--appendonly", "yes", "--requirepass", "$(REDISCLI_AUTH)"]
+          env:
+            # redis-cli reads its password from this name, so the probes and
+            # `kubectl exec` get in without spelling it out.
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: questwright-secrets
+                  key: REDIS_PASSWORD
+          ports:
+            - name: redis
+              containerPort: 6379
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          # redis-cli exits 0 even when Redis answers "LOADING", so read the reply.
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: questwright-redis
+  labels:
+    app.kubernetes.io/name: questwright-redis
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: questwright-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

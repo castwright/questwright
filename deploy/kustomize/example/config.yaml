@@ -1,0 +1,29 @@
+# Your questwright.yaml. Every setting is in configs/questwright.example.yaml,
+# and docs/idlerpg.md explains them.
+store:
+  redis_addr: "questwright-redis:6379"
+  redis_password_env: REDIS_PASSWORD
+
+worlds:
+  - id: default
+    ruleset: stream
+    # channels:
+    #   - network: twitch
+    #     channel: somestreamer
+
+http:
+  addr: ":8080"
+  public_url: "https://questwright.example"
+  trust_forwarded: true
+
+# adapters:
+#   - name: twitch
+#     type: twitch
+
+connections:
+  secrets_key_env: QUESTWRIGHT_SECRETS_KEY
+  admin_token_env: QUESTWRIGHT_ADMIN_TOKEN
+  # providers:
+  #   twitch:
+  #     client_id: "your-app-client-id"
+  #     client_secret_env: TWITCH_CLIENT_SECRET

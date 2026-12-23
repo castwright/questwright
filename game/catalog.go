@@ -13,25 +13,25 @@ import (
 
 // ClassInfo describes a pickable class for the reference.
 type ClassInfo struct {
-	Name    string // canonical name
-	Ability string // primary ability label (e.g. "STR")
-	Power   string // signature combat ability + its effect
-	Blurb   string // one-line flavor
+	Name    string `json:"name"`    // canonical name
+	Ability string `json:"ability"` // primary ability label (e.g. "STR")
+	Power   string `json:"power"`   // signature combat ability + its effect
+	Blurb   string `json:"blurb"`   // one-line flavor
 }
 
 // RaceInfo describes a pickable race for the reference.
 type RaceInfo struct {
-	Name  string // canonical name
-	Bonus string // ability bonuses, e.g. "+2 DEX, +1 INT"
-	Blurb string
+	Name  string `json:"name"`  // canonical name
+	Bonus string `json:"bonus"` // ability bonuses, e.g. "+2 DEX, +1 INT"
+	Blurb string `json:"blurb"`
 }
 
 // PetInfo describes a possible companion for the reference.
 type PetInfo struct {
-	Name  string
-	Atk   int64 // attack bonus it grants in monster fights
-	Dmg   int64 // damage bonus
-	Blurb string
+	Name  string `json:"name"`
+	Atk   int64  `json:"atk"` // attack bonus it grants in monster fights
+	Dmg   int64  `json:"dmg"` // damage bonus
+	Blurb string `json:"blurb"`
 }
 
 // Classes lists the choosable classes, sorted by name.

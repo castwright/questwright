@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -109,13 +110,20 @@ func TestConnectPageListsTargets(t *testing.T) {
 	}
 }
 
-// A grant survives a restart (it lives in Redis, sealed), and an expired one
+// A grant survives a restart (the store holds it, sealed), and an expired one
 // refreshes through the provider and is saved again.
 func TestGrantSurvivesRestartAndRefreshes(t *testing.T) {
+	t.Run("redis", func(t *testing.T) {
+		testGrantSurvivesRestart(t, fmt.Sprintf("{redis_addr: %q}", miniredis.RunT(t).Addr()))
+	})
+	t.Run("sqlite", func(t *testing.T) {
+		testGrantSurvivesRestart(t, fmt.Sprintf("{sqlite_path: %q}", filepath.Join(t.TempDir(), "qw.db")))
+	})
+}
+
+func testGrantSurvivesRestart(t *testing.T, storeYAML string) {
 	setConnEnv(t)
-	mr := miniredis.RunT(t)
 	tokens, refreshes := tokenEndpoint(t)
-	storeYAML := fmt.Sprintf("{redis_addr: %q}", mr.Addr())
 	ctx := context.Background()
 
 	first := connServer(t, storeYAML, tokens.URL)

@@ -1,0 +1,19 @@
+# questwright and its Redis. Build on this from an overlay of your own — see
+# ../example. It expects one Secret, questwright-secrets, that you make.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - questwright.yaml
+  - redis.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: questwright
+
+# The generated name ends in a hash of the config, so changing the config rolls
+# the pod. An overlay replaces the file with `behavior: replace`.
+configMapGenerator:
+  - name: questwright-config
+    files:
+      - questwright.yaml=config.yaml

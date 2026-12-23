@@ -3,9 +3,15 @@
 # Secrets never live here: each *_env field names the environment variable
 # that holds the secret.
 
-# Where game state lives. `memory` is for trying it out (it resets on restart);
-# use Redis for anything you want to keep.
+# Where game state lives. `memory` is for trying it out (it resets on restart).
+# To keep it, pick one:
+#   sqlite_path — one file on local disk, nothing else to run. Relative to where
+#                 the server starts. It holds sign-ins, so it's readable by its
+#                 owner only (on Windows, by whoever can read the folder).
+#   redis_addr  — a Redis you already run.
 store: memory
+# store:
+#   sqlite_path: "questwright.db"
 # store:
 #   redis_addr: "redis:6379"
 #   redis_password_env: "REDIS_PASSWORD"

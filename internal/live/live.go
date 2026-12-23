@@ -36,6 +36,7 @@ const (
 	inboxSize            = 1024
 	boardSize            = 25
 	mapLimit             = 200
+	hallSize             = 10
 )
 
 // Viewer is who is asking: their account (which is also their hero's key) and
@@ -139,6 +140,10 @@ func New(c Config) *API {
 		c.Log = slog.New(slog.DiscardHandler)
 	}
 	a := &API{c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{}}
+	// Start from the clock, not 0, so ids keep rising across restarts and one
+	// from the last run is never taken for one of ours. In milliseconds: no
+	// world has a thousand events a second, and JavaScript reads it exactly.
+	a.seq = uint64(time.Now().UnixMilli())
 	c.Game.SetPublisher(a.enqueue)
 	return a
 }
@@ -274,6 +279,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hero/{key}", a.hero)
 	mux.HandleFunc("GET /api/boards", a.boards)
 	mux.HandleFunc("GET /api/world", a.world)
+	mux.HandleFunc("GET /api/help", a.help)
+	mux.HandleFunc("GET /api/hall", a.hall)
+	mux.HandleFunc("GET /api/bestiary", a.bestiary)
 	mux.HandleFunc("GET /api/stream", a.stream)
 	if a.c.Beat != nil {
 		mux.HandleFunc("POST /api/heartbeat", a.heartbeat)
@@ -381,6 +389,69 @@ func (a *API) boards(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"levels": top})
 }
 
+type helpView struct {
+	Groups     []game.HelpGroup `json:"groups"` // what !rpg help lists
+	Admin      game.HelpGroup   `json:"admin"`  // only the bot's admins can use these
+	Classes    []game.ClassInfo `json:"classes"`
+	Races      []game.RaceInfo  `json:"races"`
+	Pets       []game.PetInfo   `json:"pets"`
+	Alignments []string         `json:"alignments"`
+	Affixes    []game.HelpItem  `json:"affixes"`
+}
+
+func (a *API) help(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, helpView{
+		Groups: game.CommandHelp(), Admin: game.AdminHelp(),
+		Classes: game.Classes(), Races: game.Races(), Pets: game.Pets(),
+		Alignments: game.Alignments(), Affixes: game.Affixes(),
+	})
+}
+
+type hallView struct {
+	Boards []game.HallBoard `json:"boards"`
+	Guilds []game.GuildView `json:"guilds"` // by their members' summed levels
+}
+
+func (a *API) hall(w http.ResponseWriter, r *http.Request) {
+	boards, err := game.ReadHall(r.Context(), a.c.Store, hallSize)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	guilds, err := game.ReadGuilds(r.Context(), a.c.Store)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	if guilds == nil {
+		guilds = []game.GuildView{}
+	}
+	writeJSON(w, http.StatusOK, hallView{Boards: boards, Guilds: guilds})
+}
+
+type bestiaryView struct {
+	Seen    int                  `json:"seen"`
+	Total   int                  `json:"total"`
+	Entries []game.BestiaryEntry `json:"entries"` // nameless until someone slays one
+}
+
+func (a *API) bestiary(w http.ResponseWriter, r *http.Request) {
+	entries, err := game.ReadBestiary(r.Context(), a.c.Store)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	out := bestiaryView{Total: len(entries), Entries: entries}
+	for i := range entries {
+		if entries[i].Kills > 0 {
+			out.Seen++
+		} else {
+			entries[i].Name = "" // unmet: don't give it away
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 type worldView struct {
 	Map    game.WorldView      `json:"map"`
 	Online []onlineData        `json:"online"`
@@ -450,7 +521,8 @@ func lastEventID(r *http.Request) (uint64, bool) {
 var errTooMany = errors.New("too many streams")
 
 // subscribe registers s and returns the public frames it missed since last.
-// reset is true when last is older than the ring: the client should refetch.
+// reset is true when last is older than the ring or not ours: the client should
+// refetch.
 func (a *API) subscribe(s *sub, last uint64, resume bool) (missed []frame, reset bool, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -467,10 +539,11 @@ func (a *API) subscribe(s *sub, last uint64, resume bool) (missed []frame, reset
 		return nil, false, errTooMany
 	}
 	a.subs[s] = struct{}{}
-	if !resume || last >= a.seq {
+	if !resume || last == a.seq {
 		return nil, false, nil
 	}
-	if len(a.ring) == 0 || last+1 < a.ring[0].id {
+	// An id ahead of ours isn't one we sent: the clock went back over a restart.
+	if last > a.seq || len(a.ring) == 0 || last+1 < a.ring[0].id {
 		return nil, true, nil
 	}
 	for _, f := range a.ring {

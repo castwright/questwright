@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.13.1](https://github.com/castwright/questwright/compare/v0.13.0...v0.13.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **youtube:** score Super Chats in other currencies by tier ([6aaea70](https://github.com/castwright/questwright/commit/6aaea707f09794b7f52d4d8ce35fe9ac30429c15))
+* **youtube:** score Super Chats in other currencies by tier ([d3cc7de](https://github.com/castwright/questwright/commit/d3cc7de0b6ef4bd893f25385767fc67d7af6d528))
+
+## [0.13.0](https://github.com/castwright/questwright/compare/v0.12.2...v0.13.0) (2026-12-23)
+
+
+### Features
+
+* **play:** sprite web client ([5594c25](https://github.com/castwright/questwright/commit/5594c252a49c36711fcd0c0dce238bdfe27ea921))
+* **play:** sprite web client ([4bf55c0](https://github.com/castwright/questwright/commit/4bf55c0a17c2f7e287f495a82d1a8e6ebd4b80d9))
+
+
+### Bug Fixes
+
+* **presence:** keep lurkers online after their last message ages out ([e38730d](https://github.com/castwright/questwright/commit/e38730da62ba53cc6924e864dcd38442478dc729))
+* **presence:** keep lurkers online after their last message ages out ([23e2c5c](https://github.com/castwright/questwright/commit/23e2c5c1d445a8ba270d0a8a109eedeeaf747aaa))
+
 ## [0.12.2](https://github.com/castwright/questwright/compare/v0.12.1...v0.12.2) (2026-12-23)
 
 

@@ -16,6 +16,9 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 | `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet). 401 signed out. |
 | `GET /api/hero/<key>` | One hero's sheet by character key (`twitch\|1234`, URL-escaped). 404 if there's no such hero. |
 | `GET /api/boards` | The top 25 heroes by level. |
+| `GET /api/help` | The command reference `!rpg help` lists, in groups, plus the admin commands, classes, races, alignments, companions and item affixes. |
+| `GET /api/hall` | The Hall of Fame: the top 10 by level, kills, gold, duel wins and rebirths (`boards`), then every guild by its members' summed levels (`guilds`). Heroes on zero only show on the level board. |
+| `GET /api/bestiary` | Every species, how many have fallen realm-wide, and `seen` of `total`. A species nobody has slain has an empty `name`. |
 | `GET /api/world` | The map, who's online, the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
 
 A hero is the sheet the dashboard shows (`level`, `ttl`, `hp`, `items`, `location`, …) plus `online`.
@@ -33,11 +36,12 @@ own hero.
 | `online` | everyone | `{key, name, online}` — a hero came online or went offline |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
 | `hero` | only that hero's own viewer | the full sheet, on connect and every tick while online |
-| `reset` | one stream | you resumed from too far back: refetch the snapshots |
+| `reset` | one stream | you resumed from too far back, or from before a restart: refetch the snapshots |
 
 **Resume.** Public events carry an `id`. A browser's `EventSource` sends
 `Last-Event-ID` on reconnect and gets what it missed from the last 256 public
-events; older than that, it gets `reset`. For a first connect, pass the
+events; older than that, it gets `reset`. So does an `id` from before the server
+restarted. For a first connect, pass the
 `last_id` from `/api/world` as `?last_id=` so nothing falls between the
 snapshot and the stream. `hero` frames aren't replayed — the stream sends the
 current sheet on every connect, which is the only one that matters.

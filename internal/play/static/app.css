@@ -23,7 +23,8 @@ a { color: var(--ember); }
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-block: .8rem; }
 .top h1 { font-size: 1.1rem; }
 .top h1 span { color: var(--dim); font-weight: 400; }
-.session { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.session { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
+.session span { min-width: 0; overflow-wrap: anywhere; }
 .pill { font-size: .85rem; padding: .1rem .6rem; border: 1px solid var(--line); border-radius: 99px; color: var(--dim); }
 .pill.on { color: var(--night); background: var(--leaf); border-color: var(--leaf); font-weight: 600; }
 footer { display: flex; gap: 1.2rem; padding-block: 1.5rem; font-size: .9rem; }
@@ -102,11 +103,36 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 dialog::backdrop { background: #0a1110cc; }
 dialog .close { float: right; }
 
+.page { width: min(60rem, calc(100vw - 2rem)); padding: 0; overflow: hidden; }
+.page-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 1.1rem; border-bottom: 1px solid var(--line); }
+.page-top nav { display: flex; flex-wrap: wrap; gap: .1rem 1.1rem; font-size: .92rem; }
+.page-top a { color: var(--dim); text-decoration: none; padding: .25rem 0; border-bottom: 3px solid transparent; }
+.page-top a:hover { color: var(--text); }
+.page-top a[aria-current] { color: var(--text); border-bottom-color: var(--ember); }
+.page-scroll { padding: 1.1rem; overflow-y: auto; max-height: calc(85vh - 4rem); }
+.page h2:focus { outline: none; }
+.page small { display: block; color: var(--dim); }
+.terms > div { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: .1rem 1rem; padding: .4rem 0; border-top: 1px solid var(--line); font-size: .92rem; }
+.terms > div:first-child { border-top: 0; }
+.terms dt { overflow-wrap: anywhere; }
+.terms code { background: none; padding: 0; color: var(--ember); }
+.halls { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: 0 1.5rem; }
+.rank { width: 2rem; color: var(--dim); }
+.guild { overflow-wrap: anywhere; }
+.guild .foe { color: var(--hurt); }
+.beasts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: 0 1.5rem; }
+.beasts li { display: flex; justify-content: space-between; gap: .8rem; padding: .3rem 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
+.beasts small { display: inline; }
+.beasts .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+.beasts .unmet { color: var(--dim); }
+
 /* Twitch refuses to play in less than 400 by 300. */
 @media (max-width: 440px) { .watch .here { display: none; } }
+@media (max-width: 440px) { .page-top { padding-inline: .9rem; } .page-top nav { column-gap: .75rem; font-size: .84rem; } }
 @media (max-width: 760px) {
   .columns { grid-template-columns: minmax(0, 1fr); }
   #scene { height: 216px; }
   .session { margin-left: 0; }
+  .terms > div { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }

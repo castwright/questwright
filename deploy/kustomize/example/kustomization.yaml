@@ -1,0 +1,22 @@
+# An example overlay. Copy this directory into the repo your cluster runs from
+# and point `resources` at a release of the base:
+#
+#   https://github.com/castwright/questwright//deploy/kustomize/base?ref=<tag>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: questwright
+
+resources:
+  - namespace.yaml
+  - ../base
+
+images:
+  - name: questwright
+    newName: registry.example/questwright
+    newTag: dev
+
+configMapGenerator:
+  - name: questwright-config
+    behavior: replace
+    files:
+      - questwright.yaml=config.yaml

@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -252,6 +254,72 @@ func TestSnapshots(t *testing.T) {
 	}
 }
 
+func decode[T any](t *testing.T, resp *http.Response) T {
+	t.Helper()
+	var v T
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// The page's command reference is whatever !rpg help lists.
+func TestHelp(t *testing.T) {
+	h := decode[helpView](t, newRig(t, nil).get(t, "/api/help", ""))
+	if !reflect.DeepEqual(h.Groups, game.CommandHelp()) || !reflect.DeepEqual(h.Admin, game.AdminHelp()) {
+		t.Errorf("commands differ from the game's: %+v", h)
+	}
+	if !reflect.DeepEqual(h.Classes, game.Classes()) || !reflect.DeepEqual(h.Races, game.Races()) ||
+		!reflect.DeepEqual(h.Pets, game.Pets()) || !reflect.DeepEqual(h.Alignments, game.Alignments()) ||
+		!reflect.DeepEqual(h.Affixes, game.Affixes()) {
+		t.Errorf("character options differ from the game's: %+v", h)
+	}
+}
+
+func TestHall(t *testing.T) {
+	r := newRig(t, nil)
+	resp := r.get(t, "/api/hall", "")
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "null") {
+		t.Fatalf("empty hall = %d %s; want empty lists", resp.StatusCode, body)
+	}
+	r.enroll("alice")
+	r.g.Tick()
+	h := decode[hallView](t, r.get(t, "/api/hall", ""))
+	if len(h.Boards) != 5 || h.Boards[0].Title != "Level" || len(h.Boards[0].Rows) != 1 || h.Boards[0].Rows[0].Key != "net|alice" {
+		t.Fatalf("hall = %+v", h)
+	}
+}
+
+// Foes nobody has slain stay a surprise, in the JSON too.
+func TestBestiary(t *testing.T) {
+	st := store.Scoped(store.NewMem(), store.DefaultWorld)
+	r := newRig(t, func(c *Config) { c.Store = st })
+	all, err := game.ReadBestiary(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	met := all[0].Name
+	if _, err := st.HIncr(context.Background(), "rpg:bt:realm", met, 3); err != nil {
+		t.Fatal(err)
+	}
+	b := decode[bestiaryView](t, r.get(t, "/api/bestiary", ""))
+	if b.Seen != 1 || b.Total != len(all) || len(b.Entries) != len(all) {
+		t.Fatalf("seen %d of %d, %d entries; want 1 of %d", b.Seen, b.Total, len(b.Entries), len(all))
+	}
+	for i, e := range b.Entries {
+		if i == 0 && (e.Name != met || e.Kills != 3) {
+			t.Errorf("met foe = %+v; want %s, 3 kills", e, met)
+		}
+		if i > 0 && e.Name != "" {
+			t.Errorf("unmet foe is named: %+v", e)
+		}
+	}
+}
+
 func TestStreamDeliversFeedFast(t *testing.T) {
 	r := newRig(t, nil)
 	_, frames := r.stream(t, nil)
@@ -340,11 +408,34 @@ func TestResumeTooOldResets(t *testing.T) {
 	waitFor(t, frames, "reset", time.Second)
 }
 
+// A client that slept through a restart comes back with an id from the last run.
+// It missed something, however many events either run had.
+func TestResumeAcrossRestartResets(t *testing.T) {
+	before := newRig(t, nil)
+	for range 5 {
+		before.api.public("feed", feedData{Text: "x"})
+	}
+	id := decode[worldView](t, before.get(t, "/api/world", "")).LastID
+	time.Sleep(10 * time.Millisecond) // a very quick restart
+
+	after := newRig(t, nil)
+	for _, last := range []uint64{id, id + 1_000_000_000} { // and one from a clock that ran ahead
+		_, frames := after.stream(t, map[string]string{"Last-Event-ID": strconv.FormatUint(last, 10)})
+		waitFor(t, frames, "reset", time.Second)
+	}
+	for range 10 {
+		after.api.public("feed", feedData{Text: "y"})
+	}
+	_, frames := after.stream(t, map[string]string{"Last-Event-ID": strconv.FormatUint(id, 10)})
+	waitFor(t, frames, "reset", time.Second)
+}
+
 func TestFirstConnectResumesFromWorld(t *testing.T) {
 	r := newRig(t, nil)
 	r.api.public("feed", feedData{Text: "old"})
+	last := decode[worldView](t, r.get(t, "/api/world", "")).LastID
 	r.api.public("feed", feedData{Text: "new"})
-	resp, err := http.Get(r.srv.URL + "/api/stream?last_id=1")
+	resp, err := http.Get(fmt.Sprintf("%s/api/stream?last_id=%d", r.srv.URL, last))
 	if err != nil {
 		t.Fatal(err)
 	}

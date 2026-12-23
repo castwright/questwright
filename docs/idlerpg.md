@@ -313,6 +313,10 @@ the leaderboard. It updates live.
 - **Two tabs, one hero.** The newest tab counts. The older one says so and
   offers to take over.
 - **Play on IRC too** gives you a one-time code that links your nick.
+- **How to play**, **Hall of Fame** and **Bestiary** open from the bottom of the
+  page: every command (same source as `!rpg help`), the top heroes and guilds,
+  and which foes the realm has met. Each has its own link — `#help`, `#hall`,
+  `#bestiary` — so you can paste one in chat.
 
 It works on phones, stops moving if your system asks for reduced motion, and
 needs nothing installed. The sprites are placeholders, listed with their license
@@ -361,7 +365,7 @@ serves each world's [play page](#the-play-page) at `/w/<id>/`, and answers `/hea
 [`configs/questwright.example.yaml`](../configs/questwright.example.yaml):
 
 ```yaml
-store: memory             # or a redis mapping — memory resets on restart
+store: memory             # resets on restart — see Store below to keep it
 worlds:
   - id: default
     ruleset: stream       # or classic
@@ -375,6 +379,15 @@ http:
   addr: ":8080"
 ```
 
+- **Store** is where everything lives, sign-ins included. `memory` forgets it all
+  on restart. `store: {sqlite_path: "questwright.db"}` keeps it in one file with
+  nothing else to run, and `store: {redis_addr: "redis:6379"}` uses a Redis you
+  already have. Pick one — setting both is an error.
+- **The SQLite file** is created readable by its owner only (on Windows it takes
+  the folder's permissions). Keep it on a local disk, not a network share. While
+  the server runs, `-wal` and `-shm` files sit beside it and are part of it, so
+  back up with `sqlite3 questwright.db ".backup copy.db"` or stop the server
+  first. A crash loses nothing; a power cut can lose the last moments of play.
 - **Worlds** are separate games: their own heroes, leaderboard, quests and
   bosses. Accounts (`!register` / `!link`) are shared, so one account has a hero
   in each world.
@@ -397,6 +410,9 @@ http:
   streamer's grant — without it there's no chatters list to check.
 - **Secrets** never go in the file. `redis_password_env` names the environment
   variable that holds the password.
+- **It won't start without its store.** If Redis isn't answering, the server exits
+  and says so, rather than run an empty world over the saved one. Have whatever
+  runs it restart it (systemd's `Restart=on-failure`, say).
 
 ### Adapters and channels
 

@@ -1,4 +1,4 @@
-package store
+package store_test
 
 import (
 	"context"
@@ -6,10 +6,13 @@ import (
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
+
+	"github.com/castwright/questwright/internal/storetest"
+	"github.com/castwright/questwright/store"
 )
 
 func TestScopedContract(t *testing.T) {
-	runContract(t, Scoped(NewMem(), DefaultWorld))
+	storetest.Run(t, func(*testing.T) store.Store { return store.Scoped(store.NewMem(), store.DefaultWorld) })
 }
 
 func TestScopedRedisKeysUnderWorldPrefix(t *testing.T) {
@@ -18,13 +21,18 @@ func TestScopedRedisKeysUnderWorldPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mr.Close()
-	base := NewRedis(mr.Addr(), "", "questwright:")
+	base := store.NewRedis(mr.Addr(), "", "questwright:")
 	defer base.Close()
 
-	runContract(t, Scoped(base, "alpha"))
+	s := store.Scoped(base, "alpha")
+	_, _ = s.Incr(context.Background(), "c", 1)
+	_, _ = s.ZIncr(context.Background(), "z", "m", 1)
+	_ = s.HSet(context.Background(), "h", "f", 1)
+	_ = s.SetStr(context.Background(), "s", "v")
+	_ = s.ListPush(context.Background(), "l", "v", 5)
 	keys := mr.Keys()
-	if len(keys) == 0 {
-		t.Fatal("expected keys in redis")
+	if len(keys) != 5 {
+		t.Fatalf("keys = %v; want 5", keys)
 	}
 	for _, k := range keys {
 		if !strings.HasPrefix(k, "questwright:w:alpha:") {
@@ -35,8 +43,8 @@ func TestScopedRedisKeysUnderWorldPrefix(t *testing.T) {
 
 func TestScopedWorldsDontOverlap(t *testing.T) {
 	ctx := context.Background()
-	base := NewMem()
-	a, b := Scoped(base, "alpha"), Scoped(base, "beta")
+	base := store.NewMem()
+	a, b := store.Scoped(base, "alpha"), store.Scoped(base, "beta")
 
 	_, _ = a.Incr(ctx, "c", 7)
 	_, _ = a.ZIncr(ctx, "board", "alice", 3)
@@ -66,10 +74,10 @@ func TestScopedCloseLeavesBaseOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mr.Close()
-	base := NewRedis(mr.Addr(), "", "")
+	base := store.NewRedis(mr.Addr(), "", "")
 	defer base.Close()
 
-	if err := Scoped(base, "alpha").Close(); err != nil {
+	if err := store.Scoped(base, "alpha").Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if _, err := base.Incr(context.Background(), "c", 1); err != nil {
@@ -79,12 +87,12 @@ func TestScopedCloseLeavesBaseOpen(t *testing.T) {
 
 func TestValidWorld(t *testing.T) {
 	for _, id := range []string{"default", "a", "my-world-2", strings.Repeat("a", 32)} {
-		if !ValidWorld(id) {
+		if !store.ValidWorld(id) {
 			t.Errorf("ValidWorld(%q) = false; want true", id)
 		}
 	}
 	for _, id := range []string{"", "Default", "a:b", "a b", "w_1", strings.Repeat("a", 33)} {
-		if ValidWorld(id) {
+		if store.ValidWorld(id) {
 			t.Errorf("ValidWorld(%q) = true; want false", id)
 		}
 	}
@@ -96,5 +104,5 @@ func TestScopedPanicsOnInvalidWorld(t *testing.T) {
 			t.Fatal("Scoped with an invalid ID should panic")
 		}
 	}()
-	Scoped(NewMem(), "bad:id")
+	store.Scoped(store.NewMem(), "bad:id")
 }

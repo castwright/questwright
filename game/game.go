@@ -62,6 +62,8 @@ type Manager struct {
 	questDuration time.Duration
 	now           func() time.Time // injectable clock (quest deadlines); time.Now in prod
 
+	loadErr error // why New couldn't read the saved world, nil when it could
+
 	authz  func(chat.Message) bool // is the sender a bot admin? (nil = no admin verbs)
 	paused atomic.Bool             // when set, Tick freezes the whole game
 
@@ -127,13 +129,26 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 		rng:    rand.New(rand.NewSource(time.Now().UnixNano())),
 		rules:  Classic{},
 	}
-	m.loadQuest(context.Background())
-	m.loadBoss(context.Background())
-	m.loadWorldEvent(context.Background())
-	m.loadWeather(context.Background())
-	m.loadGuilds(context.Background())
+	m.loadErr = m.load(context.Background())
 	return m
 }
+
+// load picks up what the last run saved, stopping at the first thing it can't
+// read.
+func (m *Manager) load(ctx context.Context) error {
+	for _, f := range []func(context.Context) error{
+		m.loadGuilds, m.loadQuest, m.loadBoss, m.loadWorldEvent, m.loadWeather,
+	} {
+		if err := f(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LoadErr is why New couldn't read the saved world, or nil. Don't run a Manager
+// that has one: it's missing whatever it couldn't read.
+func (m *Manager) LoadErr() error { return m.loadErr }
 
 // roll returns a value in [0,n). Guarded so battles/events can roll concurrently.
 func (m *Manager) roll(n int) int {

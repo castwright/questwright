@@ -104,6 +104,35 @@ func TestClientKeepsToThePolicy(t *testing.T) {
 	}
 }
 
+// The old dashboard is going away (#68), so nothing here may lean on it. The
+// footer's pages live in the client instead.
+func TestStandsAlone(t *testing.T) {
+	read := func(f string) string {
+		data, err := fs.ReadFile(embedded, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	for _, glob := range []string{"static/*.html", "static/*.js"} {
+		files, _ := fs.Glob(embedded, glob)
+		for _, f := range files {
+			if strings.Contains(read(f), "classic/") {
+				t.Errorf("%s links to the old dashboard", f)
+			}
+		}
+	}
+	page, script := read("static/index.html"), read("static/pages.js")
+	for _, name := range []string{"help", "hall", "bestiary"} {
+		if !strings.Contains(page, `href="#`+name+`"`) || !strings.Contains(script, "\n  "+name+": {") {
+			t.Errorf("no %s page, or no link to it", name)
+		}
+	}
+	if !strings.Contains(page, "<noscript>") {
+		t.Error("nothing for browsers without JavaScript")
+	}
+}
+
 // Whatever art is in place has to cover everything the game can show.
 func TestManifestCoversTheGame(t *testing.T) {
 	var m struct {

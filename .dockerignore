@@ -1,0 +1,15 @@
+# Nothing here is needed to build the server. Env files stay out above all:
+# they hold secrets.
+**/.env
+**/*.env
+.git
+.github
+.claude
+.dockerignore
+Dockerfile
+deploy
+docs
+configs
+dist
+**/*_test.go
+**/.DS_Store

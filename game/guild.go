@@ -48,14 +48,14 @@ type guildBook struct {
 
 // GuildView is the dashboard's read-only view of a guild.
 type GuildView struct {
-	Name    string
-	Founder string
-	Members int
-	Level   int64 // summed levels of every member
-	Vault   int64
-	Perks   string // e.g. "swiftness 2, might 1"; empty when none bought
-	Raid    string // the active raid's name; empty when not raiding
-	RaidPct int64  // that raid's remaining HP percentage
+	Name    string `json:"name"`
+	Founder string `json:"founder"`
+	Members int    `json:"members"`
+	Level   int64  `json:"level"` // summed levels of every member
+	Vault   int64  `json:"vault"`
+	Perks   string `json:"perks"`    // e.g. "swiftness 2, might 1"; empty when none bought
+	Raid    string `json:"raid"`     // the active raid's name; empty when not raiding
+	RaidPct int64  `json:"raid_pct"` // that raid's remaining HP percentage
 }
 
 // guildSlug is the lookup form of a guild name: lowercase, spaces collapsed.
@@ -63,22 +63,31 @@ func guildSlug(name string) string {
 	return strings.ToLower(strings.Join(strings.Fields(name), " "))
 }
 
-func (m *Manager) loadGuilds(ctx context.Context) {
+func (m *Manager) loadGuilds(ctx context.Context) error {
 	blob, err := m.store.GetStr(ctx, guildsKey())
 	if err != nil || blob == "" {
-		return
+		return err
 	}
 	var b guildBook
-	if json.Unmarshal([]byte(blob), &b) != nil || b.Guilds == nil {
-		return
+	if err := json.Unmarshal([]byte(blob), &b); err != nil {
+		return fmt.Errorf("the guild book is damaged: %w", err)
+	}
+	if b.Guilds == nil {
+		return nil
 	}
 	m.gmu.Lock()
 	m.guilds = &b
 	m.gmu.Unlock()
+	return nil
 }
 
-// saveGuilds persists the book. The caller must not hold gmu.
+// saveGuilds persists the book. The caller must not hold gmu. If the saved book
+// couldn't be read at startup, ours is missing guilds, so it stays in memory.
 func (m *Manager) saveGuilds(ctx context.Context) {
+	if m.loadErr != nil {
+		m.log.Error("guild book not saved: the stored one was never read", "err", m.loadErr)
+		return
+	}
 	m.gmu.Lock()
 	blob, err := json.Marshal(m.guilds)
 	m.gmu.Unlock()

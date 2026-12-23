@@ -1,0 +1,73 @@
+# questwright and its Redis. From this directory:
+#
+#   cp .env.example .env      # then fill it in
+#   docker compose up -d --build
+#
+# The walkthrough is docs/self-hosting.md.
+name: questwright
+
+services:
+  questwright:
+    # No published image yet, so Compose builds one from this checkout.
+    image: ${QUESTWRIGHT_IMAGE:-questwright:local}
+    build: ../..
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Wait for Redis here too: after a reboot Docker restarts both containers at
+    # once and ignores depends_on, and the server exits if it can't read its
+    # Redis.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        until printf 'PING\r\nQUIT\r\n' | nc -w 2 redis 6379 | grep -q PONG; do
+          echo "waiting for redis"; sleep 1
+        done
+        exec questwright --config /etc/questwright/questwright.yaml "$$@"
+      - questwright
+    # Every secret the config names by *_env comes from here.
+    env_file: .env
+    volumes:
+      - ./questwright.yaml:/etc/questwright/questwright.yaml:ro
+    ports:
+      # This machine only: put a reverse proxy with HTTPS in front. Docker's
+      # published ports go around most host firewalls, so think twice before
+      # dropping the 127.0.0.1.
+      - "127.0.0.1:${QUESTWRIGHT_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+      start_interval: 1s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    user: redis
+    # Append-only: a crash costs about a second of game, not everything since
+    # the last snapshot.
+    command: ["redis-server", "--appendonly", "yes"]
+    # No published port and no password: only this Compose network reaches it.
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      # redis-cli exits 0 even when Redis answers "LOADING", so read the reply.
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  redis-data:

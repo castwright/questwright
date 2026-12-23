@@ -31,7 +31,8 @@ Public packages, importable as `github.com/castwright/questwright/<name>`:
   present) or `stream` (chat freely; subs, raids and cheers shake up the world).
 - `account` — one player across platforms: web sign-in links Twitch, YouTube,
   Kick and Discord; IRC links by code (`!link <code>`).
-- `store` — shared state store (Redis or in-memory).
+- `store` — shared state store (Redis or in-memory), and `store/sqlite` for one
+  file on disk. SQLite is its own package because it adds about 4 MB to a binary.
 - `event` — platform-neutral join, part, quit and presence events.
 - `chat` — the inbound message and outbound sender types adapters translate to.
 - `presence` — who's here in a world: channel membership, chat activity or an open
@@ -53,7 +54,8 @@ standalone `cmd/dashboard` (deprecated).
 Game rules and running the server are documented in
 [docs/idlerpg.md](docs/idlerpg.md), and viewer sign-in and identity linking in
 [docs/accounts.md](docs/accounts.md), and the live JSON + SSE API in
-[docs/live-api.md](docs/live-api.md).
+[docs/live-api.md](docs/live-api.md). To run your own with Docker Compose or on a
+cluster, see [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Build
 

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>questwright</title>
+<link rel="icon" href="static/icon.svg">
 <link rel="stylesheet" href="static/app.css">
 <script type="module" src="static/main.js"></script>
 </head>
@@ -16,6 +17,7 @@
 </header>
 
 <main>
+  <noscript><p class="notice">This page needs JavaScript. Your hero doesn't: type !rpg in chat to play, and !rpg help for the commands.</p></noscript>
   <section class="stage" aria-label="Your hero">
     <canvas id="scene" role="img" aria-label="The realm"></canvas>
     <div class="caption">
@@ -52,9 +54,18 @@
   </div>
 </main>
 
-<footer><a href="classic/help">How to play</a> <a href="classic/hall">Hall of Fame</a> <a href="classic/bestiary">Bestiary</a></footer>
+<footer id="more" hidden><a href="#help">How to play</a> <a href="#hall">Hall of Fame</a> <a href="#bestiary">Bestiary</a></footer>
 
+<dialog id="page" class="page" aria-labelledby="page-title">
+  <div class="page-top">
+    <nav aria-label="Pages"><a href="#help">How to play</a> <a href="#hall">Hall of Fame</a> <a href="#bestiary">Bestiary</a></nav>
+    <button type="button" id="page-close">Close</button>
+  </div>
+  <div id="page-scroll" class="page-scroll">
+    <h2 id="page-title" tabindex="-1"></h2>
+    <div id="page-body"></div>
+  </div>
+</dialog>
 <dialog id="other" aria-label="Hero"></dialog>
-<noscript>The game needs JavaScript. The <a href="classic/">read-only dashboard</a> doesn't.</noscript>
 </body>
 </html>

@@ -286,9 +286,9 @@ func (a *Adapter) handle(hub adapter.Hub, channel, self string, it message) {
 		hub.Deliver(chat.Message{Channel: channel, Nick: nick, Text: sn.DisplayMessage, Account: author.ChannelID})
 		return
 	case "superChatEvent":
-		ev.Kind, ev.Amount = game.SuperChat, sn.SuperChatDetails.AmountMicros/microsPerCent
+		ev.Kind, ev.Amount = game.SuperChat, sn.SuperChatDetails.cents()
 	case "superStickerEvent":
-		ev.Kind, ev.Amount = game.SuperChat, sn.SuperStickerDetails.AmountMicros/microsPerCent
+		ev.Kind, ev.Amount = game.SuperChat, sn.SuperStickerDetails.cents()
 	case "newSponsorEvent", "memberMilestoneChatEvent":
 		ev.Kind = game.Member
 	case "membershipGiftingEvent":

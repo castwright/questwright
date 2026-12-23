@@ -28,3 +28,6 @@ go.work.sum
 *.swo
 *~
 # claude-project-kit — managed block END
+
+# Self-hosting secrets (deploy/compose/.env.example is the template)
+.env
