@@ -41,8 +41,8 @@ const (
 	online  = "Online and gaining levels"
 	resting = "The stream isn't live, so your hero is resting."
 
-	// #78: a longer one, like 25 Ws, does scroll sideways.
-	phoneViewer = "AverageStreamer"
+	// The longest name Twitch allows, in its widest letter.
+	phoneViewer = "WWWWWWWWWWWWWWWWWWWWWWWWW"
 )
 
 // pageClock runs before the page's own scripts. __clock.skip(ms) moves
@@ -198,8 +198,7 @@ func (b *tab) listen(ev any) {
 			msg += " " + string(a.Value) + a.Description
 		}
 	case *log.EventEntryAdded:
-		// #77: the page has no icon yet, so Chrome's request for one 404s.
-		if e.Entry.Level != "error" || strings.HasSuffix(e.Entry.URL, "/favicon.ico") {
+		if e.Entry.Level != "error" {
 			return
 		}
 		msg = e.Entry.Text + " " + e.Entry.URL
@@ -436,6 +435,16 @@ func browserTwoTabs(t *testing.T, pw *playWorld, first *tab) {
 	first.sees("notice", elsewhere)
 	if s := second.must(visibleText("notice")); s != "" {
 		t.Errorf("the tab that took over says %q", s)
+	}
+
+	// Someone else turning up redraws the page. A keyboard user on the button
+	// keeps their place.
+	first.realmTab("boards")
+	first.must(`(document.querySelector('#notice button').focus(), '')`)
+	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Alice", Account: "9", Text: "!rpg"})
+	first.sees("panel-boards", "Alice")
+	if s := first.must(`document.activeElement.innerText`); s != "Play in this tab" {
+		t.Errorf("focus went from the button to %q", s)
 	}
 
 	before := pw.beats.Load()
