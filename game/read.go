@@ -56,6 +56,9 @@ type CharView struct {
 	Rooms      int64           `json:"rooms"`       // rooms left in that delve
 	Draughts   int64           `json:"draughts"`    // healing draughts carried
 	DuelWins   int64           `json:"duel_wins"`   // career spar wins
+	X          int             `json:"x"`           // map position; 0 until first placed
+	Y          int             `json:"y"`           //
+	Biome      string          `json:"biome"`       // the terrain there, empty until placed
 	Location   string          `json:"location"`    // where on the map: at/travelling-to a town, or roaming
 	Items      []ItemView      `json:"items"`       // equipped items (only non-empty slots), in slot order
 	Abilities  []Ability       `json:"abilities"`   // the six ability scores, in canonical order (empty if unrolled)
@@ -90,6 +93,7 @@ type QuestView struct {
 
 // MapDot is a player's position on the world map.
 type MapDot struct {
+	Key   string `json:"key"`
 	Name  string `json:"name"`
 	X     int    `json:"x"`
 	Y     int    `json:"y"`
@@ -129,7 +133,7 @@ func ReadWorld(ctx context.Context, store store.Store, limit int) (WorldView, er
 			continue // not placed on the map yet
 		}
 		w.Players = append(w.Players, MapDot{
-			Name: HeroName(ctx, store, e.Member), X: int(sheet["mx"]), Y: int(sheet["my"]), Level: sheet["level"],
+			Key: e.Member, Name: HeroName(ctx, store, e.Member), X: int(sheet["mx"]), Y: int(sheet["my"]), Level: sheet["level"],
 		})
 	}
 	return w, nil
@@ -188,6 +192,11 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 			abil = append(abil, Ability{Name: a.label, Score: sheet[a.field], Mod: abilityMod(sheet[a.field])})
 		}
 	}
+	biome := ""
+	x, y, placed := playerPos(sheet)
+	if placed {
+		biome = biomeOf(x, y)
+	}
 	return CharView{
 		Key:        key,
 		Name:       HeroName(ctx, store, key),
@@ -213,6 +222,9 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 		Rooms:      sheet["dgn"],
 		Draughts:   sheet["pots"],
 		DuelWins:   sheet["duelw"],
+		X:          int(x),
+		Y:          int(y),
+		Biome:      biome,
 		Location:   mapLocation(sheet),
 		Items:      items,
 		Abilities:  abil,
@@ -221,6 +233,23 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 		SpeciesAll: speciesTotal,
 		Collection: CollectionOf(ctx, store, key),
 	}
+}
+
+// ReadStash returns the items a hero has banked, in the order !rpg equip
+// numbers them.
+func ReadStash(ctx context.Context, store store.Store, key string) []ItemView {
+	blob, _ := store.GetStr(ctx, stashKey(key))
+	var items []stashItem
+	if blob == "" || json.Unmarshal([]byte(blob), &items) != nil {
+		return []ItemView{}
+	}
+	out := make([]ItemView, 0, len(items))
+	for _, it := range items {
+		out = append(out, ItemView{
+			Slot: it.Slot, Level: it.Level, Rarity: rarityName(it.Rarity), Name: it.Name, Affix: affixNames(it.Affix),
+		})
+	}
+	return out
 }
 
 // mapLocation describes where a character is on the world map, for display.

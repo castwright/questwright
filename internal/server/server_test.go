@@ -66,15 +66,36 @@ func TestHandlerMountsWorldsAndHealthz(t *testing.T) {
 	defer srv.Close()
 	h := srv.Handler()
 	for path, want := range map[string]int{
-		"/healthz":     http.StatusOK,
-		"/w/default/":  http.StatusOK,
-		"/w/other/map": http.StatusOK,
-		"/w/nope/":     http.StatusNotFound,
+		"/healthz":                  http.StatusOK,
+		"/w/default/":               http.StatusOK,
+		"/w/default/static/main.js": http.StatusOK,
+		"/w/default/nope":           http.StatusNotFound,
+		"/w/other/classic/map":      http.StatusOK,
+		"/w/nope/":                  http.StatusNotFound,
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("GET %s = %d; want %d", path, rec.Code, want)
+		}
+	}
+}
+
+// Links to the old dashboard's pages keep working.
+func TestOldDashboardLinksRedirect(t *testing.T) {
+	srv, err := New(testConfig("classic", "stream"), nil, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	for path, want := range map[string]string{
+		"/w/other/map":              "/w/other/classic/map",
+		"/w/other/p/twitch%7C1%2F2": "/w/other/classic/p/twitch%7C1%2F2",
+	} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+			t.Errorf("GET %s = %d %q; want %q", path, rec.Code, rec.Header().Get("Location"), want)
 		}
 	}
 }
@@ -157,14 +178,14 @@ func TestConsolePlaysAStreamWorld(t *testing.T) {
 
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
-	resp, err := http.Get(ts.URL + "/w/default/")
+	resp, err := http.Get(ts.URL + "/w/default/classic/")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if !strings.Contains(string(body), "hero") {
-		t.Fatalf("dashboard /w/default/ doesn't show the hero:\n%s", body)
+		t.Fatalf("dashboard /w/default/classic/ doesn't show the hero:\n%s", body)
 	}
 
 	cancel()

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>questwright</title>
+<link rel="stylesheet" href="static/app.css">
+<script type="module" src="static/main.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>questwright <span id="world-name"></span></h1>
+  <p id="stream" class="pill" hidden></p>
+  <div id="session" class="session"></div>
+</header>
+
+<main>
+  <section class="stage" aria-label="Your hero">
+    <canvas id="scene" role="img" aria-label="The realm"></canvas>
+    <div class="caption">
+      <p id="where"></p>
+      <p id="presence" role="status"></p>
+    </div>
+    <div id="boss" class="boss" hidden></div>
+  </section>
+
+  <div id="notice" class="notice" role="status" hidden></div>
+  <section id="watch" class="watch" hidden></section>
+
+  <div class="columns">
+    <section class="panel" aria-label="Hero sheet">
+      <div id="hero"></div>
+      <div id="irc"></div>
+    </section>
+    <section class="panel" aria-label="The realm">
+      <div class="tabs" role="tablist" aria-label="Realm">
+        <button role="tab" id="tab-feed" aria-controls="panel-feed" aria-selected="true">Feed</button>
+        <button role="tab" id="tab-map" aria-controls="panel-map" aria-selected="false" tabindex="-1">Map</button>
+        <button role="tab" id="tab-boards" aria-controls="panel-boards" aria-selected="false" tabindex="-1">Leaderboard</button>
+      </div>
+      <div id="panel-feed" role="tabpanel" aria-labelledby="tab-feed" tabindex="0">
+        <div id="quest"></div>
+        <ol id="feed" class="feed"></ol>
+      </div>
+      <div id="panel-map" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden>
+        <canvas id="map" width="500" height="500" role="img" aria-label="World map"></canvas>
+        <ul id="sky" class="sky"></ul>
+      </div>
+      <div id="panel-boards" role="tabpanel" aria-labelledby="tab-boards" tabindex="0" hidden></div>
+    </section>
+  </div>
+</main>
+
+<footer><a href="classic/help">How to play</a> <a href="classic/hall">Hall of Fame</a> <a href="classic/bestiary">Bestiary</a></footer>
+
+<dialog id="other" aria-label="Hero"></dialog>
+<noscript>The game needs JavaScript. The <a href="classic/">read-only dashboard</a> doesn't.</noscript>
+</body>
+</html>

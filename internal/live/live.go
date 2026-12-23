@@ -56,6 +56,11 @@ type Config struct {
 	Viewer func(*http.Request) (Viewer, bool)
 	// Beat takes a signed-in tab's heartbeats. nil turns the endpoint off.
 	Beat func(presence.Beat) presence.BeatResult
+	// Enlist makes a hero for a signed-in account that has none here. nil turns
+	// the endpoint off: in classic worlds you join the channel instead.
+	Enlist func(account string)
+	// Stream describes the world for its client. nil leaves it out.
+	Stream func() StreamInfo
 	// TrustForwarded takes the client address from the last X-Forwarded-For
 	// entry, for running behind one reverse proxy.
 	TrustForwarded bool
@@ -66,6 +71,20 @@ type Config struct {
 	Buffer        int           // frames queued per stream before it's dropped as slow
 	Ring          int           // public events kept for Last-Event-ID resume
 	Ping          time.Duration // keep-alive comment interval
+}
+
+// StreamInfo is what a client needs to know about a world beyond its state.
+type StreamInfo struct {
+	World    string    `json:"world"`
+	Ruleset  string    `json:"ruleset"`
+	Live     bool      `json:"live"`     // heartbeats count right now
+	Channels []Channel `json:"channels"` // where to watch
+}
+
+// Channel is one stream a world plays on.
+type Channel struct {
+	Platform string `json:"platform"` // twitch, youtube or kick
+	Channel  string `json:"channel"`  // login, channel ID or slug
 }
 
 // frame is one SSE message.
@@ -226,7 +245,7 @@ func (a *API) private(ctx context.Context, hero string) {
 }
 
 func (a *API) heroFrame(ctx context.Context, hero string) (frame, bool) {
-	view, ok := a.heroView(ctx, hero)
+	view, ok := a.ownView(ctx, hero)
 	if !ok {
 		return frame{}, false
 	}
@@ -258,6 +277,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stream", a.stream)
 	if a.c.Beat != nil {
 		mux.HandleFunc("POST /api/heartbeat", a.heartbeat)
+	}
+	if a.c.Enlist != nil {
+		mux.HandleFunc("POST /api/enlist", a.enlist)
 	}
 	return mux
 }
@@ -294,9 +316,23 @@ func (a *API) heroView(ctx context.Context, key string) (HeroView, bool) {
 	return HeroView{CharView: cv, Online: a.c.Game.IsOnline(key)}, true
 }
 
+// ownView is your own hero: the public sheet plus what's in your stash.
+type ownView struct {
+	HeroView
+	Stash []game.ItemView `json:"stash"`
+}
+
+func (a *API) ownView(ctx context.Context, key string) (ownView, bool) {
+	h, ok := a.heroView(ctx, key)
+	if !ok {
+		return ownView{}, false
+	}
+	return ownView{HeroView: h, Stash: game.ReadStash(ctx, a.c.Store, key)}, true
+}
+
 type meView struct {
-	Account string    `json:"account"`
-	Hero    *HeroView `json:"hero"` // null: no hero in this world yet
+	Account string   `json:"account"`
+	Hero    *ownView `json:"hero"` // null: no hero in this world yet
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
@@ -305,11 +341,26 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "not signed in")
 		return
 	}
-	out := meView{Account: v.Account}
-	if h, ok := a.heroView(r.Context(), v.Account); ok {
+	a.writeMe(w, r, v.Account)
+}
+
+func (a *API) writeMe(w http.ResponseWriter, r *http.Request, account string) {
+	out := meView{Account: account}
+	if h, ok := a.ownView(r.Context(), account); ok {
 		out.Hero = &h
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// enlist makes the viewer's hero and answers like /api/me. Doing it twice is
+// harmless.
+func (a *API) enlist(w http.ResponseWriter, r *http.Request) {
+	v, ok := a.poster(w, r)
+	if !ok {
+		return
+	}
+	a.c.Enlist(v.Account)
+	a.writeMe(w, r, v.Account)
 }
 
 func (a *API) hero(w http.ResponseWriter, r *http.Request) {
@@ -337,6 +388,10 @@ type worldView struct {
 	Quest  *game.QuestView     `json:"quest"`
 	Feed   []game.FeedEvent    `json:"feed"`
 	LastID uint64              `json:"last_id"` // resume the stream from here
+
+	Weather []game.WeatherView   `json:"weather"`          // the sky over each biome
+	Event   *game.WorldEventView `json:"event"`            // the realm-wide modifier, if one's on
+	Stream  *StreamInfo          `json:"stream,omitempty"` // where to watch, and whether it's live
 }
 
 func (a *API) world(w http.ResponseWriter, r *http.Request) {
@@ -356,6 +411,12 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 	out.Boss, _ = game.ReadWorldBoss(ctx, a.c.Store)
 	out.Quest, _ = game.ReadQuest(ctx, a.c.Store)
 	out.Feed, _ = game.ReadFeed(ctx, a.c.Store, 30)
+	out.Weather, _ = game.ReadWeather(ctx, a.c.Store)
+	out.Event, _ = game.ReadWorldEvent(ctx, a.c.Store, time.Now().Unix())
+	if a.c.Stream != nil {
+		info := a.c.Stream()
+		out.Stream = &info
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

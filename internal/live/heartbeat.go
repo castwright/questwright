@@ -32,14 +32,24 @@ type beatView struct {
 	Next       int    `json:"next"`                 // seconds until the next beat
 }
 
-func (a *API) heartbeat(w http.ResponseWriter, r *http.Request) {
+// poster is the signed-in viewer behind a POST. When there isn't one, or the
+// CSRF token is off, it has already answered.
+func (a *API) poster(w http.ResponseWriter, r *http.Request) (Viewer, bool) {
 	v, ok := a.viewer(r)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "not signed in")
-		return
+		return Viewer{}, false
 	}
 	if got := r.Header.Get("X-CSRF-Token"); got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(v.CSRF)) != 1 {
 		writeErr(w, http.StatusForbidden, "missing or wrong X-CSRF-Token")
+		return Viewer{}, false
+	}
+	return v, true
+}
+
+func (a *API) heartbeat(w http.ResponseWriter, r *http.Request) {
+	v, ok := a.poster(w, r)
+	if !ok {
 		return
 	}
 	var req beatRequest

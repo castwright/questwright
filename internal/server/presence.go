@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/presence"
 )
 
@@ -152,6 +153,35 @@ func (t tabSink) Present(_, account, _, _ string) {
 }
 
 func (t tabSink) Absent(_, account string, _ presence.AbsentReason) { t.w.Game.AbsentHero(account) }
+
+// enlist makes a hero for a viewer who signed in without ever playing in chat.
+func (w *World) enlist(account string) {
+	w.Game.Enlist(account, w.announceIn(account).network, w.accounts.Display(context.Background(), account))
+}
+
+// streamInfo tells the play client which rules apply and where to watch.
+func (w *World) streamInfo() live.StreamInfo {
+	info := live.StreamInfo{World: w.ID, Ruleset: w.Game.Ruleset().Name(), Channels: []live.Channel{}}
+	if w.watch == nil {
+		return info
+	}
+	info.Live = w.watch.isLive()
+	for _, c := range w.watch.channels {
+		if platformsWithStreams[c.platform] {
+			info.Channels = append(info.Channels, live.Channel{Platform: c.platform, Channel: c.channel})
+		}
+	}
+	return info
+}
+
+// platforms is where the world streams, for the play client's embedded player.
+func (w *World) platforms() []string {
+	var out []string
+	for _, c := range w.streamInfo().Channels {
+		out = append(out, c.Platform)
+	}
+	return out
+}
 
 // announceIn picks the channel news about a tab-only hero goes to: one on a
 // platform they've linked if the world has one, else the world's first.

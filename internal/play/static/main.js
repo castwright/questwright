@@ -1,0 +1,300 @@
+import { get, post, login, stream } from './api.js';
+import { el, $, dur, ago } from './dom.js';
+import { Heartbeat } from './heartbeat.js';
+import { Watch } from './player.js';
+import { loadSprites } from './sprites.js';
+import { Scene } from './scene.js';
+import * as panels from './panels.js';
+
+const state = { who: null, hero: null, world: null, boards: [], beat: null, link: true, code: null };
+const watch = new Watch($('watch'));
+let scene, heart;
+
+const PLATFORMS = { twitch: 'Twitch', youtube: 'YouTube', kick: 'Kick', discord: 'Discord' };
+const PRESENCE = {
+  offline: "The stream isn't live, so your hero is resting.",
+  not_in_chat: 'Open the Twitch chat too: this world counts viewers who are in chat.',
+  unreachable: "Can't reach the game. Trying again in a minute.",
+  signed_out: 'Your sign-in ran out. Reload to sign in again.',
+};
+
+const signedIn = () => !!state.who?.signed_in;
+const isStream = () => state.world?.stream?.ruleset === 'stream';
+
+// ---- drawing ----
+
+function drawSession() {
+  const root = $('session');
+  if (!state.who) return root.replaceChildren();
+  if (signedIn()) {
+    const out = el('button', { type: 'button' }, 'Sign out');
+    out.onclick = async () => {
+      await fetch('/logout', { method: 'POST', headers: { 'X-CSRF-Token': state.who.csrf } });
+      location.reload();
+    };
+    return root.replaceChildren(el('span', {}, state.who.display), el('a', { class: 'btn', href: '/login' }, 'Accounts'), out);
+  }
+  root.replaceChildren();
+}
+
+const signInButtons = () => el('div', { class: 'row' }, state.who.platforms.map((p, i) =>
+  el('a', { class: i ? 'btn' : 'btn go', href: `/login/${p}?next=${encodeURIComponent(location.pathname)}` }, `Sign in with ${PLATFORMS[p] || p}`)));
+
+function drawHero() {
+  const root = $('hero');
+  if (state.hero) return root.replaceChildren(...panels.sheet(state.hero));
+  const chat = isStream() ? 'Or type !rpg in the stream chat.' : 'Join the channel and type !rpg to make one.';
+  if (!state.who) {
+    return root.replaceChildren(el('h2', {}, 'Watch the realm'), el('p', { class: 'pitch' }, `Heroes here level up while their players hang around. ${isStream() ? 'Type !rpg in the stream chat to make yours.' : chat}`));
+  }
+  if (!signedIn()) {
+    return root.replaceChildren(el('h2', {}, 'Sign in to play'),
+      el('p', { class: 'pitch' }, isStream()
+        ? 'Your hero levels up while you watch. Sign in with the account you watch on, and keep this tab open.'
+        : 'Sign in to see your hero. In this world they level up while you sit quietly in the channel.'),
+      signInButtons());
+  }
+  const parts = [el('h2', {}, 'You have no hero here yet')];
+  if (isStream()) {
+    const go = el('button', { type: 'button', class: 'go' }, 'Make my hero');
+    go.onclick = async () => {
+      go.disabled = true;
+      try {
+        const me = await post('api/enlist', state.who.csrf);
+        setHero(me.hero);
+        refreshBoards();
+      } catch {
+        go.disabled = false;
+        note("That didn't work. Try again in a moment.");
+      }
+    };
+    parts.push(el('p', { class: 'pitch' }, `They start at level 0 and climb while you watch. ${chat}`), go);
+  } else {
+    parts.push(el('p', { class: 'pitch' }, chat));
+  }
+  root.replaceChildren(...parts);
+}
+
+function ircPanel() {
+  const body = el('div');
+  const b = el('button', { type: 'button' }, 'Get a link code');
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const { code } = await post('/login/code', state.who.csrf);
+      body.replaceChildren(el('p', {}, 'Send the bot this as a private message on IRC. It works once, for 10 minutes.'), el('p', {}, el('code', {}, `!link ${code}`)));
+    } catch {
+      body.replaceChildren(el('p', {}, "Couldn't get a code. Try again in a moment."));
+    }
+    b.disabled = false;
+  };
+  return el('details', {}, el('summary', {}, 'Play on IRC too'), el('p', {}, 'Link your IRC nick and it drives this same hero.'), b, body);
+}
+
+function drawScene() {
+  const w = state.world, h = state.hero;
+  const online = w.online.filter((o) => o.key !== h?.key);
+  const known = Object.fromEntries(state.boards.map((b) => [b.key, b]));
+  const party = online.map((o) => ({ name: o.name, class: known[o.key]?.class }));
+  const biome = h?.dungeon ? 'dungeon' : h?.biome || 'plains';
+  scene?.set({
+    biome,
+    weather: w.weather?.find((s) => s.biome === biome)?.kind || 'clear',
+    lead: h,
+    party,
+    boss: w.boss,
+    town: !h?.dungeon && !!h?.location?.startsWith('at '),
+  });
+  $('scene').setAttribute('aria-label', h ? `${h.name}, level ${h.level}, ${h.location}` : `${online.length} heroes online`);
+  $('where').textContent = h ? h.location[0].toUpperCase() + h.location.slice(1) : '';
+  panels.boss($('boss'), w.boss);
+}
+
+function drawPresence() {
+  const p = $('presence'), b = state.beat;
+  const on = !!state.hero?.online;
+  p.className = on ? 'on' : '';
+  const others = state.world.online.length;
+  let text = `${others} ${others === 1 ? 'hero' : 'heroes'} online`;
+  if (state.hero) {
+    if (on) text = 'Online and gaining levels';
+    else if (!isStream()) text = 'Offline. Sit in the channel to gain levels.';
+    else text = (b && PRESENCE[b.reason]) || 'Coming online…';
+  }
+  if (!state.link) text = 'Lost the live connection. Reconnecting…';
+  if (p.textContent !== text) p.textContent = text;
+
+  const s = state.world.stream, pill = $('stream');
+  pill.hidden = !s?.channels.length;
+  pill.className = s?.live ? 'pill on' : 'pill';
+  pill.textContent = s?.live ? 'Live' : 'Stream offline';
+
+  if (b?.superseded) {
+    const here = el('button', { type: 'button' }, 'Play in this tab');
+    here.onclick = () => { state.beat = null; heart.takeOver(); drawPresence(); };
+    note('Your hero is playing from another tab.', here);
+  } else if ($('notice').dataset.kind === 'tab') {
+    $('notice').hidden = true;
+  }
+}
+
+function note(text, action) {
+  const n = $('notice');
+  n.dataset.kind = action ? 'tab' : 'error';
+  n.hidden = false;
+  n.replaceChildren(el('span', {}, text), action || '');
+}
+
+function drawWorld() {
+  const w = state.world;
+  $('world-name').textContent = w.stream && w.stream.world !== 'default' ? w.stream.world : '';
+  panels.feed($('feed'), w.feed);
+  panels.quest($('quest'), w.quest, w.event);
+  watch.render(w.stream?.channels || []);
+  drawMap();
+  drawScene();
+  drawPresence();
+}
+
+function drawMap() {
+  if ($('panel-map').hidden) return;
+  panels.map($('map'), $('sky'), state.world.map, state.world.weather, state.hero, state.world.quest);
+}
+
+function setHero(h) {
+  const before = state.hero;
+  state.hero = h;
+  state.ttlAt = Date.now();
+  if (before && h.level > before.level) scene?.float(`Level ${h.level}!`);
+  drawHero();
+  drawScene();
+  drawPresence();
+  drawMap();
+  if (signedIn() && isStream() && !heart) {
+    heart = new Heartbeat(state.who.csrf, () => watch.state(), (r) => {
+      const changed = r.reason !== state.beat?.reason;
+      state.beat = r;
+      drawPresence();
+      if (changed) refreshWorld(); // the stream went live, or ended
+    });
+    heart.start();
+  }
+}
+
+// ---- keeping up ----
+
+async function refreshWorld() {
+  try {
+    const was = state.world.stream?.live;
+    state.world = await get('world');
+    drawWorld();
+    if (!was && state.world.stream?.live) heart?.soon(); // don't wait out the minute
+  } catch { /* the next event tries again */ }
+}
+
+async function refreshBoards() {
+  try {
+    state.boards = (await get('boards')).levels || [];
+    panels.boards($('panel-boards'), state.boards, state.hero?.key, openHero);
+    drawScene();
+  } catch { /* the next level-up tries again */ }
+}
+
+// later runs fn once, ms after the first of a burst of calls.
+function later(fn, ms) {
+  let timer = null;
+  return () => { timer ??= setTimeout(() => { timer = null; fn(); }, ms); };
+}
+const soonWorld = later(refreshWorld, 5000);
+const soonBoards = later(refreshBoards, 1500);
+
+async function openHero(key) {
+  const d = $('other');
+  try {
+    const h = await get(`hero/${encodeURIComponent(key)}`);
+    const close = el('button', { type: 'button', class: 'close' }, 'Close');
+    close.onclick = () => d.close();
+    d.replaceChildren(close, ...panels.sheet(h));
+    if (!d.open) d.showModal();
+  } catch {
+    note("Couldn't open that hero. Try again in a moment.");
+  }
+}
+
+function setupTabs() {
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  const pick = (tab) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    }
+    if (tab.id === 'tab-map') { drawMap(); refreshWorld(); }
+  };
+  tabs.forEach((t, i) => {
+    t.onclick = () => pick(t);
+    t.onkeydown = (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      pick(next);
+      next.focus();
+    };
+  });
+}
+
+function setupClock() {
+  setInterval(() => {
+    if (document.hidden) return;
+    const h = state.hero, ttl = $('hero').querySelector('[data-ttl]');
+    if (h?.online && ttl) ttl.textContent = dur(h.ttl - (Date.now() - state.ttlAt) / 1000);
+    for (const t of $('feed').querySelectorAll('time')) t.textContent = ago(t.dataset.ts);
+  }, 1000);
+  setInterval(() => { if (!document.hidden && !$('panel-map').hidden) refreshWorld(); }, 30000);
+}
+
+async function boot() {
+  setupTabs();
+  const [who, world, boards] = await Promise.all([login().catch(() => null), get('world'), get('boards')]);
+  state.who = who;
+  state.world = world;
+  state.boards = boards.levels || [];
+  drawSession();
+  if (signedIn()) {
+    $('irc').append(ircPanel()); // outside the sheet, which redraws every tick
+    const me = await get('me').catch(() => null);
+    if (me?.hero) setHero(me.hero);
+  }
+  if (!state.hero) drawHero();
+  drawWorld();
+  panels.boards($('panel-boards'), state.boards, state.hero?.key, openHero);
+  setupClock();
+  // The game runs without its pictures, so nothing waits for them.
+  loadSprites().then((s) => { scene = new Scene($('scene'), s); drawScene(); }).catch(console.error);
+
+  stream(world.last_id, {
+    up() { if (!state.link) { state.link = true; refreshWorld(); refreshBoards(); } },
+    down() { state.link = false; drawPresence(); },
+    hero: setHero,
+    feed(line) {
+      state.world.feed = [line, ...state.world.feed].slice(0, 60);
+      panels.feed($('feed'), state.world.feed);
+      soonWorld(); // quests, events and weather only announce themselves here
+    },
+    level: soonBoards,
+    online(o) {
+      state.world.online = state.world.online.filter((p) => p.key !== o.key).concat(o.online ? [o] : []);
+      if (o.key === state.hero?.key) state.hero.online = o.online;
+      drawScene();
+      drawPresence();
+    },
+    boss(b) { state.world.boss = b; drawScene(); },
+    reset() { refreshWorld(); refreshBoards(); },
+  });
+}
+
+boot().catch((e) => {
+  console.error(e);
+  note("Couldn't reach the game. Reload to try again.");
+});

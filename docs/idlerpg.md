@@ -6,7 +6,7 @@ plays itself while you do nothing. You "play" by being present in a channel and
 next level. Talking sets you back; leaving sets you back more. It's the same dumb,
 compelling loop [idlerpg.net](http://idlerpg.net) ran for years — now cross-platform,
 persistent, and layered with monsters, bosses, loot, towns, quests, companions,
-duels, titles, and a live web dashboard.
+duels, titles, and a page to watch it all from.
 
 The whole thing is **opt-in and zero-effort**: type `!rpg` once and then forget
 about it. Everything below happens on its own.
@@ -23,13 +23,14 @@ about it. Everything below happens on its own.
 - [The world map & quests](#the-world-map--quests)
 - [Rebirth (prestige)](#rebirth-prestige)
 - [Leaderboards](#leaderboards)
+- [The play page](#the-play-page)
 - [The web dashboard](#the-web-dashboard)
 - [One character everywhere](#one-character-everywhere)
 - [Admin / Dungeon-Master controls](#admin--dungeon-master-controls)
 - [Running questwright](#running-questwright)
 
 The full command list is in [commands.md](commands.md), or type **`!rpg help`** in
-channel (the dashboard mirrors it at `/help`).
+channel (the play page links it as **How to play**).
 
 ---
 
@@ -40,7 +41,7 @@ channel (the dashboard mirrors it at `/help`).
 3. *(optional, once)* pick a **`!rpg race`** and **`!rpg class`**, and set your
    **`!rpg align`**ment. These shape your combat and HP.
 4. Watch the drama unfold — monster fights, loot, level-ups — in channel and on
-   the [web dashboard](#the-web-dashboard).
+   the [play page](#the-play-page).
 
 That's it. Everything else is discovery.
 
@@ -296,34 +297,38 @@ someone to duel, trade with, or party up.
 `!rpg top kills`, `!rpg top gold`, or `!rpg top duels`. The web dashboard shows
 the level leaderboard with titles, and a realm-wide stats overview.
 
+## The play page
+
+Every world has a page at `/w/<id>/`: your hero walking through whatever terrain
+they're really in, under its real weather, with everyone else who's online.
+Below that sit your sheet, gear and stash, plus the activity feed, the map and
+the leaderboard. It updates live.
+
+- **Sign in** with the account you watch on. In a `stream` world, **Make my
+  hero** starts one — no `!rpg` needed — and the open tab keeps them levelling
+  while the stream is live. In a `classic` world you still join the channel.
+- **Watch** links to the bound Twitch, YouTube and Kick channels. Twitch and
+  YouTube can play right on the page (not on a phone — Twitch's player needs
+  more room). Nothing loads from either until you press the button.
+- **Two tabs, one hero.** The newest tab counts. The older one says so and
+  offers to take over.
+- **Play on IRC too** gives you a one-time code that links your nick.
+
+It works on phones, stops moving if your system asks for reduced motion, and
+needs nothing installed. The sprites are placeholders, listed with their license
+in [`CREDITS.md`](../internal/play/static/sprites/CREDITS.md).
+
 ## The web dashboard
 
-A separate read-only service renders the realm as a web page. It reads the same
-Redis the bots write, so it's just a view — it never touches the game, and
-auto-refreshes every 30s. Pages:
+The old read-only pages moved to `/w/<id>/classic/` for one more release, then
+they're gone. Old links redirect there.
 
-- **Home (`/`)** — the realm-stats overview (heroes, levels gained, monsters slain,
-  bosses felled, gold minted, legendaries), the level leaderboard with titles, the
-  active quest, and a **live activity feed** of the realm's dramatic moments
-  (level-ups, kills, boss fights, deaths, duels, feats, legendary finds) so the
-  world has a visible memory beyond the channel.
-- **Map (`/map`)** — the fantasy world map: every player as a wandering dot, the
-  towns and their biomes, and an active map-quest's route.
-- **Character (`/p/<name>`)** — a hero's full page: title, abilities, HP/gold/kills,
-  duel wins, companion, draughts, equipment with rarity names, and earned feats.
-- **Hall of Fame (`/hall`)** — every leaderboard side by side: top by level, kills,
-  gold, duel wins, and rebirths.
-- **How to play (`/help`)** — the full command reference (same source as
+- **Home** — realm stats, the leaderboard, the active quest and the feed.
+- **Map (`map`)** — every player, the towns and their biomes.
+- **Character (`p/<key>`)** — a hero's full page.
+- **Hall of Fame (`hall`)** — top by level, kills, gold, duel wins and rebirths.
+- **How to play (`help`)** — the full command reference (same source as
   `!rpg help`).
-
-Running it:
-
-- **Docker Compose:** it's the `dashboard` service — browse <http://localhost:8080>.
-- **Kubernetes:** `kubectl apply -k deploy/k8s/dashboard -n annoybots`, then
-  `kubectl -n annoybots port-forward svc/rpg-dashboard 8080:80` (or wire an Ingress).
-
-It needs the shared Redis, so IdleRPG state only shows up when `botnet.enabled:
-true`. With state in-memory there's nothing for the dashboard to read.
 
 ## One character everywhere
 
@@ -352,7 +357,7 @@ is heeded; everyone else gets a brush-off.
 ## Running questwright
 
 `cmd/questwright` runs the game. One process hosts every world in its config,
-serves each world's dashboard at `/w/<id>/`, and answers `/healthz`. Start from
+serves each world's [play page](#the-play-page) at `/w/<id>/`, and answers `/healthz`. Start from
 [`configs/questwright.example.yaml`](../configs/questwright.example.yaml):
 
 ```yaml

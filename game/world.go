@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"slices"
 )
 
 // The world map: every player has a persistent position and wanders a step each
@@ -42,6 +43,17 @@ var towns = []town{
 func biomeOf(x, y int64) string {
 	t, _ := nearestTown(x, y)
 	return t.Terrain
+}
+
+// Biomes lists every terrain a hero can stand in.
+func Biomes() []string {
+	var out []string
+	for _, t := range towns {
+		if !slices.Contains(out, t.Terrain) {
+			out = append(out, t.Terrain)
+		}
+	}
+	return out
 }
 
 // moveOnMap advances an online player one step: toward their travel destination if
