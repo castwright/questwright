@@ -1,4 +1,6 @@
 version: "2"
+run:
+  build-tags: [browser] # lint the browser tests too
 linters:
   enable:
     - misspell
