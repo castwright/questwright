@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.15.0](https://github.com/castwright/questwright/compare/v0.14.1...v0.15.0) (2026-12-23)
+
+
+### Features
+
+* **live:** heroes endpoint for stream overlays ([01d72c2](https://github.com/castwright/questwright/commit/01d72c299af4e77c50fd1604745dc3d15493aba2))
+* **live:** heroes endpoint for stream overlays ([cadcddc](https://github.com/castwright/questwright/commit/cadcddcae0006e1634ee9a77507345ac34d3db67))
+
 ## [0.14.1](https://github.com/castwright/questwright/compare/v0.14.0...v0.14.1) (2026-12-23)
 
 
