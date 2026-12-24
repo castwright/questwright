@@ -12,10 +12,27 @@ import (
 type fakeHeroes struct {
 	levels  map[string]map[string]int64
 	retired []string
+	reading func()       // called on every read
+	unread  error        // what reading says went wrong
+	retire  func() error // called on every Retire
 }
 
-func (f *fakeHeroes) Heroes(_ context.Context, key string) map[string]int64 { return f.levels[key] }
-func (f *fakeHeroes) Retire(_ context.Context, key string)                  { f.retired = append(f.retired, key) }
+func (f *fakeHeroes) Heroes(_ context.Context, key string) (map[string]int64, error) {
+	if f.reading != nil {
+		f.reading()
+	}
+	return f.levels[key], f.unread
+}
+
+func (f *fakeHeroes) Retire(_ context.Context, key string) error {
+	if f.retire != nil {
+		if err := f.retire(); err != nil {
+			return err
+		}
+	}
+	f.retired = append(f.retired, key)
+	return nil
+}
 
 func newPlatformMgr() (*Manager, *recorder, *fakeHeroes) {
 	m, r := newMgr()

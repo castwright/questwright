@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"sync"
 	"testing"
 )
 
@@ -159,5 +160,70 @@ func TestFoundingAGuildEarnsGuildmaster(t *testing.T) {
 	s, _ = st.HGetAll(ctx, sheetKey("net|bob"))
 	if s["feats"]&(1<<9) != 0 {
 		t.Fatal("merely joining should not earn Guildmaster")
+	}
+}
+
+// Members come and go while a tick works out who's idling together. Run with
+// -race.
+func TestGuildBonusWhileMembersLeave(t *testing.T) {
+	m, _, _ := newMgr()
+	ctx := context.Background()
+	m.gmu.Lock()
+	g := &guild{Name: "g", Founder: "net|a", Members: []string{"net|a", "net|b"}}
+	m.book().Guilds["g"] = g
+	m.gmu.Unlock()
+	roster := []player{{key: "net|a"}, {key: "net|b"}}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 200 {
+			m.guildPct("net|a", roster)
+		}
+	})
+	wg.Go(func() {
+		for range 200 {
+			m.dropFromGuild(ctx, "net|b")
+			m.guildJoin(ctx, "b", "net|b", "g")
+		}
+	})
+	wg.Wait()
+	if got := m.guildPct("net|a", roster); got != 100+guildBonusPer {
+		t.Errorf("with both back, the bonus is %d%%", got)
+	}
+}
+
+// A raid takes blows on every tick, while members come, go and pay into the
+// vault. Run with -race.
+func TestGuildRaidWhileMembersAreBusy(t *testing.T) {
+	m, _, st := newMgr()
+	ctx := context.Background()
+	for _, nick := range []string{"a", "b", "c"} {
+		enrollOnline(m, nick)
+		_ = st.HSet(ctx, sheetKey("net|"+nick), "gold", 1_000_000)
+	}
+	m.gmu.Lock()
+	m.book().Guilds["g"] = &guild{Name: "g", Founder: "net|a", Members: []string{"net|a", "net|b", "net|c"}, Raid: &guildRaid{
+		Name: "foe", HP: 1 << 40, MaxHP: 1 << 40, LastPct: 100, Deadline: m.now().Unix() + 3600,
+		Damage: map[string]int64{}, Names: map[string]string{},
+	}}
+	m.gmu.Unlock()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 300 {
+			m.guildRaidTick(ctx)
+		}
+	})
+	wg.Go(func() {
+		for range 300 {
+			for _, cmd := range []string{"deposit 1", "", "perk might", "leave", "join g", "raid"} {
+				m.Handle(chanMsg("b", "!rpg guild "+cmd))
+			}
+		}
+	})
+	wg.Wait()
+	m.gmu.Lock()
+	defer m.gmu.Unlock()
+	r := m.book().Guilds["g"].Raid
+	if r.Damage["net|a"] == 0 || r.Names["net|a"] != "a" || r.HP >= r.MaxHP {
+		t.Errorf("the raid went nowhere: %+v", r)
 	}
 }

@@ -103,18 +103,27 @@ func memKey(name string) string { return "acct:links:" + name }
 // name if any, else their raw network identity (so unlinked users stay per-network).
 // An identity that was unlinked from the account it's the key of gets a key of
 // its own.
+//
+// It returns "" when the store can't say. The raw identity would be a guess, and
+// for somebody who left the account it's the key of, the wrong one: do nothing.
 func (m *Manager) Resolve(network, account, nick string) string {
 	id := m.identity(network, account, nick)
-	if acct, err := m.store.GetStr(context.Background(), linkKey(id)); err == nil && acct != "" {
-		return acct
+	key, err := m.resolve(context.Background(), id, nick)
+	if err != nil {
+		m.log.Warn("can't tell who a message is from", "identity", id, "err", err)
+		return ""
 	}
-	if past, err := m.store.HGetAll(context.Background(), memKey(id)); err != nil || len(past) == 0 {
-		return id // never an account: nearly everyone
+	return key
+}
+
+func (m *Manager) resolve(ctx context.Context, id, nick string) (string, error) {
+	if acct, err := m.store.GetStr(ctx, linkKey(id)); err != nil || acct != "" {
+		return acct, err
 	}
-	if key, err := m.settle(context.Background(), id, nick); err == nil {
-		return key
+	if past, err := m.store.HGetAll(ctx, memKey(id)); err != nil || len(past) == 0 {
+		return id, err // never an account: nearly everyone
 	}
-	return id
+	return m.settle(ctx, id, nick)
 }
 
 // Handle processes account commands (DM-only). Returns true if it consumed one.
@@ -195,7 +204,12 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 		return
 	}
 	name := normName(fields[1])
-	hash, _ := m.store.GetStr(ctx, pwKey(name))
+	hash, err := m.store.GetStr(ctx, pwKey(name))
+	if err != nil {
+		m.log.Error("can't read an account's password", "account", name, "err", err)
+		m.reply(msg, "couldn't check that account just now, try again.")
+		return
+	}
 	if hash == "" {
 		m.reply(msg, "no such account.")
 		return
@@ -242,6 +256,9 @@ func (m *Manager) join(ctx context.Context, ident, acct string) (from string, er
 		return "", errMerged
 	}
 	if from != "" {
+		if err := m.keep(ctx, from); err != nil {
+			return "", err
+		}
 		if _, err := m.home(ctx, ident); err != nil { // the old account may be its home, with others on it
 			return "", err
 		}

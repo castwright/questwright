@@ -47,6 +47,8 @@ Link a few platforms and they all drive the same hero.
   [web sign-in](docs/accounts.md) with all of them but IRC, which links with a code.
 - **Storage** in a SQLite file, Redis or Postgres.
 - **Tips**, through an endpoint or [Castwright's plugin](docs/castwright.md).
+- **Hosting other streams.** Streamers connect their own channels at `/studio` and share
+  one world or get their own. [Off until you turn it on](docs/hosted-network.md).
 - **Two APIs** — a [live one](docs/live-api.md) per world, and a
   [public one](docs/public-api.md) across all of them.
 
