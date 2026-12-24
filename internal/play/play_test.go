@@ -245,7 +245,7 @@ func TestTopdownCoversTheGame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foes := []string{"lord"}
+	foes := append(game.WorldBosses(), "lord")
 	for _, b := range beasts {
 		foes = append(foes, b.Name)
 	}

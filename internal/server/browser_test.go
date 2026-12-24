@@ -380,6 +380,7 @@ func TestBrowser(t *testing.T) {
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
 		{"dungeons and towns have scenes", "Bob", browserScenes},
+		{"raids are acted out", "Bob", browserRaid},
 	}
 	// Built here because loginServer sets environment variables, which a
 	// parallel test can't.
@@ -975,5 +976,53 @@ func browserScenes(t *testing.T, pw *playWorld, b *tab) {
 	b.until("one of everything", `!!window.shown`)
 	if got := b.must(`window.shown`); got != "fine" {
 		t.Error(got)
+	}
+}
+
+// A raid shows itself when it starts and when it ends, and waits behind a button
+// in between.
+func browserRaid(t *testing.T, pw *playWorld, b *tab) {
+	pw.live(true)
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.switchLook(tryNew, backOld)
+	w := pw.srv.World("default")
+	w.Game.Tick() // onto the map
+	b.until("the hero on the map", `!document.getElementById('where').innerText.startsWith('Not on')`)
+	label := func(what, want string) {
+		t.Helper()
+		b.until(what, fmt.Sprintf(`document.getElementById('scene').getAttribute('aria-label').includes(%q)`, want))
+	}
+	pw.tw.StreamEvent(game.StreamEvent{Kind: game.Raid, Channel: "somestreamer", Actor: "raider", Count: 10})
+	label("the boss rising", "is under attack")
+	label("the map again", "Bob, level")
+	b.click("looks", "Watch the raid")
+	label("another look", "is under attack")
+	label("the map again", "Bob, level")
+
+	b.must(`(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { Raid } = await import('./static/raid.js');
+		const sprites = await loadSprites('topdown'), c = document.createElement('canvas'), bad = [], says = [];
+		c.style.cssText = 'width:300px;height:400px';
+		document.body.append(c);
+		const v = new TopDown(c, sprites, { towns: [], size: 500 });
+		v.stop();
+		v.resize();
+		const up = { name: 'Somebody New', biome: 'coast', hp: 40, max_hp: 100 }, over = { name: 'Gone', biome: 'plains', players: 2, top_name: 'Ann' };
+		for (const e of [up, { ...up, risen: true }, { ...over, won: true }, { ...over, won: false }]) for (const n of [0, 1, 9]) for (const calm of [false, true]) {
+			const s = v.show = new Raid(sprites, e, Array.from({ length: n }, () => ({ cls: 'wizard' })), calm);
+			let secs = 0;
+			while (!s.over && secs < 20) { s.step(0.2); secs += 0.2; if (!s.over) v.draw(); }
+			if (secs > 8.5) bad.push('takes ' + secs);
+			if (n === 1 && calm) says.push(s.says().join('. '));
+		}
+		c.remove();
+		window.raided = bad.join('; ') || says.join(' | ');
+	})().catch((e) => { window.raided = String(e.stack || e); }), ''`)
+	b.until("every ending", `!!window.raided`)
+	const want = "Somebody New. Everyone online strikes it each tick | Somebody New. Everyone online strikes it each tick | " +
+		"Gone is slain!. By 2 heroes. Ann hit hardest | Gone departs unbroken. It ran out the clock"
+	if got := b.must(`window.raided`); got != want {
+		t.Errorf("raids say %q\nwant %q", got, want)
 	}
 }

@@ -23,19 +23,21 @@ const (
 	EventHero    = "hero"    // a hero's sheet changed (Hero); private to that hero's viewer
 	EventFight   = "fight"   // a hero fought something (Hero, Fight)
 	EventDelve   = "delve"   // a hero found a dungeon or settled a room of one (Hero, Delve)
+	EventRaid    = "raid"    // a world boss fell or left (Raid)
 	EventTown    = "town"    // a hero got something done in a town (Hero, Visit)
 )
 
 // Event is one structured game event.
 type Event struct {
 	Kind  string
-	Hero  string // character key, when the event is about one hero
-	Text  string // the feed line, for EventFeed
-	Level int64  // the new level, for EventLevel
-	Fight *Fight // how it went, for EventFight
-	Delve *Delve // the room, for EventDelve
-	Visit *Visit // what they did, for EventTown
-	Ts    int64  // unix seconds
+	Hero  string   // character key, when the event is about one hero
+	Text  string   // the feed line, for EventFeed
+	Level int64    // the new level, for EventLevel
+	Fight *Fight   // how it went, for EventFight
+	Delve *Delve   // the room, for EventDelve
+	Raid  *RaidEnd // how it ended, for EventRaid
+	Visit *Visit   // what they did, for EventTown
+	Ts    int64    // unix seconds
 }
 
 // pubHook guards the publish hook; it lives outside Manager so the zero value works.

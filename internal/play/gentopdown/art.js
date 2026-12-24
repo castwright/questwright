@@ -344,6 +344,16 @@ const BEASTS = {
   'the Bog-Mother Grymalkin': ['lord', 1, [['drown', 'orc'], ['bone', 'leaf'], ['gold', 'bark']]],
   'Ymir the Frost Titan': ['giant', 1.25, [['rock', 'ice'], ['leaf', 'ice']]],
   'Leviathan of the Tides': ['kraken', 1, [['krak', 'blue']]],
+  // World bosses, which the whole realm fights.
+  'Aurendrax the World-Wyrm': ['drake', 1.6, [['crab', 'gold'], ['gold', 'cream']]],
+  'the Kraken Sovereign': ['kraken', 1.2, [['krak', 'red']]],
+  'Ossivar the Hollow': ['bones', 1.7, [['drown', 'night']]],
+  'the Mountain That Woke': ['giant', 1.5],
+  'Ithrissa, the Spinner Below': ['crab', 1.6, [['crab', 'night']]],
+  'the Unlit Archivist': ['lord', 1.4, [['drown', 'night'], ['gold', 'steel']]],
+  'the Worldsmÿður, Devourer of Stars': ['wisp', 2.4, [['wisp', 'gold']]],
+  'Gorvulk, Drummer of the Dead': ['orc', 1.8, [['orc', 'bone']]],
+  'the Mind Beneath the Marsh': ['kraken', 1.15, [['krak', 'orc']]],
   lord: ['lord', 1], // whoever keeps the last room of a dungeon
 };
 function beast([body, size, swaps = []]) {

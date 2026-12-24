@@ -127,6 +127,8 @@ async function setLook(top) {
   scene = new View($('scene'), sprites, state.world.map);
   if (top) scene.onchange = fightsChanged;
   $('watch-fight')?.remove();
+  $('watch-raid')?.remove();
+  if (top) raidButton();
   const b = $('look') || el('button', { type: 'button', id: 'look' });
   if (!b.isConnected) $('looks').append(b);
   b.textContent = top ? 'Back to the old look' : 'Try the new look';
@@ -159,11 +161,22 @@ function fightsChanged() {
   if (!scene.busy) release();
   const f = scene.show ? null : scene.watchable()[0], old = $('watch-fight');
   drawLabel();
+  raidButton();
   if (!f) return old?.remove();
   const b = old || el('button', { type: 'button', id: 'watch-fight' });
   b.textContent = `Watch ${f.name} fight ${f.foe}`;
   b.onclick = () => scene.watch(f);
   if (!old) $('looks').prepend(b);
+}
+
+// raidButton is there while a world boss is, so you can look in on it.
+function raidButton() {
+  const b = state.world.boss, old = $('watch-raid');
+  if (!b || scene.show) return old?.remove();
+  if (old) return;
+  const go = el('button', { type: 'button', id: 'watch-raid' }, 'Watch the raid');
+  go.onclick = () => { if (state.world.boss) scene.raid(state.world.boss); };
+  $('looks').prepend(go);
 }
 
 function drawLabel() {
@@ -415,7 +428,15 @@ async function boot() {
       if (fresh) drawScene();
       scene?.moves?.(m);
     },
-    boss(b) { state.world.boss = b; drawScene(); },
+    boss(b) {
+      const risen = b && !state.world.boss;
+      state.world.boss = b;
+      drawScene();
+      if (!scene?.raid) return;
+      if (risen) scene.raid({ ...b, risen });
+      fightsChanged();
+    },
+    raid(e) { scene?.raid?.(e); },
     reset() { refreshWorld(); refreshBoards(); },
   });
 }

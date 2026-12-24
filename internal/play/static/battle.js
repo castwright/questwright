@@ -7,7 +7,7 @@ const GROUPS = 4; // a long fight is shown as this many exchanges
 const RANGED = new Set(['wizard', 'ranger']);
 const INK = '#f4efde', DIM = '#a9bdb0', GOLD = '#ffd98a', HURT = '#ff9a86', HEAL = '#b8f090';
 
-const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+export const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // script turns a fight into beats: who acts, when, and where that leaves both.
 export function script(f) {
@@ -36,6 +36,20 @@ export function box(g, x, y, w, h) {
   g.fillStyle = '#f4efde'; g.fillRect(x + 2, y + 1, w - 4, h - 2); g.fillRect(x + 1, y + 2, w - 2, h - 4);
   g.fillStyle = '#1b3d3c'; g.fillRect(x + 3, y + 3, w - 6, h - 6);
   g.fillStyle = '#26564f'; g.fillRect(x + 3, y + 3, w - 6, (h - 6) >> 1);
+}
+
+// backdrop stands on the bottom edge. It's mirrored outwards to fill a wide view.
+export function backdrop(g, img, w, h) {
+  const x = Math.floor((w - img.width) / 2), y = h - img.height;
+  if (y > 0) g.drawImage(img, 0, 0, 1, 1, 0, 0, w, y);
+  g.drawImage(img, x, y);
+  for (const side of x > 0 ? [-1, 1] : []) {
+    g.save();
+    g.translate(side < 0 ? x * 2 : (x + img.width) * 2, 0);
+    g.scale(-1, 1);
+    g.drawImage(img, x, y);
+    g.restore();
+  }
 }
 
 export class Battle {
@@ -73,7 +87,7 @@ export class Battle {
 
     g.save();
     if (hit && beat.crit && !calm) g.translate(Math.round(Math.sin(t * 80) * 3), 0);
-    this.backdrop(g, back, w, h);
+    backdrop(g, back, w, h);
     const floor = h - 66, foe = sprites.get(this.art);
     const fx = Math.min(w * 0.7, w - foe.w / 2 + 10), hx = Math.max(26, Math.min(w * 0.3, fx - foe.w / 2 - 4));
 
@@ -136,20 +150,6 @@ export class Battle {
     }
     if (!beat) return [f.dungeon ? `${foe} waits in the dark!` : `${foe} blocks the way!`];
     return [beat.who === 'hero' ? `${f.name} attacks!` : `${foe} strikes!`];
-  }
-
-  // backdrop stands on the bottom edge. It's mirrored outwards to fill a wide view.
-  backdrop(g, img, w, h) {
-    const x = Math.floor((w - img.width) / 2), y = h - img.height;
-    if (y > 0) g.drawImage(img, 0, 0, 1, 1, 0, 0, w, y);
-    g.drawImage(img, x, y);
-    for (const side of x > 0 ? [-1, 1] : []) {
-      g.save();
-      g.translate(side < 0 ? x * 2 : (x + img.width) * 2, 0);
-      g.scale(-1, 1);
-      g.drawImage(img, x, y);
-      g.restore();
-    }
   }
 
   shot(g, cls, x0, y0, x1, y1, k) {

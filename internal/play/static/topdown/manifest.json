@@ -8,9 +8,13 @@
   "swamp": "back-swamp.png"
  },
  "foes": {
+  "Aurendrax the World-Wyrm": "foe/aurendrax-the-world-wyrm",
+  "Gorvulk, Drummer of the Dead": "foe/gorvulk-drummer-of-the-dead",
+  "Ithrissa, the Spinner Below": "foe/ithrissa-the-spinner-below",
   "Leviathan of the Tides": "foe/leviathan-of-the-tides",
   "Malgrath, Keeper of the Pit": "foe/malgrath-keeper-of-the-pit",
   "Old Vathrek, the Grave Regent": "foe/old-vathrek-the-grave-regent",
+  "Ossivar the Hollow": "foe/ossivar-the-hollow",
   "Skarnveth, Mother of Wyrms": "foe/skarnveth-mother-of-wyrms",
   "Ymir the Frost Titan": "foe/ymir-the-frost-titan",
   "a bandit raider": "foe/bandit-raider",
@@ -42,8 +46,13 @@
   "an orc": "foe/orc",
   "lord": "foe/lord",
   "the Bog-Mother Grymalkin": "foe/bog-mother-grymalkin",
+  "the Kraken Sovereign": "foe/kraken-sovereign",
   "the Kraken of the Sunless Deep": "foe/kraken-of-the-sunless-deep",
-  "the Unmoved Mountain": "foe/unmoved-mountain"
+  "the Mind Beneath the Marsh": "foe/mind-beneath-the-marsh",
+  "the Mountain That Woke": "foe/mountain-that-woke",
+  "the Unlit Archivist": "foe/unlit-archivist",
+  "the Unmoved Mountain": "foe/unmoved-mountain",
+  "the Worldsmÿður, Devourer of Stars": "foe/worldsm-ur-devourer-of-stars"
  },
  "rooms": {
   "crypt": {
@@ -578,56 +587,56 @@
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 616,
-   "y": 309
+   "x": 0,
+   "y": 591
   },
   "battle/bard": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 732,
-   "y": 309
+   "x": 116,
+   "y": 591
   },
   "battle/cleric": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 848,
-   "y": 309
+   "x": 232,
+   "y": 591
   },
   "battle/fighter": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 0,
-   "y": 379
+   "x": 348,
+   "y": 591
   },
   "battle/ranger": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 116,
-   "y": 379
+   "x": 464,
+   "y": 591
   },
   "battle/rogue": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 232,
-   "y": 379
+   "x": 580,
+   "y": 591
   },
   "battle/wizard": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 348,
-   "y": 379
+   "x": 696,
+   "y": 591
   },
   "battlepet/dire boar": {
    "fps": 2,
@@ -635,8 +644,8 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 384,
-   "y": 435
+   "x": 781,
+   "y": 647
   },
   "battlepet/hawk": {
    "fps": 2,
@@ -644,8 +653,8 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 460,
-   "y": 435
+   "x": 857,
+   "y": 647
   },
   "battlepet/imp": {
    "fps": 2,
@@ -653,8 +662,8 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 536,
-   "y": 435
+   "x": 933,
+   "y": 647
   },
   "battlepet/owlbear": {
    "fps": 2,
@@ -662,8 +671,8 @@
    "h": 31,
    "image": "sheet.png",
    "w": 38,
-   "x": 220,
-   "y": 435
+   "x": 617,
+   "y": 647
   },
   "battlepet/wolf": {
    "fps": 2,
@@ -671,183 +680,215 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 612,
-   "y": 435
+   "x": 0,
+   "y": 689
   },
   "cave": {
    "frames": 1,
    "h": 36,
    "image": "sheet.png",
    "w": 46,
-   "x": 701,
-   "y": 379
+   "x": 99,
+   "y": 647
   },
   "fight": {
    "frames": 1,
    "h": 17,
    "image": "sheet.png",
    "w": 17,
-   "x": 518,
-   "y": 494
+   "x": 938,
+   "y": 717
+  },
+  "foe/aurendrax-the-world-wyrm": {
+   "frames": 1,
+   "h": 148,
+   "image": "sheet.png",
+   "w": 186,
+   "x": 154,
+   "y": 0
   },
   "foe/bandit-raider": {
    "frames": 1,
    "h": 65,
    "image": "sheet.png",
    "w": 67,
-   "x": 293,
-   "y": 309
+   "x": 659,
+   "y": 513
   },
   "foe/basilisk": {
    "frames": 1,
    "h": 70,
    "image": "sheet.png",
    "w": 101,
-   "x": 0,
-   "y": 309
+   "x": 366,
+   "y": 513
   },
   "foe/bog-mother-grymalkin": {
    "frames": 1,
    "h": 104,
    "image": "sheet.png",
    "w": 108,
-   "x": 0,
-   "y": 120
+   "x": 393,
+   "y": 311
   },
   "foe/bog-zombie": {
    "frames": 1,
    "h": 78,
    "image": "sheet.png",
    "w": 72,
-   "x": 465,
-   "y": 224
+   "x": 810,
+   "y": 421
   },
   "foe/centaur-marauder": {
    "frames": 1,
    "h": 82,
    "image": "sheet.png",
    "w": 84,
-   "x": 107,
-   "y": 224
+   "x": 452,
+   "y": 421
   },
   "foe/chimera": {
    "frames": 1,
    "h": 92,
    "image": "sheet.png",
    "w": 116,
-   "x": 528,
-   "y": 120
+   "x": 0,
+   "y": 421
   },
   "foe/dire-wolf": {
    "frames": 1,
    "h": 70,
    "image": "sheet.png",
    "w": 96,
-   "x": 101,
-   "y": 309
+   "x": 467,
+   "y": 513
   },
   "foe/drowned-revenant": {
    "frames": 1,
    "h": 82,
    "image": "sheet.png",
    "w": 76,
-   "x": 191,
-   "y": 224
+   "x": 536,
+   "y": 421
   },
   "foe/elder-treant": {
    "frames": 1,
    "h": 93,
    "image": "sheet.png",
    "w": 105,
-   "x": 423,
-   "y": 120
+   "x": 816,
+   "y": 311
   },
   "foe/frost-giant": {
    "frames": 1,
    "h": 97,
    "image": "sheet.png",
    "w": 111,
-   "x": 216,
-   "y": 120
+   "x": 609,
+   "y": 311
   },
   "foe/giant-crab": {
    "frames": 1,
    "h": 66,
    "image": "sheet.png",
    "w": 96,
-   "x": 197,
-   "y": 309
+   "x": 563,
+   "y": 513
   },
   "foe/giant-rat": {
    "frames": 1,
    "h": 39,
    "image": "sheet.png",
    "w": 53,
-   "x": 648,
-   "y": 379
+   "x": 46,
+   "y": 647
   },
   "foe/gnoll-pack-hunter": {
    "frames": 1,
    "h": 75,
    "image": "sheet.png",
    "w": 76,
-   "x": 689,
-   "y": 224
+   "x": 72,
+   "y": 513
   },
   "foe/goblin": {
    "frames": 1,
    "h": 54,
    "image": "sheet.png",
    "w": 55,
-   "x": 964,
-   "y": 309
+   "x": 928,
+   "y": 513
+  },
+  "foe/gorvulk-drummer-of-the-dead": {
+   "frames": 1,
+   "h": 141,
+   "image": "sheet.png",
+   "w": 144,
+   "x": 672,
+   "y": 0
   },
   "foe/green-hag": {
    "frames": 1,
    "h": 75,
    "image": "sheet.png",
    "w": 78,
-   "x": 765,
-   "y": 224
+   "x": 148,
+   "y": 513
   },
   "foe/griffon": {
    "frames": 1,
    "h": 79,
    "image": "sheet.png",
    "w": 99,
-   "x": 267,
-   "y": 224
+   "x": 612,
+   "y": 421
   },
   "foe/harpy": {
    "frames": 1,
    "h": 65,
    "image": "sheet.png",
    "w": 82,
-   "x": 360,
-   "y": 309
+   "x": 726,
+   "y": 513
   },
   "foe/hydra": {
    "frames": 1,
    "h": 89,
    "image": "sheet.png",
    "w": 113,
-   "x": 760,
-   "y": 120
+   "x": 232,
+   "y": 421
+  },
+  "foe/ithrissa-the-spinner-below": {
+   "frames": 1,
+   "h": 106,
+   "image": "sheet.png",
+   "w": 154,
+   "x": 239,
+   "y": 311
   },
   "foe/kobold-warren-scout": {
    "frames": 1,
    "h": 49,
    "image": "sheet.png",
    "w": 50,
-   "x": 973,
-   "y": 120
+   "x": 812,
+   "y": 591
   },
   "foe/kraken-of-the-sunless-deep": {
    "frames": 1,
    "h": 118,
    "image": "sheet.png",
    "w": 150,
-   "x": 276,
+   "x": 549,
+   "y": 178
+  },
+  "foe/kraken-sovereign": {
+   "frames": 1,
+   "h": 142,
+   "image": "sheet.png",
+   "w": 180,
+   "x": 492,
    "y": 0
   },
   "foe/leviathan-of-the-tides": {
@@ -855,192 +896,232 @@
    "h": 118,
    "image": "sheet.png",
    "w": 150,
-   "x": 426,
-   "y": 0
+   "x": 699,
+   "y": 178
   },
   "foe/lord": {
    "frames": 1,
    "h": 104,
    "image": "sheet.png",
    "w": 108,
-   "x": 108,
-   "y": 120
+   "x": 501,
+   "y": 311
   },
   "foe/malgrath-keeper-of-the-pit": {
    "frames": 1,
    "h": 120,
    "image": "sheet.png",
    "w": 125,
-   "x": 0,
-   "y": 0
+   "x": 273,
+   "y": 178
   },
   "foe/manticore": {
    "frames": 1,
    "h": 85,
    "image": "sheet.png",
    "w": 107,
-   "x": 0,
-   "y": 224
+   "x": 345,
+   "y": 421
+  },
+  "foe/mind-beneath-the-marsh": {
+   "frames": 1,
+   "h": 136,
+   "image": "sheet.png",
+   "w": 173,
+   "x": 816,
+   "y": 0
+  },
+  "foe/mountain-that-woke": {
+   "frames": 1,
+   "h": 132,
+   "image": "sheet.png",
+   "w": 150,
+   "x": 123,
+   "y": 178
   },
   "foe/ogre": {
    "frames": 1,
    "h": 94,
    "image": "sheet.png",
    "w": 96,
-   "x": 327,
-   "y": 120
+   "x": 720,
+   "y": 311
   },
   "foe/old-vathrek-the-grave-regent": {
    "frames": 1,
    "h": 110,
    "image": "sheet.png",
    "w": 114,
-   "x": 721,
-   "y": 0
+   "x": 0,
+   "y": 311
   },
   "foe/orc": {
    "frames": 1,
    "h": 78,
    "image": "sheet.png",
    "w": 80,
-   "x": 537,
-   "y": 224
+   "x": 882,
+   "y": 421
+  },
+  "foe/ossivar-the-hollow": {
+   "frames": 1,
+   "h": 133,
+   "image": "sheet.png",
+   "w": 123,
+   "x": 0,
+   "y": 178
   },
   "foe/sahuagin-raider": {
    "frames": 1,
    "h": 75,
    "image": "sheet.png",
    "w": 76,
-   "x": 843,
-   "y": 224
+   "x": 226,
+   "y": 513
   },
   "foe/skarnveth-mother-of-wyrms": {
    "frames": 1,
    "h": 120,
    "image": "sheet.png",
    "w": 151,
-   "x": 125,
-   "y": 0
+   "x": 398,
+   "y": 178
   },
   "foe/skeleton-warrior": {
    "frames": 1,
    "h": 78,
    "image": "sheet.png",
    "w": 72,
-   "x": 617,
-   "y": 224
+   "x": 0,
+   "y": 513
   },
   "foe/stone-giant": {
    "frames": 1,
    "h": 88,
    "image": "sheet.png",
    "w": 100,
-   "x": 873,
-   "y": 120
+   "x": 921,
+   "y": 311
+  },
+  "foe/unlit-archivist": {
+   "frames": 1,
+   "h": 146,
+   "image": "sheet.png",
+   "w": 152,
+   "x": 340,
+   "y": 0
   },
   "foe/unmoved-mountain": {
    "frames": 1,
    "h": 115,
    "image": "sheet.png",
    "w": 145,
-   "x": 576,
-   "y": 0
+   "x": 849,
+   "y": 178
   },
   "foe/will-o-wisp": {
    "frames": 1,
    "h": 74,
    "image": "sheet.png",
    "w": 64,
-   "x": 919,
-   "y": 224
+   "x": 302,
+   "y": 513
+  },
+  "foe/worldsm-ur-devourer-of-stars": {
+   "frames": 1,
+   "h": 178,
+   "image": "sheet.png",
+   "w": 154,
+   "x": 0,
+   "y": 0
   },
   "foe/wyvern": {
    "frames": 1,
    "h": 79,
    "image": "sheet.png",
    "w": 99,
-   "x": 366,
-   "y": 224
+   "x": 711,
+   "y": 421
   },
   "foe/ymir-the-frost-titan": {
    "frames": 1,
    "h": 110,
    "image": "sheet.png",
    "w": 125,
-   "x": 835,
-   "y": 0
+   "x": 114,
+   "y": 311
   },
   "foe/young-dragon": {
    "frames": 1,
    "h": 92,
    "image": "sheet.png",
    "w": 116,
-   "x": 644,
-   "y": 120
+   "x": 116,
+   "y": 421
   },
   "grave": {
    "frames": 1,
    "h": 22,
    "image": "sheet.png",
    "w": 18,
-   "x": 420,
-   "y": 494
+   "x": 840,
+   "y": 717
   },
   "ground/coast": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 535,
-   "y": 494
+   "x": 955,
+   "y": 717
   },
   "ground/forest": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 583,
-   "y": 494
+   "x": 0,
+   "y": 744
   },
   "ground/mountain": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 631,
-   "y": 494
+   "x": 48,
+   "y": 744
   },
   "ground/plains": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 679,
-   "y": 494
+   "x": 96,
+   "y": 744
   },
   "ground/plaza": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 727,
-   "y": 494
+   "x": 144,
+   "y": 744
   },
   "ground/road": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 775,
-   "y": 494
+   "x": 192,
+   "y": 744
   },
   "ground/swamp": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 823,
-   "y": 494
+   "x": 240,
+   "y": 744
   },
   "ground/water": {
    "fps": 3,
@@ -1048,8 +1129,8 @@
    "h": 32,
    "image": "sheet.png",
    "w": 32,
-   "x": 0,
-   "y": 435
+   "x": 397,
+   "y": 647
   },
   "pet/dire boar": {
    "fps": 4,
@@ -1057,8 +1138,8 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 871,
-   "y": 494
+   "x": 288,
+   "y": 744
   },
   "pet/hawk": {
    "fps": 4,
@@ -1066,8 +1147,8 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 915,
-   "y": 494
+   "x": 332,
+   "y": 744
   },
   "pet/imp": {
    "fps": 4,
@@ -1075,8 +1156,8 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 959,
-   "y": 494
+   "x": 376,
+   "y": 744
   },
   "pet/owlbear": {
    "fps": 4,
@@ -1084,8 +1165,8 @@
    "h": 18,
    "image": "sheet.png",
    "w": 22,
-   "x": 458,
-   "y": 494
+   "x": 878,
+   "y": 717
   },
   "pet/wolf": {
    "fps": 4,
@@ -1093,80 +1174,80 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 0,
-   "y": 521
+   "x": 420,
+   "y": 744
   },
   "prop/dead": {
    "frames": 1,
    "h": 34,
    "image": "sheet.png",
    "w": 28,
-   "x": 781,
-   "y": 379
+   "x": 179,
+   "y": 647
   },
   "prop/flower": {
    "frames": 1,
    "h": 10,
    "image": "sheet.png",
    "w": 14,
-   "x": 70,
-   "y": 521
+   "x": 1010,
+   "y": 689
   },
   "prop/house": {
    "frames": 1,
    "h": 44,
    "image": "sheet.png",
    "w": 46,
-   "x": 464,
-   "y": 379
+   "x": 862,
+   "y": 591
   },
   "prop/house2": {
    "frames": 1,
    "h": 44,
    "image": "sheet.png",
    "w": 46,
-   "x": 510,
-   "y": 379
+   "x": 908,
+   "y": 591
   },
   "prop/house3": {
    "frames": 1,
    "h": 44,
    "image": "sheet.png",
    "w": 46,
-   "x": 556,
-   "y": 379
+   "x": 954,
+   "y": 591
   },
   "prop/palm": {
    "frames": 1,
    "h": 36,
    "image": "sheet.png",
    "w": 34,
-   "x": 747,
-   "y": 379
+   "x": 145,
+   "y": 647
   },
   "prop/peak": {
    "frames": 1,
    "h": 42,
    "image": "sheet.png",
    "w": 46,
-   "x": 602,
-   "y": 379
+   "x": 0,
+   "y": 647
   },
   "prop/pine": {
    "frames": 1,
    "h": 38,
    "image": "sheet.png",
    "w": 26,
-   "x": 983,
-   "y": 224
+   "x": 994,
+   "y": 178
   },
   "prop/reeds": {
    "frames": 1,
    "h": 18,
    "image": "sheet.png",
    "w": 16,
-   "x": 502,
-   "y": 494
+   "x": 922,
+   "y": 717
   },
   "prop/rock": {
    "frames": 1,
@@ -1174,150 +1255,150 @@
    "image": "sheet.png",
    "w": 18,
    "x": 1003,
-   "y": 494
+   "y": 717
   },
   "prop/temple": {
    "frames": 1,
    "h": 60,
    "image": "sheet.png",
    "w": 58,
-   "x": 496,
-   "y": 309
+   "x": 808,
+   "y": 513
   },
   "prop/tree": {
    "frames": 1,
    "h": 34,
    "image": "sheet.png",
    "w": 30,
-   "x": 809,
-   "y": 379
+   "x": 207,
+   "y": 647
   },
   "prop/well": {
    "frames": 1,
    "h": 24,
    "image": "sheet.png",
    "w": 22,
-   "x": 246,
-   "y": 494
+   "x": 666,
+   "y": 717
   },
   "room/altar": {
    "frames": 1,
    "h": 32,
    "image": "sheet.png",
    "w": 60,
-   "x": 128,
-   "y": 435
+   "x": 525,
+   "y": 647
   },
   "room/bar": {
    "frames": 1,
    "h": 34,
    "image": "sheet.png",
    "w": 116,
-   "x": 839,
-   "y": 379
+   "x": 237,
+   "y": 647
   },
   "room/barrel": {
    "frames": 1,
    "h": 30,
    "image": "sheet.png",
    "w": 24,
-   "x": 296,
-   "y": 435
+   "x": 693,
+   "y": 647
   },
   "room/board": {
    "frames": 1,
    "h": 26,
    "image": "sheet.png",
    "w": 34,
-   "x": 988,
-   "y": 435
+   "x": 976,
+   "y": 689
   },
   "room/bones": {
    "frames": 1,
    "h": 14,
    "image": "sheet.png",
    "w": 26,
-   "x": 44,
-   "y": 521
+   "x": 464,
+   "y": 744
   },
   "room/candles": {
    "frames": 1,
    "h": 34,
    "image": "sheet.png",
    "w": 24,
-   "x": 955,
-   "y": 379
+   "x": 1000,
+   "y": 591
   },
   "room/chest": {
    "frames": 1,
    "h": 26,
    "image": "sheet.png",
    "w": 32,
-   "x": 120,
-   "y": 494
+   "x": 540,
+   "y": 717
   },
   "room/coffin": {
    "frames": 1,
    "h": 50,
    "image": "sheet.png",
    "w": 34,
-   "x": 986,
-   "y": 0
+   "x": 983,
+   "y": 513
   },
   "room/cot": {
    "frames": 1,
    "h": 24,
    "image": "sheet.png",
    "w": 44,
-   "x": 268,
-   "y": 494
+   "x": 688,
+   "y": 717
   },
   "room/crate": {
    "frames": 1,
    "h": 24,
    "image": "sheet.png",
    "w": 24,
-   "x": 312,
-   "y": 494
+   "x": 732,
+   "y": 717
   },
   "room/elk": {
    "frames": 1,
    "h": 58,
    "image": "sheet.png",
    "w": 62,
-   "x": 554,
-   "y": 309
+   "x": 866,
+   "y": 513
   },
   "room/hoard": {
    "frames": 1,
    "h": 30,
    "image": "sheet.png",
    "w": 64,
-   "x": 320,
-   "y": 435
+   "x": 717,
+   "y": 647
   },
   "room/opened": {
    "frames": 1,
    "h": 32,
    "image": "sheet.png",
    "w": 32,
-   "x": 188,
-   "y": 435
+   "x": 585,
+   "y": 647
   },
   "room/pew": {
    "frames": 1,
    "h": 24,
    "image": "sheet.png",
    "w": 66,
-   "x": 336,
-   "y": 494
+   "x": 756,
+   "y": 717
   },
   "room/pillar": {
    "frames": 1,
    "h": 84,
    "image": "sheet.png",
    "w": 26,
-   "x": 960,
+   "x": 989,
    "y": 0
   },
   "room/rail": {
@@ -1325,16 +1406,16 @@
    "h": 26,
    "image": "sheet.png",
    "w": 94,
-   "x": 152,
-   "y": 494
+   "x": 572,
+   "y": 717
   },
   "room/sack": {
    "frames": 1,
    "h": 22,
    "image": "sheet.png",
    "w": 20,
-   "x": 438,
-   "y": 494
+   "x": 858,
+   "y": 717
   },
   "room/stool": {
    "frames": 1,
@@ -1342,223 +1423,223 @@
    "image": "sheet.png",
    "w": 14,
    "x": 1009,
-   "y": 224
+   "y": 647
   },
   "room/table": {
    "frames": 1,
    "h": 34,
    "image": "sheet.png",
    "w": 44,
-   "x": 979,
-   "y": 379
+   "x": 353,
+   "y": 647
   },
   "room/throne": {
    "frames": 1,
    "h": 62,
    "image": "sheet.png",
    "w": 54,
-   "x": 442,
-   "y": 309
+   "x": 962,
+   "y": 421
   },
   "room/urn": {
    "frames": 1,
    "h": 24,
    "image": "sheet.png",
    "w": 18,
-   "x": 402,
-   "y": 494
+   "x": 822,
+   "y": 717
   },
   "walk/adventurer/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 688,
-   "y": 435
+   "x": 76,
+   "y": 689
   },
   "walk/adventurer/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 748,
-   "y": 435
+   "x": 136,
+   "y": 689
   },
   "walk/adventurer/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 808,
-   "y": 435
+   "x": 196,
+   "y": 689
   },
   "walk/bard/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 868,
-   "y": 435
+   "x": 256,
+   "y": 689
   },
   "walk/bard/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 928,
-   "y": 435
+   "x": 316,
+   "y": 689
   },
   "walk/bard/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 0,
-   "y": 467
+   "x": 376,
+   "y": 689
   },
   "walk/cleric/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 60,
-   "y": 467
+   "x": 436,
+   "y": 689
   },
   "walk/cleric/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 120,
-   "y": 467
+   "x": 496,
+   "y": 689
   },
   "walk/cleric/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 180,
-   "y": 467
+   "x": 556,
+   "y": 689
   },
   "walk/fighter/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 240,
-   "y": 467
+   "x": 616,
+   "y": 689
   },
   "walk/fighter/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 300,
-   "y": 467
+   "x": 676,
+   "y": 689
   },
   "walk/fighter/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 360,
-   "y": 467
+   "x": 736,
+   "y": 689
   },
   "walk/keeper/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 420,
-   "y": 467
+   "x": 796,
+   "y": 689
   },
   "walk/priest/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 480,
-   "y": 467
+   "x": 856,
+   "y": 689
   },
   "walk/ranger/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 540,
-   "y": 467
+   "x": 916,
+   "y": 689
   },
   "walk/ranger/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 600,
-   "y": 467
+   "x": 0,
+   "y": 717
   },
   "walk/ranger/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 660,
-   "y": 467
+   "x": 60,
+   "y": 717
   },
   "walk/rogue/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 720,
-   "y": 467
+   "x": 120,
+   "y": 717
   },
   "walk/rogue/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 780,
-   "y": 467
+   "x": 180,
+   "y": 717
   },
   "walk/rogue/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 840,
-   "y": 467
+   "x": 240,
+   "y": 717
   },
   "walk/shopkeep/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 900,
-   "y": 467
+   "x": 300,
+   "y": 717
   },
   "walk/wizard/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 960,
-   "y": 467
+   "x": 360,
+   "y": 717
   },
   "walk/wizard/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 0,
-   "y": 494
+   "x": 420,
+   "y": 717
   },
   "walk/wizard/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 60,
-   "y": 494
+   "x": 480,
+   "y": 717
   }
  }
 }
