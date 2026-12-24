@@ -3,6 +3,7 @@ package login
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -115,18 +116,26 @@ type fakeHeroes struct {
 	mu      sync.Mutex
 	levels  map[string]map[string]int64
 	retired []string
+	down    error // what reading or retiring says went wrong
 }
 
-func (h *fakeHeroes) Heroes(_ context.Context, key string) map[string]int64 {
+func (h *fakeHeroes) breaks(err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.levels[key]
+	h.down = err
 }
 
-func (h *fakeHeroes) Retire(_ context.Context, key string) {
+func (h *fakeHeroes) Heroes(_ context.Context, key string) (map[string]int64, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.levels[key], h.down
+}
+
+func (h *fakeHeroes) Retire(_ context.Context, key string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.retired = append(h.retired, key)
+	return nil
 }
 
 type harness struct {
@@ -379,6 +388,45 @@ func TestLinkThatRetiresAHeroNeedsConfirm(t *testing.T) {
 	}
 	if h.me(c).Pending != nil {
 		t.Fatal("pending link left behind")
+	}
+}
+
+// Whatever goes wrong, the viewer reads something they can act on, not what the
+// store said.
+func TestLinkPagesSayWhenHeroesCantBeRead(t *testing.T) {
+	h := newHarness(t)
+	h.idp.add("tw", user{"1234", "Bob"})
+	h.idp.add("dc", user{"99", "bobd"})
+	h.heroes.levels["twitch|1234"] = map[string]int64{"main": 10}
+	h.heroes.levels["discord|99"] = map[string]int64{"main": 3}
+	c := browser(t)
+	h.signIn(c, "twitch", "tw", "").Body.Close()
+	plain := func(what string, resp *http.Response) {
+		t.Helper()
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable || strings.Contains(string(body), "10.0.0.7") || !strings.Contains(string(body), "Try again") {
+			t.Errorf("%s: %d %s", what, resp.StatusCode, body)
+		}
+	}
+	h.heroes.breaks(errors.New("dial 10.0.0.7: refused"))
+	plain("signing in to link", h.signIn(c, "discord", "dc", ""))
+
+	h.heroes.breaks(nil)
+	h.signIn(c, "discord", "dc", "").Body.Close()
+	h.heroes.breaks(errors.New("dial 10.0.0.7: refused"))
+	m := h.me(c)
+	plain("confirming", h.post(c, "/login/confirm", m.CSRF, nil))
+	if h.accts.Resolve("disc", "99", "x") == "twitch|1234" {
+		t.Error("linked on a guess")
+	}
+	h.heroes.breaks(nil)
+	if h.me(c).Pending == nil {
+		t.Fatal("nothing left to try again")
+	}
+	h.post(c, "/login/confirm", m.CSRF, nil).Body.Close()
+	if got := h.accts.Resolve("disc", "99", "x"); got != "twitch|1234" {
+		t.Errorf("after trying again discord resolves to %q", got)
 	}
 }
 

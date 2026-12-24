@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/castwright/questwright/store"
@@ -91,5 +92,47 @@ func TestLevellingUpPutsAWrongRankRight(t *testing.T) {
 	m.Tick()
 	if got := boardScores(t, st)[key]; got != 8 {
 		t.Errorf("score = %d; want their level, 8", got)
+	}
+}
+
+// cantRetire fails writes to the boards and to the sheets' "retired".
+type cantRetire struct {
+	store.Store
+	board, sheet bool
+}
+
+func (s *cantRetire) ZRem(ctx context.Context, key, member string) error {
+	if s.board {
+		return errors.New("down")
+	}
+	return s.Store.ZRem(ctx, key, member)
+}
+
+func (s *cantRetire) HSet(ctx context.Context, key, field string, v int64) error {
+	if s.sheet && field == "retired" {
+		return errors.New("down")
+	}
+	return s.Store.HSet(ctx, key, field, v)
+}
+
+func TestRetireSaysWhenItFails(t *testing.T) {
+	for _, broken := range []cantRetire{{board: true}, {sheet: true}} {
+		bad := broken
+		bad.Store = store.Scoped(store.NewMem(), store.DefaultWorld)
+		m, _, _ := newMgrOn(&bad)
+		m.Handle(chanMsg("bob", "!rpg"))
+		if err := m.Retire("net|bob"); err == nil {
+			t.Errorf("%+v: no error", broken)
+		}
+		bad.board, bad.sheet = false, false
+		if err := m.Retire("net|bob"); err != nil {
+			t.Error(err)
+		}
+		if top, _ := bad.ZTop(context.Background(), boardKey(), 5); len(top) != 0 || m.playing(context.Background(), "net|bob") {
+			t.Errorf("%+v: still there after trying again: %v", broken, top)
+		}
+		if err := m.Retire("net|nobody"); err != nil {
+			t.Errorf("nobody to retire: %v", err)
+		}
 	}
 }

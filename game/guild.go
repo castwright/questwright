@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,14 +131,13 @@ func (m *Manager) guildPct(key string, roster []player) int64 {
 		return 100
 	}
 	together := 0
+	m.gmu.Lock()
 	for _, p := range roster {
-		for _, member := range g.Members {
-			if member == p.key {
-				together++
-				break
-			}
+		if slices.Contains(g.Members, p.key) {
+			together++
 		}
 	}
+	m.gmu.Unlock()
 	if together <= 1 {
 		return 100
 	}

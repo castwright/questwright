@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/store"
 )
 
 const loginConfig = `
@@ -404,5 +407,87 @@ func TestLinkCutsTheMergedAccountsStreams(t *testing.T) {
 	case <-cut:
 	case <-time.After(5 * time.Second):
 		t.Error("the merged account's stream is still open")
+	}
+}
+
+// failsOn is a store that can't write the keys bad says yes to.
+type failsOn struct {
+	store.Store
+	bad func(key, field string) bool
+}
+
+func (s failsOn) HSet(ctx context.Context, key, field string, v int64) error {
+	if s.bad(key, field) {
+		return errors.New("store down")
+	}
+	return s.Store.HSet(ctx, key, field, v)
+}
+
+// A hero in a world that isn't running can only retire later, off a note. When
+// that note can't be written, the link has to know it isn't finished.
+func TestLinkIsKeptUntilAStoppedWorldsHeroIsNoted(t *testing.T) {
+	srv, _, _ := loginServer(t)
+	ctx := t.Context()
+	must(t, srv.AddWorld(ctx, WorldSpec{ID: "extra"}))
+	accounts, extra := srv.World("default").accounts, srv.World("extra")
+	for key, lvl := range map[string]int64{"chat|ann": 2, "chat|zed": 9} {
+		extra.Game.Enlist(key, "chat", key)
+		must(t, extra.Store.HSet(ctx, "rpg:p:"+key, "level", lvl))
+	}
+	must(t, srv.RemoveWorld(ctx, "extra"))
+	acct, err := accounts.SignIn(ctx, "chat|zed", "zed")
+	must(t, err)
+	p, err := accounts.PlanLink(ctx, acct, "chat|ann")
+	must(t, err)
+
+	good := srv.base
+	srv.base = failsOn{good, func(key, _ string) bool { return key == mergedHeroesKey("extra") }}
+	if err := accounts.Link(ctx, p); err == nil {
+		t.Error("the link says it's done, but ann's hero will be back")
+	}
+	srv.base = good
+	must(t, srv.AddWorld(ctx, WorldSpec{ID: "extra"}))
+	_, err = accounts.SignIn(ctx, "chat|someone", "someone") // any change finishes it
+	must(t, err)
+	if onBoard(t, srv.World("extra"), "chat|ann") {
+		t.Error("ann's hero is back on the board")
+	}
+	if got := accounts.Resolve("chat", "", "ann"); got != acct {
+		t.Errorf("ann is on %q; want %q", got, acct)
+	}
+}
+
+// unreadable is a store where key can't be read.
+type unreadable struct {
+	store.Store
+	key string
+}
+
+func (s unreadable) HGetAll(ctx context.Context, key string) (map[string]int64, error) {
+	if strings.HasSuffix(key, s.key) {
+		return nil, errors.New("store down")
+	}
+	return s.Store.HGetAll(ctx, key)
+}
+
+// Zed's hero is the stronger one, in a world whose heroes can't be read.
+func TestLinkDoesntGuessWhichHeroesThereAre(t *testing.T) {
+	srv, _, _ := loginServer(t)
+	ctx := t.Context()
+	w := srv.World("default")
+	for key, lvl := range map[string]int64{"chat|ann": 2, "chat|zed": 9} {
+		w.Game.Enlist(key, "chat", key)
+		must(t, w.Store.HSet(ctx, "rpg:p:"+key, "level", lvl))
+	}
+	acct, err := w.accounts.SignIn(ctx, "chat|zed", "zed")
+	must(t, err)
+	good := srv.base
+	srv.base = unreadable{good, "rpg:p:chat|zed"}
+	if p, err := w.accounts.PlanLink(ctx, acct, "chat|ann"); !errors.Is(err, account.ErrHeroesUnread) {
+		t.Errorf("planned %+v, %v", p, err)
+	}
+	srv.base = good
+	if p, err := w.accounts.PlanLink(ctx, acct, "chat|ann"); err != nil || p.Survivor != "chat|zed" {
+		t.Errorf("planned %+v, %v", p, err)
 	}
 }

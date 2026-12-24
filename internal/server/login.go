@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -72,7 +73,7 @@ func (s *Server) setupLogin() error {
 // was removed can come back, and its heroes with it, so a link has to count them.
 type worldHeroes struct{ s *Server }
 
-func (h worldHeroes) Heroes(ctx context.Context, key string) map[string]int64 {
+func (h worldHeroes) Heroes(ctx context.Context, key string) (map[string]int64, error) {
 	out := map[string]int64{}
 	t := h.s.topo.Load()
 	ids := slices.Clone(t.idle)
@@ -82,23 +83,31 @@ func (h worldHeroes) Heroes(ctx context.Context, key string) map[string]int64 {
 	for _, id := range ids {
 		lvl, ok, err := game.ReadHeroLevel(ctx, store.Scoped(h.s.base, id), key)
 		if err != nil {
-			h.s.log.Error("can't tell if a hero is in this world", "world", id, "err", err)
+			return nil, fmt.Errorf("look for a hero in world %s: %w", id, err)
 		}
 		if ok {
 			out[id] = lvl
 		}
 	}
-	return out
+	return out, nil
 }
 
 // Retire takes key's heroes out of the running worlds, and leaves a note for the
 // others to do it when they start. A world that's stopping may still be writing,
 // so its heroes aren't ours to change.
-func (h worldHeroes) Retire(ctx context.Context, key string) {
+func (h worldHeroes) Retire(ctx context.Context, key string) error {
+	var errs []error
+	retire := func(w *World) (running bool) {
+		return w.calls.do(func() {
+			if err := w.Game.Retire(key); err != nil {
+				errs = append(errs, fmt.Errorf("retire a hero in world %s: %w", w.ID, err))
+			}
+		})
+	}
 	t := h.s.topo.Load()
 	idle := slices.Clone(t.idle)
 	for _, w := range t.worlds {
-		if !w.calls.do(func() { w.Game.Retire(key) }) {
+		if !retire(w) {
 			idle = append(idle, w.ID)
 		}
 	}
@@ -107,13 +116,14 @@ func (h worldHeroes) Retire(ctx context.Context, key string) {
 			continue // nothing there to retire
 		}
 		if err := h.s.base.HSet(ctx, mergedHeroesKey(id), key, 1); err != nil {
-			h.s.log.Error("a linked account's old hero will still be there when its world comes back", "world", id, "err", err)
+			errs = append(errs, fmt.Errorf("note that a hero in world %s has to retire: %w", id, err))
 		}
 		// If it came back meanwhile, it may have looked for notes before ours.
 		if w := h.s.World(id); w != nil {
-			w.calls.do(func() { w.Game.Retire(key) })
+			retire(w)
 		}
 	}
+	return errors.Join(errs...)
 }
 
 // mergedHeroesKey is the heroes account links retired from a world while it
@@ -132,8 +142,13 @@ func (s *Server) retireMerged(w *World) {
 	if len(notes) == 0 {
 		return
 	}
+	var errs []error
 	for key := range notes {
-		w.Game.Retire(key)
+		errs = append(errs, w.Game.Retire(key))
+	}
+	if err := errors.Join(errs...); err != nil { // keep the notes
+		s.log.Error("a linked account's old hero may still be here until the world next starts", "world", w.ID, "err", err)
+		return
 	}
 	if err := s.base.Del(ctx, mergedHeroesKey(w.ID)); err != nil {
 		s.log.Warn("couldn't clear the merged heroes; they'll be retired again next time", "world", w.ID, "err", err)

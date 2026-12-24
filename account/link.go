@@ -16,13 +16,14 @@ import (
 // Heroes is the server's view of the heroes stored under a player key, across
 // every world. Linking uses it to see what a merge would retire.
 type Heroes interface {
-	// Heroes returns world → level for each world with a hero under key.
-	Heroes(ctx context.Context, key string) map[string]int64
+	// Heroes returns world → level for each world with a hero under key, or an
+	// error if any world can't say. It may be slow: nothing is locked meanwhile.
+	Heroes(ctx context.Context, key string) (map[string]int64, error)
 	// Retire takes key's heroes off every world's boards. After a failure it can
-	// be called again for the same key.
+	// be called again for the same key, and the link isn't finished until it works.
 	//
-	// Both are called while links are locked, so they mustn't call the Manager.
-	Retire(ctx context.Context, key string)
+	// It's called while links are locked, so it mustn't call the Manager.
+	Retire(ctx context.Context, key string) error
 }
 
 // SetHeroes wires in the server's hero view. Without one, links never retire
@@ -40,6 +41,9 @@ var (
 	ErrLinkedElsewhere = errors.New("that identity is linked to another account")
 	// ErrAlreadyLinked: the identity is already on this account.
 	ErrAlreadyLinked = errors.New("that identity is already linked to this account")
+	// ErrHeroesUnread: some world couldn't say whether there's a hero in it, so
+	// there's no telling what the link would retire. Nothing has changed.
+	ErrHeroesUnread = errors.New("couldn't check every world for heroes just now; try again")
 	// ErrStalePlan: heroes or links changed since the plan was made.
 	ErrStalePlan = errors.New("things changed since this link was planned; try again")
 )
@@ -94,17 +98,24 @@ func (m *Manager) claim(ctx context.Context, acct, ident string) error {
 // Current follows merges: the account that acct now lives on as. An account with
 // identities on it is where it is, whatever it was once merged into.
 func (m *Manager) Current(ctx context.Context, acct string) string {
+	acct, _ = m.current(ctx, acct)
+	return acct
+}
+
+// current is Current, with the error when it couldn't follow a merge. The
+// account is as far as it got.
+func (m *Manager) current(ctx context.Context, acct string) (string, error) {
 	for range 8 { // merges chain at most a few deep; bound it anyway
-		next, _ := m.store.GetStr(ctx, mergedKey(acct))
-		if next == "" {
-			return acct
+		next, err := m.store.GetStr(ctx, mergedKey(acct))
+		if err != nil || next == "" {
+			return acct, err
 		}
 		if ids, err := m.members(ctx, acct); err != nil || len(ids) > 0 {
-			return acct
+			return acct, err
 		}
 		acct = next
 	}
-	return acct
+	return acct, nil
 }
 
 // merged reports whether acct lives on only as another account.
@@ -150,43 +161,68 @@ type LinkPlan struct {
 // PlanLink works out what linking ident to acct does, without linking
 // anything.
 func (m *Manager) PlanLink(ctx context.Context, acct, ident string) (LinkPlan, error) {
-	done, err := m.begin(ctx)
+	acct, other, err := m.lockedSides(ctx, acct, ident)
 	if err != nil {
 		return LinkPlan{}, err
 	}
-	defer done()
-	return m.planLink(ctx, acct, ident)
-}
-
-// planLink is PlanLink for a caller that holds changing.
-func (m *Manager) planLink(ctx context.Context, acct, ident string) (LinkPlan, error) {
-	acct = m.Current(ctx, acct)
-	other, err := m.store.GetStr(ctx, linkKey(ident))
+	mine, err := m.heroesOf(ctx, acct)
 	if err != nil {
 		return LinkPlan{}, err
+	}
+	theirs, err := m.heroesOf(ctx, other)
+	if err != nil {
+		return LinkPlan{}, err
+	}
+	return decide(acct, ident, other, mine, theirs), nil
+}
+
+func (m *Manager) lockedSides(ctx context.Context, acct, ident string) (now, other string, err error) {
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer done()
+	return m.sides(ctx, acct, ident)
+}
+
+// sides is the two keys that linking ident to acct would merge: where acct is
+// now, and what ident plays under. The caller holds changing.
+func (m *Manager) sides(ctx context.Context, acct, ident string) (now, other string, err error) {
+	if acct, err = m.current(ctx, acct); err != nil {
+		return "", "", err
+	}
+	other, err = m.store.GetStr(ctx, linkKey(ident))
+	if err != nil {
+		return "", "", err
 	}
 	switch {
 	case other == acct:
-		return LinkPlan{}, ErrAlreadyLinked
+		return "", "", ErrAlreadyLinked
 	case other != "":
 		// Only an account that is just this identity can be absorbed.
 		if ids, err := m.members(ctx, other); err != nil {
-			return LinkPlan{}, err
+			return "", "", err
 		} else if len(ids) != 1 || ids[0] != ident {
-			return LinkPlan{}, ErrLinkedElsewhere
+			return "", "", ErrLinkedElsewhere
 		}
-		if h, _ := m.store.GetStr(ctx, pwKey(other)); h != "" {
-			return LinkPlan{}, ErrLinkedElsewhere
+		if h, err := m.store.GetStr(ctx, pwKey(other)); err != nil {
+			return "", "", err
+		} else if h != "" {
+			return "", "", ErrLinkedElsewhere
 		}
 	default:
 		if other, err = m.home(ctx, ident); err != nil { // unlinked: its chat hero lives at home
-			return LinkPlan{}, err
+			return "", "", err
 		}
 		if other == acct {
-			return LinkPlan{}, ErrAlreadyLinked
+			return "", "", ErrAlreadyLinked
 		}
 	}
-	mine, theirs := m.heroesOf(ctx, acct), m.heroesOf(ctx, other)
+	return acct, other, nil
+}
+
+// decide is the plan for merging acct and other, given the heroes on each.
+func decide(acct, ident, other string, mine, theirs map[string]int64) LinkPlan {
 	p := LinkPlan{Account: acct, Identity: ident, Survivor: acct, Loser: other, Retire: theirs}
 	if total(theirs) > total(mine) {
 		p.Survivor, p.Loser, p.Retire = other, acct, mine
@@ -194,17 +230,21 @@ func (m *Manager) planLink(ctx context.Context, acct, ident string) (LinkPlan, e
 	if p.Retire == nil {
 		p.Retire = map[string]int64{}
 	}
-	return p, nil
+	return p
 }
 
-func (m *Manager) heroesOf(ctx context.Context, key string) map[string]int64 {
+func (m *Manager) heroesOf(ctx context.Context, key string) (map[string]int64, error) {
 	m.mu.RLock()
 	h := m.heroes
 	m.mu.RUnlock()
 	if h == nil {
-		return nil
+		return nil, nil
 	}
-	return h.Heroes(ctx, key)
+	levels, err := h.Heroes(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrHeroesUnread, err)
+	}
+	return levels, nil
 }
 
 func total(levels map[string]int64) int64 {
@@ -229,17 +269,46 @@ func (m *Manager) Link(ctx context.Context, p LinkPlan) error {
 }
 
 func (m *Manager) doLink(ctx context.Context, p LinkPlan) error {
+	// Heroes can take a while to read, so do that before locking anything.
+	other := p.Loser
+	if other == p.Account {
+		other = p.Survivor
+	}
+	mine, err := m.readSide(ctx, p.Account)
+	if err != nil {
+		return err
+	}
+	theirs, err := m.readSide(ctx, other)
+	if err != nil {
+		return err
+	}
 	done, err := m.begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer done()
-	now, err := m.planLink(ctx, p.Account, p.Identity)
+	acct, now, err := m.sides(ctx, p.Account, p.Identity)
 	if err != nil {
 		return err
 	}
-	if now.Survivor != p.Survivor || now.Loser != p.Loser || !mapsEqual(now.Retire, p.Retire) {
+	if acct != p.Account || now != other {
 		return ErrStalePlan
+	}
+	for _, s := range []side{mine, theirs} {
+		if left, err := m.store.Get(ctx, leftKey(s.key)); err != nil {
+			return err
+		} else if left != s.left { // merged away and back since: its heroes retired
+			return ErrStalePlan
+		}
+	}
+	again := decide(acct, p.Identity, other, mine.heroes, theirs.heroes)
+	if again.Survivor != p.Survivor || again.Loser != p.Loser || !mapsEqual(again.Retire, p.Retire) {
+		return ErrStalePlan
+	}
+	for _, s := range []side{mine, theirs} {
+		if err := m.keep(ctx, s.key); err != nil {
+			return err
+		}
 	}
 	// Everything the loser had moves to the survivor, plus the new identity.
 	moving, err := m.members(ctx, p.Loser)
@@ -258,6 +327,23 @@ func (m *Manager) doLink(ctx context.Context, p LinkPlan) error {
 		return err
 	}
 	return m.carryOut(ctx, mv)
+}
+
+// side is one of the two keys a link merges, with the heroes it had when leftKey
+// was at left.
+type side struct {
+	key    string
+	left   int64
+	heroes map[string]int64
+}
+
+func (m *Manager) readSide(ctx context.Context, key string) (side, error) {
+	left, err := m.store.Get(ctx, leftKey(key)) // first, so a change while reading shows
+	if err != nil {
+		return side{}, err
+	}
+	heroes, err := m.heroesOf(ctx, key)
+	return side{key: key, left: left, heroes: heroes}, err
 }
 
 // merge is a link being carried out: a lot of writes that only make sense
@@ -330,7 +416,9 @@ func (m *Manager) carryOut(ctx context.Context, mv merge) error {
 		h := m.heroes
 		m.mu.RUnlock()
 		if h != nil {
-			h.Retire(ctx, mv.Loser)
+			if err := h.Retire(ctx, mv.Loser); err != nil {
+				return err
+			}
 		}
 	}
 	return m.store.Del(ctx, mergingKey)
@@ -391,7 +479,13 @@ func (m *Manager) redeemCode(ctx context.Context, msg chat.Message, fields []str
 	if len(code) != 8 || strings.Trim(code, codeAlphabet) != "" {
 		return false
 	}
-	blob, _ := m.store.GetStr(ctx, codeKey(code))
+	const unsure = "couldn't check that code just now, try again."
+	blob, err := m.store.GetStr(ctx, codeKey(code))
+	if err != nil {
+		m.log.Error("can't read a link code", "err", err)
+		m.reply(msg, unsure)
+		return true
+	}
 	if blob == "" {
 		return false
 	}
@@ -401,7 +495,13 @@ func (m *Manager) redeemCode(ctx context.Context, msg chat.Message, fields []str
 	}
 	// Whoever made it may have left the account since.
 	left, err := m.store.Get(ctx, leftKey(lc.Account))
-	if used, _ := m.store.Get(ctx, codeUsedKey(code)); used > 0 || m.now().After(lc.Expires) || err != nil || left != lc.Left {
+	used, usedErr := m.store.Get(ctx, codeUsedKey(code))
+	if err := errors.Join(err, usedErr); err != nil {
+		m.log.Error("can't tell if a link code is still good", "err", err)
+		m.reply(msg, unsure)
+		return true
+	}
+	if used > 0 || m.now().After(lc.Expires) || left != lc.Left {
 		m.reply(msg, "that code has expired or been used. Get a new one on the web.")
 		return true
 	}
@@ -412,7 +512,7 @@ func (m *Manager) redeemCode(ctx context.Context, msg chat.Message, fields []str
 		m.reply(msg, "this identity is already on that account.")
 		return true
 	case err != nil:
-		m.reply(msg, "can't link: "+err.Error()+".")
+		m.reply(msg, "can't link: "+m.problem(ident, err)+".")
 		return true
 	}
 	confirmed := len(fields) >= 3 && strings.EqualFold(fields[2], "confirm")
@@ -421,16 +521,35 @@ func (m *Manager) redeemCode(ctx context.Context, msg chat.Message, fields []str
 		return true
 	}
 	// Claim the code before linking, so two DMs can't both use it.
-	if n, err := m.store.Incr(ctx, codeUsedKey(code), 1); err != nil || n != 1 {
+	if n, err := m.store.Incr(ctx, codeUsedKey(code), 1); err != nil {
+		m.log.Error("can't mark a link code as used", "err", err)
+		m.reply(msg, unsure)
+		return true
+	} else if n != 1 {
 		m.reply(msg, "that code has expired or been used. Get a new one on the web.")
 		return true
 	}
 	if err := m.Link(ctx, plan); err != nil {
-		m.reply(msg, "can't link: "+err.Error()+".")
+		m.reply(msg, "can't link: "+m.problem(ident, err)+". You'll need a new code from the web.")
 		return true
 	}
 	m.reply(msg, "linked this identity to "+m.Display(ctx, plan.Survivor)+". You're one player across networks now.")
 	return true
+}
+
+// problem is why ident couldn't be linked, for them to read. What the store said
+// goes to the log.
+func (m *Manager) problem(ident string, err error) string {
+	for _, known := range []error{ErrLinkedElsewhere, ErrAlreadyLinked, ErrStalePlan} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	m.log.Error("link failed", "identity", ident, "err", err)
+	if errors.Is(err, ErrHeroesUnread) {
+		return ErrHeroesUnread.Error()
+	}
+	return "something broke on our side; try again"
 }
 
 // describeRetire names the heroes a plan retires: "your hero in main (level 4)".

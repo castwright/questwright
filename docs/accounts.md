@@ -51,7 +51,8 @@ doesn't come with it.
 Before anything retires, the page lists exactly which heroes (world and level)
 and asks you to confirm. If either side levels up while the confirm page sits
 open, the link is refused and you start again, so you never retire something
-you didn't see.
+you didn't see. If a world can't be checked for heroes, nothing's linked until
+it can.
 
 ## IRC: link by code
 
@@ -90,8 +91,9 @@ stay with whoever's left on it, and the one that leaves can't get back in: not i
 chat, not by signing in on the web, not through a browser it had already signed in
 with.
 
-- **It plays on its own again.** If it had a hero before it was linked, that's the
-  one it gets.
+- **It plays on its own again.** If it had a hero to itself before it was linked,
+  that's the one it gets — including one it was left alone with when everybody else
+  unlinked. Password accounts don't count: those are open to anyone with the password.
 - **If the account started with it,** the hero it grew is the account's now, so it
   starts a new one. To keep the hero with that identity, unlink the *others*
   instead.
