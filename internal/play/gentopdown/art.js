@@ -79,6 +79,7 @@ const LOOK = {
   ranger: { cloth: R.green, trim: '#8c5c3a', hair: R.green, hood: 1 }, cleric: { cloth: R.cream, trim: '#f0b444', hair: R.gold },
   rogue: { cloth: R.brown, trim: '#dc5748', hair: R.fur, hood: 1 }, bard: { cloth: R.red, trim: '#ffe890', hair: R.brown, hat: R.red, flat: 1 }, keeper: { cloth: R.cream, trim: '#8c5c3a', hair: R.brown },
 };
+LOOK.shopkeep = { cloth: R.green, trim: '#f0b444', hair: R.fur }; LOOK.priest = { cloth: R.cream, trim: '#5676d0', hair: R.bone };
 function walker(cls) {
   const k = LOOK[cls], S = k.skin || R.skin, H = k.hair, C = k.cloth, out = {};
   for (const dir of ['down', 'up', 'left']) out[dir] = [0, 1, 2].map((f) => {
@@ -370,10 +371,144 @@ const EXTRA = {
   fight: () => new Px(17, 17).cap(3, 3, 11, 11, 1.2, 1.2, R.steel).cap(13, 3, 5, 11, 1.2, 1.2, R.steel).box(9, 12, 5, 1, '#f0b444').box(3, 12, 5, 1, '#f0b444').box(12, 13, 2, 2, '#8c5c3a').box(3, 13, 2, 2, '#8c5c3a').edge('#6e1f2c').bake(),
 };
 
+// ---- Indoors: a baked room each, what stands in it, and where. The page lights it.
+const ROOM = { w: 320, h: 262 };
+function taproom() {
+  const c = mk(ROOM.w, ROOM.h), q = c.getContext('2d'), box = (x, y, w, h, k) => { q.fillStyle = k; q.fillRect(x, y, w, h); };
+  for (let y = 60; y < ROOM.h; y += 10) for (let x = -((y * 7) % 46); x < ROOM.w; x += 46) {
+    const v = hash(x, y, 101); box(x, y, 46, 10, v < 0.33 ? '#8c5c3a' : v < 0.7 ? '#966440' : '#82543a');
+    box(x, y, 46, 1, '#a8744a'); box(x, y + 9, 46, 1, '#5c3a2c'); box(x + 45, y, 1, 10, '#5c3a2c'); box(x + 2, y + 3, 1, 1, '#5c3a2c'); box(x + 42, y + 3, 1, 1, '#5c3a2c');
+    if (v > 0.5) box(x + 10 + v * 12 | 0, y + 5, 9, 1, '#7c5034');
+  }
+  box(0, 0, ROOM.w, 60, '#dcc8a0');
+  for (let i = 0; i < 150; i++) box(hash(i, 102) * 320 | 0, 8 + hash(i, 103) * 30 | 0, 2, 1, i % 2 ? '#e8d8b4' : '#ccb48c');
+  box(0, 0, ROOM.w, 8, '#4c2e24'); box(0, 7, ROOM.w, 1, '#2c1c1c'); box(0, 38, ROOM.w, 20, '#6c4430'); box(0, 38, ROOM.w, 2, '#a8744a');
+  for (let x = 0; x < ROOM.w; x += 12) { box(x, 41, 1, 17, '#4c2e24'); box(x + 1, 41, 1, 17, '#7c5038'); }
+  box(0, 57, ROOM.w, 3, '#2c1c1c');
+  for (const x of [0, 64, 190, 314]) { box(x, 8, 6, 49, '#4c2e24'); box(x + 1, 8, 1, 49, '#7c5038'); }
+  for (const x of [18, 76]) { box(x, 13, 36, 22, '#3a2420'); box(x + 2, 15, 32, 18, '#24305c'); box(x + 2, 26, 32, 7, '#3c4c80'); box(x + 17, 15, 2, 18, '#3a2420'); box(x + 2, 23, 32, 1, '#3a2420'); for (let i = 0; i < 5; i++) box(x + 4 + hash(i, x) * 28 | 0, 16 + hash(x, i) * 8 | 0, 1, 1, '#fffaf0'); box(x - 2, 34, 40, 3, '#8c5c3a'); }
+  // shelves of bottles behind the bar
+  for (const y of [22, 36]) { for (let x = 204; x < 308; x += 7) { const v = hash(x, y, 104), k = ['#58a350', '#a8323a', '#b87828', '#5676d0', '#c0ae90'][v * 5 | 0], h = 7 + (v * 40 | 0) % 4; box(x, y - h, 5, h, '#16161f'); box(x + 1, y - h + 1, 3, h - 1, k); box(x + 1, y - h + 1, 1, h - 2, '#fffaf0'); } box(200, y, 112, 3, '#8c5c3a'); box(200, y + 2, 112, 1, '#3a2420'); }
+  // rug
+  box(108, 98, 84, 50, '#5c1f2c'); box(110, 100, 80, 46, '#a8323a'); box(114, 104, 72, 38, '#f0b444'); box(116, 106, 68, 34, '#8a2834');
+  for (let i = 0; i < 5; i++) { const x = 126 + i * 12; for (let j = 0; j < 5; j++) box(x - j, 118 + j, j * 2 + 1, 1, '#f0b444'), box(x - 4 + j, 123 + j, 9 - j * 2, 1, '#f0b444'); }
+  for (let x = 108; x < 192; x += 4) { box(x, 96, 1, 2, '#e8dcbc'); box(x, 148, 1, 2, '#e8dcbc'); }
+  mat(box);
+  const hearth = new Px(66, 70);
+  for (let y = 0; y < 66; y += 7) for (let x = 0; x < 66; x += 11) { const o = (y / 7 % 2) * 5, k = R.rock[1 + (hash(x, y, 105) * 3 | 0)]; if (x + o < 60) hearth.box(x + o + 2, y, 10, 6, k).box(x + o + 2, y, 10, 1, R.rock[3]).box(x + o + 2, y + 6, 10, 1, R.rock[0]); }
+  hearth.box(14, 30, 38, 36, '#16161f').box(12, 26, 42, 5, '#8c5c3a').box(0, 22, 66, 5, '#603c2c').box(0, 22, 66, 1, '#bc8850').box(0, 64, 66, 6, R.rock[2]).box(0, 64, 66, 1, R.rock[4]);
+  hearth.ell(10, 17, 4, 4, R.gold).box(24, 14, 5, 8, '#5676d0').cap(44, 20, 54, 20, 2, 2, R.bone);
+  q.drawImage(hearth.edge().bake(), 117, 2);
+  return c;
+}
+const ROOMPROP = {
+  bar: () => { const p = new Px(116, 34); p.box(1, 1, 114, 9, '#bc8850').box(1, 1, 114, 1, '#e8b878').box(1, 9, 114, 2, '#603c2c').box(3, 11, 110, 21, '#8c5c3a'); for (let x = 4; x < 110; x += 18) p.box(x + 2, 14, 14, 15, '#6c4430').box(x + 3, 15, 12, 13, '#7c5038').box(x + 2, 14, 14, 1, '#3a2420'); for (const x of [14, 82, 96]) p.box(x, -0, 6, 7, '#c0ae90').box(x + 6, 2, 2, 3, '#8c7a68').box(x, 0, 6, 2, '#fffaf0'); return p.edge().bake(); },
+  table: () => new Px(44, 34).box(19, 20, 6, 11, '#603c2c').box(14, 30, 16, 2, '#3a2420').ell(22, 15, 20, 10, ['#603c2c', '#603c2c']).ell(22, 12, 20, 10, ['#8c5c3a', '#a8744a', '#bc8850', '#d8a468']).box(12, 6, 5, 6, '#c0ae90').box(12, 5, 5, 2, '#fffaf0').box(28, 9, 5, 6, '#c0ae90').box(28, 8, 5, 2, '#fffaf0').ell(22, 15, 4, 2, R.gold).edge().bake(),
+  stool: () => new Px(14, 14).box(2, 6, 2, 7, '#3a2420').box(10, 6, 2, 7, '#3a2420').ell(7, 5, 6, 3, R.brown).edge().bake(),
+  barrel: () => new Px(24, 30).ell(12, 16, 10, 13, R.brown).box(2, 9, 20, 2, '#66788c').box(2, 21, 20, 2, '#66788c').ell(12, 5, 8, 3, ['#8c5c3a', '#bc8850']).edge().bake(),
+  board: () => new Px(34, 26).box(1, 1, 32, 23, '#603c2c').box(3, 3, 28, 19, '#a8744a').box(5, 5, 9, 11, '#fffaf0').box(6, 7, 7, 1, '#8c7a68').box(6, 9, 5, 1, '#8c7a68').box(6, 11, 6, 1, '#8c7a68').box(17, 7, 10, 8, '#e8dcbc').box(18, 9, 8, 1, '#a8323a').box(18, 11, 6, 1, '#8c7a68').set(9, 5, '#dc5748').set(22, 7, '#dc5748').edge().bake(),
+};
+function emporium() {
+  const c = mk(ROOM.w, ROOM.h), q = c.getContext('2d'), box = (x, y, w, h, k) => { q.fillStyle = k; q.fillRect(x, y, w, h); };
+  for (let y = 60; y < ROOM.h; y += 12) for (let x = 0; x < ROOM.w; x += 12) {
+    const a = (x + y) / 12 % 2, v = hash(x, y, 121); box(x, y, 12, 12, a ? '#b89468' : '#a4805a'); box(x, y, 12, 1, a ? '#ccaa7c' : '#b8926a'); box(x, y + 11, 12, 1, '#7c5c44'); box(x + 11, y, 1, 12, '#7c5c44');
+    if (v > 0.8) box(x + 3, y + 5, 5, 1, '#8c6c4c');
+  }
+  box(0, 0, ROOM.w, 60, '#6c8c84'); for (let x = 0; x < ROOM.w; x += 16) box(x, 8, 8, 50, '#7c9c90'); box(0, 0, ROOM.w, 8, '#4c2e24'); box(0, 7, ROOM.w, 1, '#2c1c1c');
+  box(0, 50, ROOM.w, 7, '#6c4430'); box(0, 50, ROOM.w, 1, '#a8744a'); box(0, 57, ROOM.w, 3, '#2c1c1c');
+  for (let x = 108; x < 312; x += 12) { box(x, 8, 12, 9, (x / 12) % 2 ? '#a8323a' : '#fffaf0'); box(x + 1, 17, 10, 2, (x / 12) % 2 ? '#6e1f2c' : '#c0ae90'); } // awning
+  const p = new Px(200, 36), sword = (x, y) => p.cap(x, y, x, y + 14, 1.4, 1, R.steel).box(x - 3, y + 15, 7, 2, '#f0b444').box(x, y + 17, 1, 5, '#603c2c'), shield = (x, y, r) => p.poly([[x - 7, y], [x + 7, y], [x + 6, y + 9], [x, y + 15], [x - 6, y + 9]], r, (a) => 0.9 - (a - x + 7) / 20).ell(x, y + 6, 2, 2, R.gold);
+  sword(8, 4); sword(18, 4); shield(34, 6, R.red); shield(54, 6, R.blue); p.cap(70, 4, 70, 26, 1, 1, R.brown).poly([[70, 5], [80, 3], [81, 15], [70, 13]], R.steel, 0.7);
+  p.ell(94, 10, 6, 6, R.steel).box(88, 11, 13, 2, '#f0b444').box(90, 13, 9, 5, '#66788c').box(93, 13, 1, 5, '#16161f');
+  for (const y of [15, 32]) { for (let i = 0; i < 9; i++) { const v = hash(i, y, 122), x = 112 + i * 9, r = [R.red, R.green, R.blue, R.gold][v * 4 | 0]; p.box(x + 1, y - 9, 2, 3, '#e8dcbc').ell(x + 1.5, y - 4, 3, 3.4, r); } p.box(108, y, 86, 2, '#a8744a').box(108, y + 2, 86, 1, '#3a2420'); }
+  q.drawImage(p.edge().bake(), 112, 20);
+  // the stall
+  box(0, 60, 92, 62, '#8c6c3c'); for (let i = 0; i < 260; i++) { const x = hash(i, 123) * 88 | 0, y = 61 + hash(i, 124) * 58 | 0; box(x, y, 2 + i % 4, 1, ['#d8b060', '#f0cc7c', '#b08840'][i % 3]); }
+  box(0, 8, 92, 49, '#4c342c'); for (let x = 0; x < 92; x += 11) { box(x, 8, 10, 49, '#6c4a38'); box(x, 8, 1, 49, '#84604a'); } box(0, 57, 92, 3, '#2c1c1c'); box(92, 8, 5, 52, '#4c2e24'); box(93, 8, 1, 52, '#7c5038');
+  // rug and mat
+  box(182, 128, 96, 42, '#1d4a34'); box(184, 130, 92, 38, '#2f7442'); box(188, 134, 84, 30, '#f0b444'); box(190, 136, 80, 26, '#1d4a34'); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { box(203 + i * 11 - j, 146 + j, j * 2 + 1, 1, '#98d070'); box(200 + i * 11 + j, 150 + j, 7 - j * 2, 1, '#98d070'); }
+  mat(box);
+  return c;
+}
+function mat(box) { box(142, 244, 36, 18, '#3a2420'); box(144, 246, 32, 16, '#7c6c50'); for (let y = 248; y < 262; y += 3) box(146, y, 28, 1, '#a89070'); }
+const SHOPPROP = {
+  rail: () => { const p = new Px(94, 26); for (const x of [3, 32, 61, 87]) p.box(x, 1, 5, 23, '#8c5c3a').box(x, 1, 1, 23, '#bc8850'); return p.box(1, 6, 92, 4, '#a8744a').box(1, 6, 92, 1, '#d8a468').box(1, 15, 92, 4, '#8c5c3a').box(1, 15, 92, 1, '#bc8850').edge().bake(); },
+  elk: () => { const p = new Px(62, 58), f = R.brown; for (const x of [16, 22, 40, 45]) p.cap(x, 36, x, 52, 2.6, 1.6, f).box(x - 1, 53, 4, 3, '#16161f'); p.ell(31, 32, 18, 9, f).ell(18, 30, 9, 8, f).cap(45, 28, 50, 17, 6, 4.5, f).ell(52, 16, 6, 5, f).cap(54, 18, 59, 20, 3, 2, f).box(54, 14, 2, 2, '#16161f').set(54, 14, '#fffaf0').box(59, 19, 2, 2, '#16161f').cap(47, 13, 44, 10, 1.5, 0.8, f).ell(44, 33, 5, 6, R.cream); for (const o of [0, 5]) p.cap(48 + o, 11, 44 + o * 1.8, 3, 1, 0.8, R.bone).cap(46 + o * 1.3, 7, 40 + o * 2.4, 6, 0.8, 0.6, R.bone).cap(45 + o * 1.6, 4, 48 + o * 1.8, 1, 0.8, 0.5, R.bone); return p.ell(28, 24, 8, 3, R.red).box(20, 26, 16, 4, '#a8323a').box(20, 29, 16, 1, '#f0b444').cap(13, 27, 9, 30, 1.6, 1.2, R.cream).edge().bake(); },
+  crate: () => new Px(24, 24).box(1, 6, 21, 17, '#8c5c3a').box(1, 6, 21, 2, '#bc8850').box(1, 21, 21, 2, '#603c2c').box(1, 6, 2, 17, '#a8744a').box(20, 6, 2, 17, '#603c2c').cap(4, 20, 18, 9, 1, 1, R.brown).ell(6, 5, 3, 3, R.red).ell(12, 4, 3, 3, R.green).ell(17, 5, 3, 3, R.red).edge().bake(),
+  sack: () => new Px(20, 22).ell(10, 14, 8, 7, R.cream).box(7, 5, 6, 4, '#c0ae90').box(6, 8, 8, 1, '#8c5c3a').ell(10, 4, 4, 2, R.gold).edge().bake(),
+};
+
+// ---- The temple: stone, stained light, and no god in particular. A sun over leaves.
+function sanctum() {
+  const c = mk(ROOM.w, ROOM.h), q = c.getContext('2d'), box = (x, y, w, h, k) => { q.fillStyle = k; q.fillRect(x, y, w, h); };
+  for (let y = 60, r = 0; y < ROOM.h; y += 16, r++) for (let x = -(r % 2) * 12; x < ROOM.w; x += 24) { const v = hash(x, y, 131); box(x, y, 24, 16, v < 0.4 ? '#8c90a4' : v < 0.8 ? '#9498ac' : '#8488a0'); box(x, y, 24, 1, '#a8acbc'); box(x, y + 15, 24, 1, '#6c6c88'); box(x + 23, y, 1, 16, '#6c6c88'); if (v > 0.86) { box(x + 6, y + 5, 4, 1, '#6c6c88'); box(x + 9, y + 6, 1, 4, '#6c6c88'); } }
+  box(0, 0, ROOM.w, 60, '#7c7c94'); for (let y = 0, r = 0; y < 57; y += 9, r++) for (let x = -(r % 2) * 9; x < ROOM.w; x += 18) { box(x, y, 17, 8, hash(x, y, 132) < 0.5 ? '#84849c' : '#7c7c94'); box(x, y, 17, 1, '#9898ac'); }
+  box(0, 55, ROOM.w, 5, '#50506c'); box(0, 55, ROOM.w, 1, '#a8acbc');
+  const glass = (x, w, h) => { const p = new Px(w, h), r = w / 2; for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) { if (y < r && Math.hypot(i + 0.5 - r, y + 0.5 - r) > r) continue; const e = i < 2 || i > w - 3 || y > h - 3 || (y < r && Math.hypot(i + 0.5 - r, y + 0.5 - r) > r - 2), dx = i + 0.5 - r, dy = y - h * 0.4, a = Math.hypot(dx, dy), ray = Math.floor((Math.atan2(dy, dx) + Math.PI) / (Math.PI / 6)); p.set(i, y, e ? '#38344a' : a < 4 ? '#fff4c0' : a < 5 ? '#38344a' : y > h * 0.72 ? ((i + y) % 6 < 3 ? '#58a350' : '#2f7442') : (Math.atan2(dy, dx) + Math.PI) % (Math.PI / 6) < 0.07 ? '#38344a' : ray % 2 ? '#f0b444' : '#5676d0'); } q.drawImage(p.bake(), x, 6); };
+  glass(140, 40, 46); for (const x of [30, 74, 222, 266]) glass(x, 24, 40);
+  // dais and carpet
+  box(98, 74, 124, 30, '#6c6c88'); box(98, 74, 124, 22, '#b4b8c4'); box(98, 74, 124, 2, '#dadcd8'); box(98, 95, 124, 1, '#50506c'); box(98, 103, 124, 1, '#50506c');
+  box(142, 78, 36, ROOM.h - 78, '#1e2a66'); box(144, 78, 32, ROOM.h - 78, '#33489c'); box(146, 78, 1, ROOM.h, '#f0b444'); box(173, 78, 1, ROOM.h, '#f0b444'); for (let y = 118; y < 250; y += 24) for (let j = 0; j < 5; j++) { box(160 - j, y + j, j * 2 + 1, 1, '#5676d0'); box(156 + j, y + 5 + j, 9 - j * 2, 1, '#5676d0'); } box(142, 95, 36, 1, '#1e2a66');
+  return c;
+}
+const HOLYPROP = {
+  altar: () => new Px(60, 32).box(4, 9, 52, 21, '#c8ccd4').box(4, 27, 52, 3, '#7c7c8c').box(1, 6, 58, 5, '#ffffff').box(1, 10, 58, 1, '#a8aab2').box(18, 7, 24, 18, '#fffaf0').box(18, 23, 24, 2, '#f0b444').ell(30, 15, 4, 4, R.gold).cap(30, 9, 30, 21, 0.5, 0.5, R.gold).cap(24, 15, 36, 15, 0.5, 0.5, R.gold).edge().bake(),
+  pillar: () => { const p = new Px(26, 84); p.box(5, 8, 16, 66, '#c8ccd4').box(5, 8, 3, 66, '#ffffff').box(10, 8, 1, 66, '#a8aab2').box(14, 8, 1, 66, '#a8aab2').box(18, 8, 3, 66, '#8c90a4').box(1, 1, 24, 5, '#e8eaec').box(3, 6, 20, 3, '#a8aab2').box(3, 73, 20, 4, '#e8eaec').box(1, 77, 24, 6, '#a8aab2').box(1, 77, 24, 1, '#ffffff'); return p.edge().bake(); },
+  pew: () => new Px(66, 24).box(2, 2, 62, 9, '#8c5c3a').box(2, 2, 62, 2, '#bc8850').box(2, 11, 62, 6, '#a8744a').box(2, 11, 62, 1, '#d8a468').box(4, 17, 4, 6, '#3a2420').box(58, 17, 4, 6, '#3a2420').edge().bake(),
+  candles: () => new Px(24, 34).box(11, 14, 3, 17, '#b87828').box(6, 30, 13, 3, '#7a4a1c').box(3, 13, 19, 2, '#f0b444').box(3, 6, 3, 7, '#fffaf0').box(11, 4, 3, 9, '#fffaf0').box(19, 6, 3, 7, '#fffaf0').edge().bake(),
+  cot: () => new Px(44, 24).box(2, 10, 40, 9, '#e8dcbc').box(2, 10, 40, 2, '#fffaf0').box(2, 17, 40, 2, '#8c5c3a').box(4, 19, 3, 4, '#3a2420').box(37, 19, 3, 4, '#3a2420').box(3, 8, 9, 6, '#fffaf0').edge().bake(),
+};
+function cryptRoom(kind, seed) {
+  const c = mk(ROOM.w, ROOM.h), q = c.getContext('2d'), box = (x, y, w, h, k) => { q.fillStyle = k; q.fillRect(x, y, w, h); }, W5 = R.wet, h2 = (a, b, s) => hash(a + seed * 97, b, s);
+  for (let y = 60, r = 0; y < ROOM.h; y += 14, r++) for (let x = -(r % 2) * 13; x < ROOM.w; x += 26) { const v = h2(x, y, 151); box(x, y, 26, 14, v < 0.4 ? '#2c444a' : v < 0.8 ? '#30494e' : '#283e46'); box(x, y, 26, 1, W5[3]); box(x, y + 13, 26, 1, W5[1]); box(x + 25, y, 1, 14, W5[1]); if (v > 0.75) { box(x + 7, y + 4, 5, 1, W5[1]); box(x + 11, y + 5, 1, 5, W5[1]); box(x + 12, y + 9, 4, 1, W5[1]); } if (v < 0.16) for (let i = 0; i < 7; i++) box(x + h2(i, x + y, 152) * 24 | 0, y + h2(i, x - y, 153) * 12 | 0, 2, 1, i % 2 ? '#2f7442' : '#1d4a34'); }
+  for (let i = 0; i < 5; i++) { // standing water
+    const x = i % 2 ? 40 + h2(i, 1, 154) * 60 : 216 + h2(i, 2, 154) * 60, y = 100 + h2(i, 3, 154) * 120, rx = 14 + h2(i, 4, 154) * 16, ry = 5 + h2(i, 5, 154) * 6;
+    for (let b = -ry - 1 | 0; b <= ry + 1; b++) for (let a = -rx - 1 | 0; a <= rx + 1; a++) { const d = Math.hypot(a / rx, b / ry) + (noise2(a / 5 + i * 9, b / 3) - 0.5) * 0.5; if (d < 1) box(x + a | 0, y + b | 0, 1, 1, d > 0.86 ? W5[1] : b < -ry * 0.3 ? '#1c5a66' : (a + b * 3 | 0) % 13 === 0 ? '#58a8a8' : '#17505a'); }
+  }
+  const brick = (x0, y0, w, h) => { for (let y = 0, r = 0; y < h; y += 8, r++) for (let x = -(r % 2) * 8; x < w; x += 16) { const a = Math.max(x, 0), b = Math.min(x + 15, w), v = h2(x + x0, y + y0, 155); if (b <= a) continue; box(x0 + a, y0 + y, b - a, 7, v < 0.5 ? '#3c565a' : v < 0.88 ? '#456466' : '#2f7442'); box(x0 + a, y0 + y, b - a, 1, W5[4]); box(x0 + a, y0 + y + 6, b - a, 1, W5[2]); } };
+  box(0, 0, ROOM.w, 60, W5[0]); brick(0, 0, ROOM.w, 56); box(0, 55, ROOM.w, 5, W5[0]);
+  box(0, 60, 14, ROOM.h, W5[0]); box(306, 60, 14, ROOM.h, W5[0]); brick(0, 60, 12, 202); brick(308, 60, 12, 202);
+  box(0, 242, 134, 20, W5[0]); box(186, 242, 134, 20, W5[0]); brick(0, 244, 132, 18); brick(188, 244, 132, 18); box(0, 242, 132, 2, W5[4]); box(188, 242, 132, 2, W5[4]);
+  for (const x of [58, 262]) { box(x - 9, 0, 18, 60, W5[1]); box(x - 8, 0, 16, 58, '#456466'); box(x - 8, 0, 3, 58, W5[4]); box(x + 5, 0, 3, 58, W5[2]); box(x - 11, 52, 22, 8, W5[2]); box(x - 11, 52, 22, 1, W5[4]); }
+  for (let i = 0; i < 9; i++) { const x = 20 + h2(i, 6, 156) * 280 | 0, n = 8 + h2(i, 7, 156) * 24 | 0; if (Math.abs(x - 160) > 34) for (let y = 0; y < n; y++) box(x + Math.round(Math.sin(y / 3 + i) * 1.2), y, 2, 1, y % 4 < 2 ? '#2f7442' : '#1d4a34'); } // hanging roots
+  if (kind !== 'lord') { const p = new Px(56, 60); for (let y = 0; y < 60; y++) for (let x = 0; x < 56; x++) { const d = y < 26 ? Math.hypot(x - 27.5, y - 26) : Math.abs(x - 27.5); if (d < 27) p.set(x, y, d > 25.5 ? W5[4] : d > 20 ? ((y < 26 ? Math.floor(Math.atan2(y - 26, x - 27.5) * 5) : y >> 3) % 2 ? '#648684' : '#547472') : d > 18.5 ? W5[0] : y > 38 ? [W5[2], W5[1], '#101c24'][clamp((58 - y) / 7 | 0, 0, 2)] : '#0a1218'); } q.drawImage(p.bake(), 132, 0); }
+  else {
+    box(100, 74, 120, 34, W5[1]); box(102, 72, 116, 28, '#547472'); box(102, 72, 116, 2, '#8caaa4'); box(102, 99, 116, 1, W5[0]); box(142, 98, 36, 146, '#3a1c38'); box(144, 98, 32, 146, '#542a4c'); box(146, 98, 1, 146, '#b87828'); box(173, 98, 1, 146, '#b87828'); for (let i = 0; i < 22; i++) box(144 + h2(i, 8, 157) * 28 | 0, 104 + h2(i, 9, 157) * 130 | 0, 3, 2, '#3a1c38');
+    for (const x of [96, 200]) { box(x, 8, 24, 38, '#3a1c38'); box(x + 2, 8, 20, 36, '#643058'); for (let j = 0; j < 6; j++) box(x + 11 - j, 18 + j, j * 2 + 2, 1, '#f0b444'); box(x + 6, 25, 12, 2, '#b87828'); box(x + 2, 44, 6, 5, '#643058'); box(x + 13, 44, 5, 8, '#643058'); }
+  }
+  return c;
+}
+const CRYPTPROP = {
+  coffin: () => new Px(34, 50).poly([[8, 2], [26, 2], [32, 14], [27, 47], [7, 47], [2, 14]], R.wet.slice(2), (x) => 0.9 - x / 50).poly([[11, 6], [23, 6], [28, 15], [24, 42], [10, 42], [6, 15]], R.wet.slice(1, 4), (x) => 0.8 - x / 60).poly([[17, 12], [21, 18], [17, 24], [13, 18]], R.wet.slice(3), 0.8).box(12, 30, 10, 1, R.wet[4]).box(12, 33, 10, 1, R.wet[4]).edge('#0a1218').bake(),
+  bones: () => new Px(26, 14).cap(4, 11, 15, 8, 1, 1, R.bone).cap(8, 6, 18, 12, 1, 1, R.bone).ell(20, 6, 4, 4, R.bone).box(18, 6, 2, 2, '#16161f').box(21, 6, 2, 2, '#16161f').edge('#0a1218').bake(),
+  urn: () => new Px(18, 24).ell(9, 14, 7, 8, R.brown).box(6, 3, 7, 4, '#8c5c3a').box(5, 2, 9, 2, '#bc8850').box(3, 13, 13, 1, '#f0b444').edge('#0a1218').bake(),
+  chest: () => new Px(32, 26).box(2, 9, 28, 15, '#8c5c3a').box(2, 16, 28, 1, '#603c2c').poly([[2, 10], [5, 2], [27, 2], [30, 10]], R.brown, 0.85).box(2, 9, 28, 2, '#f0b444').box(6, 2, 3, 22, '#b87828').box(23, 2, 3, 22, '#b87828').box(14, 8, 5, 6, '#ffe890').box(16, 10, 1, 3, '#3a2420').edge('#0a1218').bake(),
+  opened: () => new Px(32, 32).box(2, 1, 28, 10, '#603c2c').box(2, 1, 28, 2, '#f0b444').box(5, 4, 22, 7, '#3a2420').box(2, 14, 28, 16, '#8c5c3a').box(2, 22, 28, 1, '#603c2c').ell(16, 13, 12, 5, R.gold).ell(10, 11, 3, 3, R.gold).ell(20, 10, 2, 2, R.red).box(2, 15, 28, 2, '#f0b444').box(6, 15, 3, 15, '#b87828').box(23, 15, 3, 15, '#b87828').edge('#0a1218').bake(),
+  hoard: () => { const p = new Px(64, 30).ell(32, 24, 30, 9, R.gold).ell(22, 17, 15, 9, R.gold).ell(42, 19, 13, 8, R.gold); for (let i = 0; i < 40; i++) p.box(6 + hash(i, 161) * 52, 12 + hash(i, 162) * 15, 2, 1, i % 3 ? '#ffe890' : '#7a4a1c'); return p.ell(18, 9, 3, 3, R.red).ell(46, 13, 3, 3, R.wisp).cap(30, 14, 38, 2, 1.2, 1, R.steel).box(27, 11, 8, 2, '#8c5c3a').edge('#0a1218').bake(); },
+  throne: () => new Px(54, 62).box(6, 2, 42, 58, '#30494e').box(6, 2, 42, 2, '#8caaa4').box(6, 2, 3, 58, '#648684').box(10, 8, 34, 34, '#22363e').poly([[4, 8], [8, 0], [12, 8]], R.wet, 0.9).poly([[42, 8], [46, 0], [50, 8]], R.wet, 0.6).box(2, 40, 50, 6, '#456466').box(2, 40, 50, 1, '#8caaa4').box(9, 46, 36, 13, '#456466').edge('#0a1218').bake(),
+};
+
+// Where everything is, for the page. Each prop is [name, x, y] by its feet, with a
+// fourth number if it should be drawn as if it stood further forward or back.
+// lights are [x, y, reach]; fires are [x, y, size, cold]; at is what the hero came for.
+const ROOMS = {
+  inn: { art: taproom, path: [[160, 256], [160, 156], [222, 156], [222, 126]], at: [246, 88], keeper: ['keeper', 246, 88], lights: [[150, 60, 80], [250, 50, 66], [36, 130, 36], [190, 190, 80]], fires: [[150, 64, 6]],
+    set: [['board', 48, 60, 1], ['barrel', 184, 72], ['barrel', 306, 128], ['barrel', 294, 136], ['bar', 250, 108], ['table', 63, 142], ['table', 263, 208], ['table', 60, 216], ['stool', 30, 214], ['stool', 92, 216], ['stool', 288, 206], ['stool', 262, 120]] },
+  market: { art: emporium, path: [[160, 256], [160, 182], [216, 182], [216, 126]], at: [236, 88], keeper: ['shopkeep', 236, 88], lights: [[230, 80, 150], [160, 262, 90], [50, 90, 80]], fires: [],
+    set: [['elk', 44, 104, 104], ['rail', 47, 126], ['bar', 236, 108], ['crate', 304, 122], ['crate', 292, 136], ['sack', 306, 150], ['crate', 20, 214], ['crate', 44, 218], ['sack', 30, 230], ['sack', 296, 226]] },
+  temple: { art: sanctum, path: [[160, 256], [160, 126]], at: [76, 146], keeper: ['priest', 160, 80], lights: [[160, 70, 110], [70, 150, 56], [250, 150, 56], [160, 190, 90]], fires: [[100, 65, 1], [108, 63, 1], [116, 65, 1], [204, 65, 1], [212, 63, 1], [220, 65, 1]],
+    set: [['altar', 160, 102], ['candles', 108, 92], ['candles', 212, 92], ['pillar', 24, 130], ['pillar', 296, 130], ['pillar', 24, 238], ['pillar', 296, 238], ['pew', 250, 172], ['pew', 250, 206], ['pew', 76, 206], ['cot', 76, 146]] },
+  crypt: { art: () => cryptRoom('room', 1), path: [[160, 256], [160, 164], [204, 164]], at: [238, 162], lights: [[160, 170, 110], [58, 34, 46], [262, 34, 46], [232, 146, 60]], fires: [[58, 34, 3, 1], [262, 34, 3, 1]],
+    set: [['urn', 262, 122], ['urn', 278, 128], ['coffin', 52, 130], ['bones', 90, 190], ['bones', 60, 222]] },
+  hall: { art: () => cryptRoom('lord', 4), path: [[160, 256], [160, 156]], at: [160, 122], lights: [[160, 150, 120], [58, 34, 46], [262, 34, 46], [160, 80, 70]], fires: [[58, 34, 3, 1], [262, 34, 3, 1]],
+    set: [['throne', 160, 96], ['coffin', 44, 160], ['coffin', 276, 160], ['urn', 40, 222], ['urn', 280, 222], ['bones', 90, 204]] },
+};
+const KEEPERS = ['keeper', 'shopkeep', 'priest'];
+
 // ---- Pack it all into one sheet, tallest first, and say where everything went.
 function sheet() {
   const sprites = {}, jobs = [], add = (name, frames, fps = 0) => jobs.push({ name, frames, fps });
-  const heroes = Object.keys(LOOK).filter((k) => k !== 'keeper' && k !== 'bones');
+  const heroes = Object.keys(LOOK).filter((k) => k !== 'bones' && !KEEPERS.includes(k));
   for (const c of heroes) {
     const w = walker(c);
     for (const d of ['down', 'up', 'left']) add(`walk/${c}/${d}`, w[d]);
@@ -386,6 +521,8 @@ function sheet() {
   for (const k in EXTRA) add(k, [EXTRA[k]()]);
   for (const k in TEX) add(`ground/${k}`, TEX[k].map((d) => { const p = new Px(16, 16); p.d = d; return p.bake(); }));
   add('ground/water', SEA, 3);
+  for (const k of KEEPERS) add(`walk/${k}/down`, walker(k).down);
+  for (const props of [ROOMPROP, SHOPPROP, HOLYPROP, CRYPTPROP]) for (const k in props) add(`room/${k}`, [props[k]()]);
   const size = (j) => [j.frames[0].width * j.frames.length, j.frames[0].height];
   jobs.sort((a, b) => size(b)[1] - size(a)[1] || (a.name < b.name ? -1 : 1));
   const width = 1024, shelves = [];
@@ -401,5 +538,7 @@ function sheet() {
   for (const j of jobs) j.frames.forEach((f, i) => { const s = sprites[j.name]; q.drawImage(f, s.x + i * s.w, s.y); });
   const images = { 'sheet.png': c.toDataURL() }, backdrops = {};
   for (const b of ['plains', 'forest', 'coast', 'mountain', 'swamp', 'dungeon']) { backdrops[b] = `back-${b}.png`; images[backdrops[b]] = backdrop(b, 0).toDataURL(); }
-  return JSON.stringify({ images, manifest: { sprites, foes, backdrops } });
+  const rooms = {};
+  for (const k in ROOMS) { const { art, ...rest } = ROOMS[k]; rooms[k] = { image: `room-${k}.png`, ...rest }; images[rooms[k].image] = art().toDataURL(); }
+  return JSON.stringify({ images, manifest: { sprites, foes, backdrops, rooms } });
 }

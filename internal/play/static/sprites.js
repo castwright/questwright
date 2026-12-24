@@ -5,9 +5,9 @@ export async function loadSprites(folder = 'sprites') {
   const base = new URL(`./${folder}/`, import.meta.url);
   const res = await fetch(new URL('manifest.json', base));
   if (!res.ok) throw new Error('no sprite manifest');
-  const { sprites, biomes, foes, backdrops } = await res.json();
+  const { sprites, biomes, foes, backdrops, rooms } = await res.json();
   const images = {}, read = {};
-  await Promise.all([...new Set(Object.values(sprites).map((s) => s.image).concat(Object.values(backdrops || {})))].map(async (name) => {
+  await Promise.all([...new Set(Object.values(sprites).map((s) => s.image).concat(Object.values(backdrops || {}), Object.values(rooms || {}).map((r) => r.image)))].map(async (name) => {
     const img = new Image();
     // Not img.decode(): browsers can put that off while the tab is hidden.
     await new Promise((resolve, reject) => {
@@ -19,6 +19,8 @@ export async function loadSprites(folder = 'sprites') {
   }));
   return {
     foes,
+    room: (name) => rooms[name],
+    image: (name) => images[name],
     backdrop: (biome) => images[backdrops[biome] || backdrops.plains],
     // pixels is a sprite's own colors, for painting with: every frame, side by side.
     pixels(name) {
