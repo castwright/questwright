@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.2](https://github.com/castwright/questwright/compare/v0.30.1...v0.30.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **game:** stop guild saves, double joins and wipes from racing ([7462936](https://github.com/castwright/questwright/commit/746293628db988a03f226b8565eb3c9931329af7))
+
 ## [0.30.1](https://github.com/castwright/questwright/compare/v0.30.0...v0.30.1) (2026-12-24)
 
 
