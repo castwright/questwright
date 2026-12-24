@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.40.1](https://github.com/castwright/questwright/compare/v0.40.0...v0.40.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **play:** say durations and head counts in plain words ([bff276e](https://github.com/castwright/questwright/commit/bff276eff3394e0b713b557d4d603174548e86ce))
+* **play:** say durations and head counts in plain words ([cfa2ff3](https://github.com/castwright/questwright/commit/cfa2ff388840aa929a397ea3e53ee5c315250afd))
+
 ## [0.40.0](https://github.com/castwright/questwright/compare/v0.39.0...v0.40.0) (2026-12-24)
 
 
