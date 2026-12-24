@@ -206,6 +206,19 @@ func (a *API) Close() {
 	}
 }
 
+// Drop ends the open streams that show hero its private sheet. The clients come
+// straight back, and are asked who they are again.
+func (a *API) Drop(hero string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for s := range a.subs {
+		if s.hero == hero {
+			delete(a.subs, s)
+			s.drop()
+		}
+	}
+}
+
 type feedData struct {
 	Ts   int64  `json:"ts"`
 	Text string `json:"text"`
@@ -627,6 +640,9 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.unsubscribe(s)
+	if v, _ := a.viewer(r); v.Account != s.hero {
+		return // unlinked since we asked, maybe too soon for Drop to see this stream
+	}
 
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
