@@ -18,10 +18,12 @@ export class Scene {
     this.scroll = 0;
     this.floats = [];
     this.drops = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.7 + Math.random() * 0.6 }));
-    new ResizeObserver(() => { this.resize(); this.draw(); }).observe(canvas);
+    this.watcher = new ResizeObserver(() => { this.resize(); this.draw(); });
+    this.watcher.observe(canvas);
     this.resize();
     let prev = performance.now();
     const loop = (now) => {
+      if (this.stopped) return;
       const dt = Math.min(0.1, (now - prev) / 1000);
       prev = now;
       if (!still.matches || this.floats.length) this.step(still.matches ? 0 : dt, dt);
@@ -29,6 +31,8 @@ export class Scene {
     };
     requestAnimationFrame(loop);
   }
+
+  stop() { this.stopped = true; this.watcher.disconnect(); }
 
   resize() {
     const { clientWidth: cw, clientHeight: ch } = this.canvas;

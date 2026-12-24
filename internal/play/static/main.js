@@ -4,6 +4,7 @@ import { Heartbeat } from './heartbeat.js';
 import { Watch } from './player.js';
 import { loadSprites } from './sprites.js';
 import { Scene } from './scene.js';
+import { TopDown } from './topdown.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
 
@@ -96,7 +97,7 @@ function drawScene() {
   const w = state.world, h = state.hero;
   const online = w.online.filter((o) => o.key !== h?.key);
   const known = Object.fromEntries(state.boards.map((b) => [b.key, b]));
-  const party = online.map((o) => ({ name: o.name, class: known[o.key]?.class }));
+  const party = online.map((o) => ({ ...o, class: o.class || known[o.key]?.class }));
   const biome = h?.dungeon ? 'dungeon' : h?.biome || 'plains';
   scene?.set({
     biome,
@@ -107,8 +108,37 @@ function drawScene() {
     town: !h?.dungeon && !!h?.location?.startsWith('at '),
   });
   $('scene').setAttribute('aria-label', h ? `${h.name}, level ${h.level}, ${h.location}` : `${online.length} heroes online`);
-  $('where').textContent = h ? h.location[0].toUpperCase() + h.location.slice(1) : '';
+  $('where').textContent = !h ? '' : h.dungeon ? `In ${h.dungeon}` : h.location[0].toUpperCase() + h.location.slice(1);
   panels.boss($('boss'), w.boss);
+}
+
+// ---- the two looks ----
+
+// The new look is a try-out: off until you ask for it, and remembered here.
+const LOOK = 'questwright.look';
+const wantsNew = () => { try { return localStorage.getItem(LOOK) === 'topdown'; } catch { return false; } };
+
+async function setLook(top) {
+  const [folder, View] = top ? ['topdown', TopDown] : ['sprites', Scene];
+  const sprites = await loadSprites(folder);
+  scene?.stop();
+  document.querySelector('.stage').classList.toggle('topdown', top);
+  scene = new View($('scene'), sprites, state.world.map);
+  const b = $('look') || el('button', { type: 'button', id: 'look' });
+  if (!b.isConnected) $('looks').append(b);
+  b.textContent = top ? 'Back to the old look' : 'Try the new look';
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await setLook(!top);
+      try { localStorage.setItem(LOOK, top ? '' : 'topdown'); } catch { /* it just won't be remembered */ }
+    } catch (e) {
+      console.error(e);
+      note("Couldn't load the pictures for that. Try again in a moment.");
+    }
+    b.disabled = false;
+  };
+  drawScene();
 }
 
 function drawPresence() {
@@ -314,7 +344,7 @@ async function boot() {
   setupClock();
   setupPages();
   // The game runs without its pictures, so nothing waits for them.
-  loadSprites().then((s) => { scene = new Scene($('scene'), s); drawScene(); }).catch(console.error);
+  setLook(wantsNew()).catch(console.error);
 
   stream(world.last_id, {
     up() { if (!state.link) { state.link = true; refreshWorld(); refreshBoards(); } },
@@ -332,6 +362,7 @@ async function boot() {
       drawScene();
       drawPresence();
     },
+    moves(m) { scene?.moves?.(m); },
     boss(b) { state.world.boss = b; drawScene(); },
     reset() { refreshWorld(); refreshBoards(); },
   });

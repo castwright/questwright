@@ -346,10 +346,14 @@ the leaderboard. It updates live.
   page: every command (same source as `!rpg help`), the top heroes and guilds,
   and which foes the realm has met. Each has its own link — `#help`, `#hall`,
   `#bestiary` — so you can paste one in chat.
+- **Try the new look** swaps the side-on strip for a view from above: your hero
+  walks the real map, with everyone else who's online around them. It's still
+  being built, so it's off until you press the button. Your browser remembers.
 
 It works on phones, stops moving if your system asks for reduced motion, and
 needs nothing installed. The sprites are placeholders, listed with their license
-in [`CREDITS.md`](../internal/play/static/sprites/CREDITS.md).
+in [`CREDITS.md`](../internal/play/static/sprites/CREDITS.md) (and
+[another](../internal/play/static/topdown/CREDITS.md) for the new look).
 
 ## One character everywhere
 
