@@ -20,6 +20,7 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/server"
 	"github.com/castwright/questwright/presence"
 )
@@ -130,10 +131,12 @@ type fakeHub struct {
 	grants   map[string]string
 	bot      string
 
-	mu     sync.Mutex
-	lines  []chat.Message
-	events []game.StreamEvent
-	live   []string // "channel:true" as reported
+	mu       sync.Mutex
+	grantErr error // what reading any channel's grant gives, if set
+	asked    int   // times a channel's grant was read
+	lines    []chat.Message
+	events   []game.StreamEvent
+	live     []string // "channel:true" as reported
 }
 
 func (h *fakeHub) Deliver(m chat.Message) {
@@ -186,9 +189,15 @@ func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 }
 
 func (h *fakeHub) ChannelGrant(_ context.Context, ch string) (oauth2.TokenSource, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.asked++
+	if h.grantErr != nil {
+		return nil, h.grantErr
+	}
 	tok, ok := h.grants[ch]
 	if !ok {
-		return nil, errors.New("not connected")
+		return nil, fmt.Errorf("not connected: %w", connections.ErrReconnect)
 	}
 	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok}), nil
 }
@@ -444,4 +453,72 @@ func TestRebind(t *testing.T) {
 	if got := checks("streamer-token"); got != first {
 		t.Errorf("the first channel's broadcast was looked up again (%d → %d)", first, got)
 	}
+}
+
+func (h *fakeHub) setGrantErr(err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.grantErr = err
+}
+
+func (h *fakeHub) grantReads() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.asked
+}
+
+// quickRetries makes failed grant reads come round fast. Call it before start,
+// so the adapter has stopped by the time it's put back.
+func quickRetries(t *testing.T) {
+	t.Helper()
+	old := retryAfter
+	retryAfter = 10 * time.Millisecond
+	t.Cleanup(func() { retryAfter = old })
+}
+
+// Not being able to read a grant right now isn't the same as not having one.
+func TestUnreadableGrantIsRetried(t *testing.T) {
+	quickRetries(t)
+	f := newFakeYouTube(t)
+	f.set(func(f *fakeYouTube) { f.live = true })
+	hub := streamerHub()
+	hub.grantErr = errors.New("the store is away")
+	start(t, f, hub)
+	waitFor(t, "a second try", func() bool { return hub.grantReads() >= 2 })
+	hub.setGrantErr(nil)
+	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
+}
+
+// A channel that needs a new sign-in is left alone until it's bound again.
+func TestMissingGrantIsNotRetried(t *testing.T) {
+	quickRetries(t)
+	f := newFakeYouTube(t)
+	f.set(func(f *fakeYouTube) { f.live = true })
+	hub := streamerHub()
+	hub.grantErr = fmt.Errorf("no grant stored: %w", connections.ErrReconnect)
+	a := start(t, f, hub)
+	waitFor(t, "the grant to be read", func() bool { return hub.grantReads() == 1 })
+	time.Sleep(100 * time.Millisecond)
+	if n := hub.grantReads(); n != 1 {
+		t.Fatalf("the grant was read %d times; only a new sign-in will help", n)
+	}
+	hub.setGrantErr(nil)
+	a.Rebind("UCstreamer")
+	waitFor(t, "live once connected", func() bool { return hub.lastLive() == "UCstreamer:true" })
+}
+
+// Unbinding a channel stops the retries.
+func TestUnbindStopsGrantRetries(t *testing.T) {
+	quickRetries(t)
+	hub := streamerHub()
+	hub.grantErr = errors.New("the store is away")
+	a := start(t, newFakeYouTube(t), hub)
+	waitFor(t, "a second try", func() bool { return hub.grantReads() >= 2 })
+	hub.setChannels()
+	a.Rebind("UCstreamer")
+	waitFor(t, "the retries to stop", func() bool {
+		n := hub.grantReads()
+		time.Sleep(100 * time.Millisecond)
+		return hub.grantReads() == n
+	})
 }
