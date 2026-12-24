@@ -590,8 +590,12 @@ connections:
 
 1. Register an app with the platform and set its redirect URL to
    `<public_url>/connect/callback`.
-2. Open `<public_url>/connect`, pick what to connect — an adapter's bot
-   account, or one of a world's channels — enter the admin token, and sign in.
+2. Open `<public_url>/connect`. It lists everything there is to connect and which
+   account each one is on, and starts you on the first that isn't connected: an
+   adapter's bot account, or one of a world's channels. Enter the admin token and
+   sign in **as that account** — a private window helps, since the platform uses
+   whoever's already signed in. If one account ends up as both the bot and the
+   streamer, the page warns you, because the game would talk in chat as them.
 3. The grant is stored encrypted (AES-256-GCM, with the secrets key) under the
    channel it's for, refreshed five minutes before it expires, and saved
    again whenever it changes. If a refresh is refused (the grant was revoked),

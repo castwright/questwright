@@ -3,11 +3,14 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
+	"time"
 
 	"golang.org/x/oauth2"
 
 	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/login"
 )
 
 // setupConnections opens the grant vault and the /connect flow when any OAuth
@@ -57,9 +60,17 @@ func (s *Server) setupConnections() error {
 	s.flow = &connections.Flow{
 		Vault: s.vault, Key: key, AdminToken: admin, PublicURL: s.cfg.HTTP.PublicURL,
 		Providers: s.providers, Targets: targets, Log: s.log.With("component", "connect"),
-		Connected: s.connected, TrustForwarded: s.cfg.HTTP.TrustForwarded,
+		Connected: s.connected, WhoIs: s.whoIs, TrustForwarded: s.cfg.HTTP.TrustForwarded,
 	}
 	return nil
+}
+
+// whoIs asks an adapter's platform whose sign-in tok is.
+func (s *Server) whoIs(ctx context.Context, adapter string, tok *oauth2.Token) (connections.Account, error) {
+	p := s.providers[adapter]
+	asks := login.Provider{Type: s.platforms[adapter], ClientID: p.ClientID, Platform: login.Platform{APIURL: p.Endpoint.APIURL}}
+	who, err := asks.WhoAmI(ctx, &http.Client{Timeout: 5 * time.Second}, tok)
+	return connections.Account{ID: who.ID, Name: who.Display}, err
 }
 
 // connected wakes whatever uses the grant that was just stored for t.
