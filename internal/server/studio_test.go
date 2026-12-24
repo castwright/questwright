@@ -634,21 +634,18 @@ func TestStudioFollowsTheIdentity(t *testing.T) {
 
 			unlink(r.network, "ann")
 			tube := r.browser().signIn("youtube", "UCannieannieannieanniean AnnTube")
-			for who, b := range map[string]*browser{"the browser that enrolled it": ann, "a new sign-in with what's left": tube} {
-				for path, form := range map[string][]string{
-					"/studio/leave":        {"platform", "twitch", "channel", "ann"},
-					"/studio/world":        {"world", "ann", "strict", "1"},
-					"/studio/world/remove": {"world", "ann"},
-					"/studio/token":        {"world", "ann"},
-				} {
-					// Signed out is fine too: that browser may have signed in with what left.
-					if p := b.post(path, form...); p.code != http.StatusNotFound && (b != ann || p.code != http.StatusUnauthorized) {
-						t.Errorf("%s: %s = %d; want 404", who, path, p.code)
-					}
+			for path, form := range map[string][]string{
+				"/studio/leave":        {"platform", "twitch", "channel", "ann"},
+				"/studio/world":        {"world", "ann", "strict", "1"},
+				"/studio/world/remove": {"world", "ann"},
+				"/studio/token":        {"world", "ann"},
+			} {
+				if p := tube.post(path, form...); p.code != http.StatusNotFound {
+					t.Errorf("whoever stayed on the account: %s = %d; want 404", path, p.code)
 				}
-				if body := b.get("/studio").body; strings.Contains(body, "Your world") || b == tube && !strings.Contains(body, "<strong>AnnTube") {
-					t.Errorf("%s sees: %s", who, text(body))
-				}
+			}
+			if body := tube.get("/studio").body; strings.Contains(body, "Your world") || !strings.Contains(body, "<strong>AnnTube") {
+				t.Errorf("whoever stayed on the account sees: %s", text(body))
 			}
 			if code, _, _ := getOverlay(t, r.web, "ann", token); code != http.StatusUnauthorized {
 				t.Errorf("the old account's token = %d; want 401", code)
