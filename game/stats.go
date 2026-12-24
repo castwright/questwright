@@ -7,8 +7,8 @@ import (
 )
 
 // Realm stats are lifetime, realm-wide tallies — monsters slain, bosses felled,
-// gold minted, legendaries found — accumulated as events fire and surfaced on the
-// dashboard's overview strip. They're plain counters (never decremented), so they
+// gold minted, legendaries found — accumulated as events fire. ReadStats
+// gathers them. They're plain counters (never decremented), so they
 // grow from the moment this ships; past history isn't retroactively counted.
 
 func statKey(field string) string { return "rpg:stat:" + field }
@@ -18,7 +18,7 @@ func (m *Manager) bumpStat(field string, n int64) {
 	_, _ = m.store.Incr(context.Background(), statKey(field), n)
 }
 
-// RealmStats is the dashboard overview: live aggregates of the whole realm.
+// RealmStats is the realm overview: live aggregates of the whole realm.
 type RealmStats struct {
 	Heroes      int64 // enrolled characters on the leaderboard
 	Levels      int64 // sum of every hero's level

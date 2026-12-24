@@ -10,7 +10,7 @@ import (
 // World events are periodic realm-wide modifiers — a Blood Moon, a Harvest
 // Festival, a Storm of Fate — that change the rules for everyone for a while.
 // They add rhythm to the long idle loop. Persisted like a quest or a raid, so
-// they survive a restart, and surfaced in !rpg info and on the dashboard.
+// they survive a restart, and surfaced in !rpg info and on the play page.
 
 const (
 	worldEventOdds     = 400  // ~1-in-N chance per tick one begins (when none is active)
@@ -36,7 +36,7 @@ var worldEventKinds = []worldEvent{
 	{Kind: "tempest", Name: "a Storm of Fate", Desc: "the gods meddle far more often"},
 }
 
-// WorldEventView is the dashboard's read-only view of an active world event.
+// WorldEventView is a read-only view of an active world event.
 type WorldEventView struct {
 	Name string `json:"name"`
 	Desc string `json:"desc"`

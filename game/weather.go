@@ -44,7 +44,7 @@ var biomeWeather = map[string][]string{
 	"plains":   {"clear", "rain", "storm"},
 }
 
-// WeatherView is the dashboard's read-only view of the sky.
+// WeatherView is a read-only view of the sky.
 type WeatherView struct {
 	Biome string `json:"biome"`
 	Kind  string `json:"kind"`

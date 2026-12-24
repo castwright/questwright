@@ -10,8 +10,8 @@ import (
 
 // Feats are one-time achievements — milestones a character crosses exactly once
 // (first kill, first boss, 1000 gold, …). They're stored as a bitmask in the
-// "feats" sheet field, announced the moment they're earned, and badged on the
-// dashboard. Purely additive: existing characters earn theirs as they next cross
+// "feats" sheet field, announced the moment they're earned, and shown on the
+// hero sheet. Purely additive: existing characters earn theirs as they next cross
 // a threshold.
 
 type featDef struct {

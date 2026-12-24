@@ -120,7 +120,7 @@ func (m *Manager) perkCmd(ctx context.Context, nick, key string, fields []string
 		gname, p.name, lvl+1, p.max, cost, p.desc, vault)
 }
 
-// perkSummary renders a guild's bought perks for !rpg guild / the dashboard.
+// perkSummary renders a guild's bought perks for !rpg guild / the Hall of Fame.
 func perkSummary(perks map[string]int64) string {
 	if len(perks) == 0 {
 		return ""
@@ -137,7 +137,7 @@ func perkSummary(perks map[string]int64) string {
 	return " · perks: " + strings.Join(parts, ", ")
 }
 
-// GuildPerks lists every perk and what it does, for help and the dashboard.
+// GuildPerks lists every perk and what it does, for help.
 func GuildPerks() []HelpItem {
 	out := make([]HelpItem, 0, len(guildPerkList))
 	for _, p := range guildPerkList {

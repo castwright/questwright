@@ -14,7 +14,7 @@ import "strings"
 type affixDef struct {
 	bit  int64
 	name string // shown on the item
-	desc string // shown in help / on the dashboard
+	desc string // shown in help
 }
 
 // affixList, in display order. Bits are stable — append new affixes, never reorder.
@@ -154,7 +154,7 @@ func affixesOf(sheet map[string]int64) affixMods {
 	return am
 }
 
-// Affixes lists every affix and what it does, for help and the dashboard.
+// Affixes lists every affix and what it does, for help.
 func Affixes() []HelpItem {
 	out := make([]HelpItem, 0, len(affixList))
 	for _, a := range affixList {
