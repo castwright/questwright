@@ -54,8 +54,9 @@ With `enrollment: invite`, a streamer needs a code from you. Make them at
 - **It's per streamer, not per channel.** Someone who's already in can add their
   YouTube without asking you again. Someone who's left needs a new code.
 
-`open` lets in anyone with a channel. There's no approval step and no way to ban
-someone, so think twice before putting that on the internet.
+`open` lets in anyone with a channel. There's no approval step, and no page for
+taking a streamer out yourself yet, so think twice before putting that on the
+internet.
 
 ### Limits
 
@@ -84,8 +85,9 @@ you've got everything but the [secrets key](self-hosting.md#the-secrets-key). Lo
 the key and **every streamer has to connect again**, which is a lot of messages to
 send. Keep a copy, somewhere other than the backups.
 
-Restoring an old backup brings back streamers who've left since. Their grants were
-revoked, so nothing plays there, but take them out by hand if you can.
+Restoring an old backup brings back streamers who've left since. Their access was
+cancelled when they left, so the game can't hear them, but their channel stays on
+the list until they take it out again.
 
 ### Who owns a channel
 
@@ -166,4 +168,4 @@ If the platform couldn't be reached, the page says so. You can always cancel acc
 there yourself: [Twitch](https://www.twitch.tv/settings/connections),
 [Google](https://myaccount.google.com/permissions) or
 [Kick](https://kick.com/settings/connections). On Google that ends everything you've
-allowed this server to do, your sign-in included. You can just sign in again.
+allowed this server to do, not just the channel.
