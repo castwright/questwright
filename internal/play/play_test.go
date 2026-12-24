@@ -127,47 +127,6 @@ func TestFooterPages(t *testing.T) {
 	}
 }
 
-// Whatever art is in place has to cover everything the game can show.
-func TestManifestCoversTheGame(t *testing.T) {
-	var m struct {
-		Sprites map[string]sprite
-		Biomes  map[string]struct {
-			Ground string
-			Props  []string
-			Sky    []string
-			Ridge  string
-		}
-	}
-	data, err := fs.ReadFile(embedded, "static/sprites/manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatal(err)
-	}
-	need := []string{"hero/adventurer", "town", "boss", "tombstone"}
-	for _, c := range game.Classes() {
-		need = append(need, "hero/"+c.Name)
-	}
-	for _, p := range game.Pets() {
-		need = append(need, "pet/"+p.Name)
-	}
-	hex := regexp.MustCompile(`^#[0-9a-f]{6}$`)
-	for _, b := range append(game.Biomes(), "dungeon") {
-		biome, ok := m.Biomes[b]
-		if !ok || len(biome.Props) == 0 || len(biome.Sky) != 2 || !hex.MatchString(biome.Ridge) {
-			t.Errorf("biome %s is missing or incomplete: %+v", b, biome)
-		}
-		need = append(append(need, biome.Ground), biome.Props...)
-	}
-	for _, n := range need {
-		if _, ok := m.Sprites[n]; !ok {
-			t.Errorf("no sprite %q", n)
-		}
-	}
-	inBounds(t, "static/sprites/", m.Sprites)
-}
-
 type sprite struct {
 	Image              string
 	X, Y, W, H, Frames int
@@ -197,8 +156,8 @@ func inBounds(t *testing.T, dir string, sprites map[string]sprite) {
 	}
 }
 
-// The top-down view can draw anyone, anywhere, fighting anything in the game.
-func TestTopdownCoversTheGame(t *testing.T) {
+// Whatever art is in place can draw anyone, anywhere, fighting anything in the game.
+func TestManifestCoversTheGame(t *testing.T) {
 	var m struct {
 		Sprites         map[string]sprite
 		Foes, Backdrops map[string]string
