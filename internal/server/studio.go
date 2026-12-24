@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
+	"time"
+
+	"golang.org/x/oauth2"
 
 	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/internal/studio"
 )
 
@@ -186,4 +191,52 @@ func (n studioNet) Grant(ctx context.Context, adapter, name string) (connections
 	}
 	t, _, err := n.vault.Get(ctx, connections.ChannelKey(adapter, name))
 	return t, err
+}
+
+// UsesYouTube looks at every grant from a YouTube channel's owner that we could
+// still use, on any adapter. A channel's is kept under its ID. For a bot's, and a
+// world's from before each channel had its own, only YouTube knows whose they are.
+func (n studioNet) UsesYouTube(ctx context.Context, channelID string) (bool, error) {
+	for _, a := range n.cfg.Adapters {
+		if a.Type != "youtube" {
+			continue
+		}
+		if _, ok, err := n.vault.Get(ctx, connections.ChannelKey(a.Name, channelID)); err != nil || ok {
+			return ok, err
+		}
+		keys := []string{connections.BotKey(a.Name)}
+		for _, w := range n.cfg.Worlds {
+			if slices.ContainsFunc(w.Channels, func(b ChannelBinding) bool { return b.Network == a.Name }) {
+				keys = append(keys, connections.WorldKey(w.ID, a.Name))
+			}
+		}
+		for _, key := range keys {
+			id, err := n.youTubeOf(ctx, a.Name, key)
+			if err != nil {
+				return false, fmt.Errorf("%s: %w", key, err)
+			}
+			if id == channelID {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// youTubeOf is the channel the grant at key is from, or "" if there's no grant
+// there that works.
+func (n studioNet) youTubeOf(ctx context.Context, adapter, key string) (string, error) {
+	var who login.Person
+	src, err := n.grant(ctx, adapter, key)
+	if err == nil {
+		var tok *oauth2.Token
+		if tok, err = src.Token(); err == nil {
+			asks := login.Provider{Type: "youtube", Platform: login.Platform{APIURL: n.providers[adapter].Endpoint.APIURL}}
+			who, err = asks.WhoAmI(ctx, &http.Client{Timeout: 10 * time.Second}, tok)
+		}
+	}
+	if errors.Is(err, connections.ErrReconnect) || errors.Is(err, login.ErrNoChannel) {
+		return "", nil
+	}
+	return who.ID, err
 }

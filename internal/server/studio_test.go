@@ -93,6 +93,14 @@ func newPlatforms(t *testing.T) *platforms {
 	})
 	mux.HandleFunc("GET /youtube/youtube/v3/channels", func(w http.ResponseWriter, r *http.Request) {
 		id, name := who(r)
+		switch id {
+		case "none":
+			_, _ = io.WriteString(w, `{}`)
+			return
+		case "broken":
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"items":[{"id":%q,"snippet":{"title":%q}}]}`, id, name)
 	})
 	mux.HandleFunc("GET /kick/public/v1/users", func(w http.ResponseWriter, r *http.Request) {
@@ -228,7 +236,7 @@ func newStudio(t *testing.T, tweaks ...func(*Config)) *studioRig {
 
 func (r *studioRig) start() error {
 	n := &network{net: newFake(), tw: &rebinder{fakeAdapter: newFake()}}
-	types := fakeTypes(map[string]*fakeAdapter{"net": n.net, "yt": newFake(), "ki": newFake()})
+	types := fakeTypes(map[string]*fakeAdapter{"net": n.net, "yt": newFake(), "yt2": newFake(), "ki": newFake()})
 	types["youtube"], types["kick"] = types["fake"], types["fake"]
 	types["twitch"] = func(string, func(any) error, *slog.Logger) (adapter.Adapter, error) { return n.tw, nil }
 	var err error
@@ -1363,4 +1371,68 @@ func TestStudioGivesUpOnRevoking(t *testing.T) {
 	defer stop()
 	go r.studio.Run(ctx)
 	r.owes(0)
+}
+
+// Google cancels everything a channel's owner allowed this server, not just the
+// one grant. So while something else here plays or talks as that channel, leaving
+// doesn't ask it to.
+func TestStudioLeavingSparesWhatElseUsesTheChannel(t *testing.T) {
+	const tube, other = "UCannieannieannieanniean", "UCbotbotbotbotbotbotbotbo"
+	person := func(id string) connections.Token {
+		return connections.Token{AccessToken: "youtube/" + id + "/X/0", TokenType: "bearer", Expiry: time.Now().Add(time.Hour)}
+	}
+	config := func(channel string) func(*Config) {
+		return func(c *Config) {
+			c.Adapters = append(c.Adapters, AdapterConfig{Name: "yt2", Type: "youtube"})
+			c.Worlds[0].Channels = append(c.Worlds[0].Channels, ChannelBinding{Network: "yt2", Channel: channel})
+		}
+	}
+	for name, tc := range map[string]struct {
+		tweak func(*Config)
+		key   string // where the other grant is
+		grant connections.Token
+		says  string
+		asked bool // Google, to cancel
+		owes  int
+	}{
+		"a stranger, and no bot":        {says: "We've told YouTube", asked: true},
+		"a stranger":                    {key: connections.BotKey("yt"), grant: person(other), says: "We've told YouTube", asked: true},
+		"the bot's own channel":         {key: connections.BotKey("yt"), grant: person(tube), says: "uses the same YouTube channel"},
+		"another adapter's bot":         {tweak: config(other), key: connections.BotKey("yt2"), grant: person(tube), says: "uses the same YouTube channel"},
+		"another adapter's channel":     {tweak: config(tube), key: connections.ChannelKey("yt2", tube), grant: person(tube), says: "uses the same YouTube channel"},
+		"a config world's older grant":  {tweak: config(tube), key: connections.WorldKey("default", "yt2"), grant: person(tube), says: "uses the same YouTube channel"},
+		"a bot that needs reconnecting": {key: connections.BotKey("yt"), grant: connections.Token{AccessToken: "gone", Expiry: time.Now().Add(-time.Hour)}, says: "We've told YouTube", asked: true},
+		"a bot with no channel":         {key: connections.BotKey("yt"), grant: person("none"), says: "We've told YouTube", asked: true},
+		"no telling whose the bot is":   {key: connections.BotKey("yt"), grant: person("broken"), says: "do that yourself", owes: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tweak := func(c *Config) {
+				c.Network.Enrollment = "open"
+				if tc.tweak != nil {
+					tc.tweak(c)
+				}
+			}
+			r := newStudio(t, tweak)
+			ann := r.browser().signIn("youtube", tube+" AnnTube").mustConnect("youtube", tube+" AnnTube", "shared", "")
+			if tc.key != "" {
+				must(t, r.vault.Put(t.Context(), tc.key, tc.grant))
+			}
+			p := ann.post("/studio/leave", "platform", "youtube", "channel", tube)
+			if p.code != http.StatusOK || !strings.Contains(html.UnescapeString(p.body), tc.says) || !strings.Contains(p.body, "https://myaccount.google.com/permissions") {
+				t.Errorf("leaving = %d %s", p.code, text(p.body))
+			}
+			if got := r.at.revocations(); (len(got) > 0) != tc.asked {
+				t.Errorf("Google was asked to cancel %v", got)
+			}
+			r.owes(tc.owes)
+			if _, has, _ := r.vault.Get(t.Context(), connections.ChannelKey("yt", tube)); has {
+				t.Error("ann's own grant is still here")
+			}
+			if tc.key != "" {
+				if _, has, _ := r.vault.Get(t.Context(), tc.key); !has {
+					t.Error("the other grant went")
+				}
+			}
+		})
+	}
 }

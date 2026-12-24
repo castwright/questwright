@@ -56,41 +56,72 @@ func (s *Service) owing(which func(owed) bool) []owed {
 	return ws
 }
 
-// cancel has the platforms take grants back, and reports whether they all did. If
-// ctx is a request's, take the cancelling off it first: the browser may be gone.
-func (s *Service) cancel(ctx context.Context, ws []owed) bool {
+// outcome is what came of asking a platform to cancel a grant.
+type outcome int
+
+const (
+	refused   outcome = iota // or it couldn't be asked. Try again later
+	cancelled                // it's done
+	spared                   // it'd have cancelled something else here too, so we didn't ask
+)
+
+// cancel has the platforms take grants back, and says how each of them went, by
+// owed.ID. If ctx is a request's, take the cancelling off it first: the browser
+// may be gone.
+func (s *Service) cancel(ctx context.Context, ws []owed) map[string]outcome {
+	went := map[string]outcome{}
 	if len(ws) == 0 {
-		return true
+		return went
 	}
-	done := map[string]bool{}
 	for _, w := range ws {
-		done[w.ID] = s.cancelOne(ctx, w)
+		went[w.ID] = s.cancelOne(ctx, w)
 		s.cancels.end(w.Channel.ident())
 	}
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
 	defer stop()
-	if err := s.crossOff(ctx, ws, done); err != nil {
+	if err := s.crossOff(ctx, ws, went); err != nil {
 		s.c.Log.Warn("studio: couldn't note which grants were cancelled; asking the platform again later", "err", err)
 	}
-	return !slices.ContainsFunc(ws, func(w owed) bool { return !done[w.ID] })
+	return went
 }
 
-func (s *Service) cancelOne(ctx context.Context, w owed) bool {
+func (s *Service) cancelOne(ctx context.Context, w owed) outcome {
+	log := s.c.Log.With("platform", w.Channel.Platform, "channel", w.Channel.Name)
 	var t connections.Token
 	plain, err := s.sealer.Open(w.Grant, owedLabel)
 	if err == nil {
 		err = json.Unmarshal(plain, &t)
 	}
 	if err != nil {
-		s.c.Log.Warn("studio: a grant to cancel can't be read", "platform", w.Channel.Platform, "channel", w.Channel.Name, "err", err)
-		return false
+		log.Warn("studio: a grant to cancel can't be read", "err", err)
+		return refused
 	}
 	p, ok := s.platform(w.Channel.Platform)
-	return ok && s.revoke(ctx, p, t)
+	if !ok {
+		return refused
+	}
+	if p.Type == "youtube" {
+		// Google cancels everything this person allowed us, not just the one grant.
+		ctx, stop := context.WithTimeout(ctx, revokeTimeout)
+		used, err := s.c.Net.UsesYouTube(ctx, w.Channel.ID)
+		stop()
+		switch {
+		case err != nil:
+			log.Warn("studio: can't tell if something else here uses this channel, so its grant isn't cancelled yet", "err", err)
+			return refused
+		case used:
+			log.Info("studio: something else here uses this channel, so Google wasn't asked to cancel its grant")
+			return spared
+		}
+	}
+	if !s.revoke(ctx, p, t) {
+		return refused
+	}
+	return cancelled
 }
 
 // crossOff forgets the ones that are done, and the ones that never will be.
-func (s *Service) crossOff(ctx context.Context, ws []owed, done map[string]bool) error {
+func (s *Service) crossOff(ctx context.Context, ws []owed, went map[string]outcome) error {
 	free, err := s.lock(ctx)
 	if err != nil {
 		return err
@@ -105,7 +136,7 @@ func (s *Service) crossOff(ctx context.Context, ws []owed, done map[string]bool)
 			continue
 		}
 		delete(s.taken, w.ID)
-		if done[w.ID] {
+		if went[w.ID] != refused {
 			continue
 		}
 		s.tried[w.ID] = true

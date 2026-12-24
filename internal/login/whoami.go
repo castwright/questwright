@@ -18,6 +18,9 @@ func (s *Service) whoami(ctx context.Context, p Provider, tok *oauth2.Token) (id
 	return who.ID, who.Display, err
 }
 
+// ErrNoChannel is a Google account that never made a YouTube channel.
+var ErrNoChannel = errors.New("that Google account has no YouTube channel")
+
 // Person is who a platform says a token belongs to.
 type Person struct {
 	ID      string // the stable user ID the platform's chat carries: on YouTube, the channel ID
@@ -86,7 +89,7 @@ func (p Provider) WhoAmI(ctx context.Context, client *http.Client, tok *oauth2.T
 			return Person{}, err
 		}
 		if len(out.Items) == 0 {
-			return Person{}, errors.New("that Google account has no YouTube channel")
+			return Person{}, ErrNoChannel
 		}
 		return Person{ID: out.Items[0].ID, Display: out.Items[0].Snippet.Title, Channel: out.Items[0].ID}, nil
 	case "kick":

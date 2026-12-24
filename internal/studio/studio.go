@@ -95,6 +95,9 @@ type Network interface {
 	PutGrant(ctx context.Context, adapter, name string, t connections.Token) error
 	Grant(ctx context.Context, adapter, name string) (connections.Token, error) // as it's stored: it may have run out
 	DeleteGrant(ctx context.Context, adapter, name string) error
+	// UsesYouTube reports whether the server holds any grant from this YouTube
+	// channel: a bot's, or for playing there. It's an error if it can't tell.
+	UsesYouTube(ctx context.Context, channelID string) (bool, error)
 
 	NewStreamToken(ctx context.Context, world, acct string) (string, error)
 	DeleteStreamToken(ctx context.Context, world, acct string) error
@@ -532,7 +535,6 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) b
 }
 
 func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Session) error {
-	var gone []Channel
 	var grants []owed
 	err := s.inTurn(r.Context(), func(ctx context.Context) error {
 		h := s.holds(ctx, sess.Account)
@@ -548,38 +550,34 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 			if len(grants) == 0 {
 				return notYours
 			}
-			gone = []Channel{grants[0].Channel}
 			return nil
 		}
-		gone = h.channels[i : i+1]
 		var err error
-		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, gone, false)
+		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, h.channels[i:i+1], false)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.left(w, gone, s.cancel(context.WithoutCancel(r.Context()), grants))
+	s.left(w, grants, s.cancel(context.WithoutCancel(r.Context()), grants))
 	return nil
 }
 
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
-	var gone []Channel
 	var grants []owed
 	err := s.inTurn(r.Context(), func(ctx context.Context) error {
 		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
 		if !ok {
 			return notYours
 		}
-		gone = world.Channels
 		var err error
-		grants, err = s.takeOut(ctx, sess.Account, world.ID, gone, true)
+		grants, err = s.takeOut(ctx, sess.Account, world.ID, world.Channels, true)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.left(w, gone, s.cancel(context.WithoutCancel(r.Context()), grants))
+	s.left(w, grants, s.cancel(context.WithoutCancel(r.Context()), grants))
 	return nil
 }
 

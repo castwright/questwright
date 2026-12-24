@@ -473,7 +473,11 @@ func (a *Adapter) sendLoop(ctx context.Context) {
 				return
 			}
 			if err := lc.sender.insert(ctx, lc.id, clip(m.text)); err != nil && ctx.Err() == nil {
-				a.log.Warn("reply failed", "channel", m.channel, "err", err)
+				why := "reply failed"
+				if noGood(err) {
+					why = "reply failed: the account that replies there has lost its access; connect it again at /connect"
+				}
+				a.log.Warn(why, "channel", m.channel, "err", err)
 			}
 		}
 	}
