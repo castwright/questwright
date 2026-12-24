@@ -13,8 +13,13 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// ErrNoChannel is the one failed lookup that trying again won't fix.
-var ErrNoChannel = errors.New("that Google account has no YouTube channel")
+// NoChannel is a lookup that worked, and found the account has no channel. Trying
+// again won't fix that, so it's worded for whoever signed in.
+type NoChannel string
+
+func (e NoChannel) Error() string { return string(e) }
+
+const errNoChannel = NoChannel("that Google account has no YouTube channel")
 
 func (s *Service) whoami(ctx context.Context, p Provider, tok *oauth2.Token) (id, display string, err error) {
 	who, err := p.WhoAmI(ctx, s.client, tok)
@@ -47,7 +52,7 @@ func (p Provider) ChannelOwner(ctx context.Context, client *http.Client, tok *oa
 			return Person{}, err
 		}
 		if len(out.Data) != 1 || out.Data[0].ID.String() != who.ID {
-			return Person{}, errors.New("that account has no channel of its own")
+			return Person{}, NoChannel("that account has no channel of its own")
 		}
 		who.Channel = strings.ToLower(out.Data[0].Slug)
 	}
@@ -89,7 +94,7 @@ func (p Provider) WhoAmI(ctx context.Context, client *http.Client, tok *oauth2.T
 			return Person{}, err
 		}
 		if len(out.Items) == 0 {
-			return Person{}, ErrNoChannel
+			return Person{}, errNoChannel
 		}
 		return Person{ID: out.Items[0].ID, Display: out.Items[0].Snippet.Title, Channel: out.Items[0].ID}, nil
 	case "kick":

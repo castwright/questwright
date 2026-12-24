@@ -100,7 +100,7 @@ type Network interface {
 	// channel: a bot's, or for playing there. It's an error if it can't tell.
 	UsesYouTube(ctx context.Context, channelID string) (bool, error)
 
-	NewStreamToken(ctx context.Context, world, acct string) (string, error)
+	NewStreamToken(ctx context.Context, world, acct string) (string, error) // ErrNobody if there's nobody on acct
 	DeleteStreamToken(ctx context.Context, world, acct string) error
 	HasStreamToken(ctx context.Context, world, acct string) (made time.Time, ok bool)
 }
@@ -370,6 +370,9 @@ func (s *Service) inTurn(ctx context.Context, change func(ctx context.Context) e
 	return change(ctx)
 }
 
+// ErrNobody is an account with no identities left on it.
+var ErrNobody = errors.New("nobody's on that account")
+
 // inTurnFor is inTurn for what somebody signed in asked for. They may have been
 // unlinked from the account since their request came in, or while it waited.
 func (s *Service) inTurnFor(ctx context.Context, sess login.Session, change func(ctx context.Context) error) error {
@@ -493,7 +496,12 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.c.Log.Warn("studio: asking whose channel it is failed", "platform", p.Type, "err", err)
 		s.discard(ctx, p, "", grant)
-		s.fail(w, &problem{status: http.StatusBadGateway, title: "Nothing connected", detail: "Couldn't tell which " + login.Title(p.Type) + " channel is yours: " + err.Error() + "."})
+		detail := "Couldn't tell which " + login.Title(p.Type) + " channel is yours. Try again."
+		var none login.NoChannel
+		if errors.As(err, &none) {
+			detail = "Couldn't tell which " + login.Title(p.Type) + " channel is yours: " + none.Error() + "."
+		}
+		s.fail(w, &problem{status: http.StatusBadGateway, title: "Nothing connected", detail: detail})
 		return
 	}
 	c := Channel{Adapter: p.Adapter, Platform: p.Type, Name: who.Channel, ID: who.ID, Title: who.Display}
@@ -639,6 +647,9 @@ func (s *Service) token(w http.ResponseWriter, r *http.Request, sess login.Sessi
 			return notYours
 		}
 		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account)
+		if errors.Is(err, ErrNobody) {
+			return signedInDifferently
+		}
 		if err == nil && !s.c.Login.Still(ctx, sess) {
 			// Unlinked just now. If that was before the token was made, nothing else revokes it.
 			return cmp.Or(s.c.Net.DeleteStreamToken(ctx, world, sess.Account), error(signedInDifferently))

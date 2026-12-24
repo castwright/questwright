@@ -113,11 +113,15 @@ func (m *Manager) book() *guildBook {
 func (m *Manager) guildOf(key string) *guild {
 	m.gmu.Lock()
 	defer m.gmu.Unlock()
+	return m.guildWith(key)
+}
+
+// guildWith is guildOf for callers who hold gmu. Look again with it before
+// touching a vault: they may have left since, and taken the guild with them.
+func (m *Manager) guildWith(key string) *guild {
 	for _, g := range m.book().Guilds {
-		for _, member := range g.Members {
-			if member == key {
-				return g
-			}
+		if slices.Contains(g.Members, key) {
+			return g
 		}
 	}
 	return nil
@@ -374,8 +378,7 @@ func (m *Manager) guildLeave(ctx context.Context, nick, key string) string {
 }
 
 func (m *Manager) guildDeposit(ctx context.Context, nick, key string, fields []string) string {
-	g := m.guildOf(key)
-	if g == nil {
+	if m.guildOf(key) == nil {
 		return nick + " belongs to no guild."
 	}
 	if len(fields) < 4 {
@@ -391,11 +394,16 @@ func (m *Manager) guildDeposit(ctx context.Context, nick, key string, fields []s
 	if sheet["gold"] < amt {
 		return fmt.Sprintf("%s has only %dg.", nick, sheet["gold"])
 	}
-	_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", -amt)
 	m.gmu.Lock()
+	g := m.guildWith(key)
+	if g == nil {
+		m.gmu.Unlock()
+		return nick + " belongs to no guild."
+	}
 	g.Vault += amt
 	name, vault := g.Name, g.Vault
 	m.gmu.Unlock()
+	_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", -amt)
 	m.saveGuilds(ctx)
 	return fmt.Sprintf("🛡 %s gives %dg to %s — the vault holds %dg.", nick, amt, name, vault)
 }

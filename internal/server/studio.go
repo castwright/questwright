@@ -235,7 +235,8 @@ func (n studioNet) youTubeOf(ctx context.Context, adapter, key string) (string, 
 			who, err = asks.WhoAmI(ctx, &http.Client{Timeout: 10 * time.Second}, tok)
 		}
 	}
-	if errors.Is(err, connections.ErrReconnect) || errors.Is(err, login.ErrNoChannel) {
+	var none login.NoChannel
+	if errors.Is(err, connections.ErrReconnect) || errors.As(err, &none) {
 		return "", nil
 	}
 	return who.ID, err

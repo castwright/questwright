@@ -93,11 +93,15 @@ type Manager struct {
 	gmu    sync.Mutex
 	guilds *guildBook // every guild in the realm
 
-	// smu is held to spend a hero's gold or potions, or change their items, from
-	// looking at what they have until it's all written. Two linked chats can send
-	// one hero's commands at once, and a tick hands out loot meanwhile. Take it
-	// before gmu, and don't say anything while holding it.
+	// smu is held to spend a hero's gold or potions, change their items or level,
+	// or wipe them, from looking at what they have until it's all written. Two
+	// linked chats can send one hero's commands at once, and a tick hands out loot
+	// meanwhile. Take it before gmu, and don't say anything while holding it.
 	smu sync.Mutex
+
+	// fmu is held to add a feat to the ones a hero has. Feats are earned all over,
+	// so take it last, and take nothing else while holding it.
+	fmu sync.Mutex
 
 	rmu sync.Mutex
 	rng *rand.Rand
@@ -747,10 +751,7 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 		if !ok {
 			return
 		}
-		sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
-		_, _ = m.store.ZIncr(ctx, boardKey(), pkey, lvl-sheet["level"]) // keep the board in sync
-		_ = m.store.HSet(ctx, sheetKey(pkey), "level", lvl)
-		_ = m.store.HSet(ctx, sheetKey(pkey), "ttl", m.ttlFor(lvl))
+		m.setLevel(ctx, pkey, lvl)
 		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("✨ %s is now level %d.", fields[2], lvl))
 
 	case "gold":
@@ -772,6 +773,16 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 	}
 }
 
+// setLevel puts a hero at the start of a level.
+func (m *Manager) setLevel(ctx context.Context, key string, level int64) {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	_, _ = m.store.ZIncr(ctx, boardKey(), key, level-sheet["level"]) // keep the board in sync
+	_ = m.store.HSet(ctx, sheetKey(key), "level", level)
+	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlFor(level))
+}
+
 // adjustGold adds amt to a hero's gold, or takes what there is of it, and
 // returns what they have now.
 func (m *Manager) adjustGold(ctx context.Context, key string, amt int64) int64 {
@@ -787,10 +798,12 @@ func (m *Manager) adjustGold(ctx context.Context, key string, amt int64) int64 {
 // wipeChar erases a single character: everything kept under its key, its place
 // on the leaderboard and in its guild, plus any online presence.
 func (m *Manager) wipeChar(ctx context.Context, key string) {
+	m.smu.Lock() // or what they're in the middle of buying outlives them
 	m.eraseHero(ctx, key)
 	m.dropFromGuild(ctx, key)
 	_ = m.store.ZRem(ctx, boardKey(), key)
 	_ = m.store.ZRem(ctx, retiredKey(), key)
+	m.smu.Unlock()
 	m.dropHero(key)
 }
 
@@ -859,6 +872,7 @@ func ReadHeroLevel(ctx context.Context, st store.Store, key string) (level int64
 
 // wipeAll erases every character and clears the active quest. Returns the count.
 func (m *Manager) wipeAll(ctx context.Context) int {
+	m.smu.Lock()
 	top, _ := m.store.ZTop(ctx, boardKey(), 100000)
 	retired, _ := m.store.ZTop(ctx, retiredKey(), 100000)
 	for _, e := range slices.Concat(top, retired) {
@@ -871,6 +885,7 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	m.gmu.Lock()
 	m.guilds = nil
 	m.gmu.Unlock()
+	m.smu.Unlock()
 	m.qmu.Lock()
 	m.quest = nil
 	m.qmu.Unlock()
@@ -1090,7 +1105,6 @@ func (m *Manager) Tick() {
 	step = step * fellowshipPct(len(roster)) / 100 // idling together speeds everyone up
 	for _, p := range roster {
 		ctx := context.Background()
-		key := sheetKey(p.key)
 		if m.inDungeon(ctx, p.key) {
 			m.dungeonTick(ctx, p) // delving: push into the next room instead of roaming
 		} else {
@@ -1102,23 +1116,10 @@ func (m *Manager) Tick() {
 			continue // downed and recovering — no progress this tick
 		}
 		pstep := step * (m.guildPct(p.key, roster) + m.guildSwiftness(p.key)) / 100 // guildmates + vault perks
-		ttl, err := m.store.HIncr(ctx, key, "ttl", -pstep)
-		if err != nil {
+		lvl, ok := m.advance(ctx, p.key, pstep)
+		if !ok {
 			continue
 		}
-		if ttl > 0 {
-			continue
-		}
-		lvl, err := m.store.HIncr(ctx, key, "level", 1)
-		if err != nil {
-			continue
-		}
-		reb := int64(0)
-		if s, _ := m.store.HGetAll(ctx, key); s != nil {
-			reb = s["reb"]
-		}
-		_ = m.store.HSet(ctx, key, "ttl", m.ttlForReb(lvl, reb))
-		m.rank(ctx, p.key, lvl)
 		m.drama(p.network, p.channel, "✨ %s has attained level %d! the idle is strong with this one.", p, lvl)
 		m.publish(Event{Kind: EventLevel, Hero: p.key, Level: lvl})
 		m.findItem(ctx, p, lvl)
@@ -1127,6 +1128,25 @@ func (m *Manager) Tick() {
 	for _, p := range roster { // every online sheet moved this tick
 		m.publish(Event{Kind: EventHero, Hero: p.key})
 	}
+}
+
+// advance takes secs off a hero's time to level. When that runs out they gain a
+// level, and it returns the new one.
+func (m *Manager) advance(ctx context.Context, key string, secs int64) (level int64, ok bool) {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	ttl, err := m.store.HIncr(ctx, sheetKey(key), "ttl", -secs)
+	if err != nil || ttl > 0 {
+		return 0, false
+	}
+	level, err = m.store.HIncr(ctx, sheetKey(key), "level", 1)
+	if err != nil {
+		return 0, false
+	}
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlForReb(level, sheet["reb"]))
+	m.rank(ctx, key, level)
+	return level, true
 }
 
 const battleSec = 8 // seconds-per-level swing in a fight
@@ -1323,7 +1343,6 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 		return false // the find isn't an upgrade
 	}
 
-	m.recordFind(ctx, p.key, rarityName(rIdx))
 	label := rarityName(rIdx)
 	out := fmt.Sprintf(" found %s %s level %d %s", article(label), label, found, slot)
 	if name != "" {
@@ -1374,6 +1393,7 @@ func (m *Manager) equipFind(ctx context.Context, key, slot string, found, rIdx i
 	} else {
 		_ = m.store.Del(ctx, nameKey(key, slot)) // clear any prior name on replace
 	}
+	m.recordFind(ctx, key, rarityName(rIdx))
 	return afx, name, scrap, true
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/studio"
 	"github.com/castwright/questwright/store"
 )
 
@@ -125,7 +126,7 @@ func (s *Server) NewStreamToken(ctx context.Context, world, acct string) (string
 	}
 	on := s.people.Identities(ctx, acct)
 	if len(on) == 0 {
-		return "", fmt.Errorf("nobody's on account %s", acct)
+		return "", studio.ErrNobody // it was merged away, or emptied, just now
 	}
 	token := "qws_" + rand.Text()
 	err := s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken {

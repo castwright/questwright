@@ -394,7 +394,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Warn("login: who-am-I failed", "platform", st.Platform, "err", err)
 		detail := "Couldn't read your " + st.Platform + " account. Try again."
-		if errors.Is(err, ErrNoChannel) {
+		if errors.Is(err, errNoChannel) {
 			detail = "That Google account has no YouTube channel. Sign in with one that does."
 		}
 		s.message(w, http.StatusBadGateway, "Sign-in failed", detail)

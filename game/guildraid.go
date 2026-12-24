@@ -74,6 +74,10 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 		LastPct:  100,
 	}
 	m.gmu.Lock()
+	if m.guildWith(key) != g {
+		m.gmu.Unlock()
+		return nick + " has just left " + gname + "."
+	}
 	if why := cantRaid(g); why != "" { // another member got there first
 		m.gmu.Unlock()
 		return why

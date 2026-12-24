@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/castwright/questwright/account"
+	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/store"
 )
 
@@ -251,3 +252,41 @@ func TestNoWayBackInWhileBeingUnlinked(t *testing.T) {
 		})
 	}
 }
+
+// Whoever knows the account's password can come back, so the page has to say.
+func TestWebUnlinkMentionsThePassword(t *testing.T) {
+	h := newHarness(t)
+	h.idp.add("tw", user{"1234", "Bob"})
+	h.idp.add("dc", user{"99", "Bobd"})
+	h.accts = account.New(h.svc.store, &quiet{}, h.svc.log)
+	h.accts.SetNetworkType("tw", "twitch")
+	h.svc.accts = h.accts
+	h.accts.Handle(chat.Message{Network: "tw", Nick: "bob", Account: "1234", Text: "!register bobby hunter2", Private: true})
+	c := browser(t)
+	h.signIn(c, "twitch", "tw", "").Body.Close()
+	h.signIn(c, "discord", "dc", "").Body.Close()
+	ask := func() string {
+		_, body := h.read(h.post(c, "/login/unlink", h.me(c).CSRF, url.Values{"id": {"discord|99"}}))
+		return body
+	}
+	const says = "!link bobby &lt;password&gt;"
+	if body := ask(); !strings.Contains(body, says) {
+		t.Errorf("the page doesn't say %q: %s", says, body)
+	}
+
+	form := h.asked(c, "discord|99")
+	if err := h.svc.store.Del(t.Context(), "acct:pw:bobby"); err != nil {
+		t.Fatal(err)
+	}
+	if body := ask(); strings.Contains(body, "password") {
+		t.Errorf("there's no password: %s", body)
+	}
+	if code, body := h.read(h.post(c, "/login/unlink", h.me(c).CSRF, form)); code != http.StatusConflict || !strings.Contains(body, "Something changed") {
+		t.Errorf("confirming a page that said otherwise = %d %s", code, body)
+	}
+}
+
+type quiet struct{}
+
+func (quiet) Say(_, _, _ string)    {}
+func (quiet) Action(_, _, _ string) {}

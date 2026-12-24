@@ -25,6 +25,7 @@ var unlinkPage = template.Must(template.New("unlink").Funcs(template.FuncMap{"ti
 {{if .SignsIn}}{{if .Plan.EndsSessions}}<li>Browsers signed in with it are signed out{{if .Here}}, this one included{{end}}.</li>
 {{else}}<li>Browsers signed in with it stay signed in{{if .Here}}, this one included{{end}}, but on its own account and not this one.</li>{{end}}{{end}}
 {{if .Old}}<li>This browser is signed out: it signed in too long ago to tell which account it used.</li>{{end}}
+{{if .Plan.Password}}<li>This account has a password. Unlinking doesn't change it, and there's no way to: whoever knows it can come back from chat with <code>!link {{.Plan.Account}} &lt;password&gt;</code>.</li>{{end}}
 </ul>
 {{if or .Runs.Channels .Runs.Worlds}}<div class="warn">
 <p><strong>What it runs here goes with it.</strong> Whoever signs in with it next runs these. You won't from this account.</p>
