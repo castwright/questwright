@@ -1,4 +1,9 @@
-# questwright
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-on-dark.svg">
+    <img src="docs/images/logo-on-light.svg" alt="questwright" width="480">
+  </picture>
+</h1>
 
 [![CI](https://github.com/castwright/questwright/actions/workflows/ci.yml/badge.svg)](https://github.com/castwright/questwright/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/castwright/questwright?display_name=tag&sort=semver)](https://github.com/castwright/questwright/releases)
