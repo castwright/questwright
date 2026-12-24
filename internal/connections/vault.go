@@ -130,10 +130,29 @@ func (v *Vault) put(ctx context.Context, key string, t Token) error {
 	return v.st.SetStr(ctx, key, seal(v.aead, plain, []byte(key)))
 }
 
+// withdrawn is what's stored where a grant was taken back. It isn't a sealed
+// value, so nothing can pass for it.
+const withdrawn = "withdrawn"
+
+// Withdraw forgets the token at key, like Delete, and remembers that it did
+// until the next Put. That's how a caller with an older grant to fall back on
+// knows not to.
+func (v *Vault) Withdraw(ctx context.Context, key string) error {
+	v.writes.Lock()
+	defer v.writes.Unlock()
+	return v.st.SetStr(ctx, key, withdrawn)
+}
+
+// Withdrawn reports whether the grant at key was withdrawn and not replaced.
+func (v *Vault) Withdrawn(ctx context.Context, key string) (bool, error) {
+	s, err := v.st.GetStr(ctx, key)
+	return s == withdrawn, err
+}
+
 // Get opens the token at key. ok is false when there's none.
 func (v *Vault) Get(ctx context.Context, key string) (t Token, ok bool, err error) {
 	sealed, err := v.st.GetStr(ctx, key)
-	if err != nil || sealed == "" {
+	if err != nil || sealed == "" || sealed == withdrawn {
 		return Token{}, false, err
 	}
 	plain, err := open(v.aead, sealed, []byte(key))

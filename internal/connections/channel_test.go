@@ -3,6 +3,9 @@ package connections
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -69,5 +72,62 @@ func TestRefreshRespectsDeleteAndReplace(t *testing.T) {
 	_, _ = ts.Token()
 	if got, _, _ := v.Get(ctx, key); got.AccessToken != "new" {
 		t.Fatalf("a refresh overwrote the new grant with %q", got.AccessToken)
+	}
+}
+
+// Shutting down, or restarting an adapter, in the middle of a refresh doesn't
+// lose the refresh token the provider just swapped. Nothing starts one after.
+func TestRefreshOutlivesItsContext(t *testing.T) {
+	prov := newFakeProvider(t)
+	prov.rotate = true
+	v, _ := newVault(t)
+	key := ChannelKey("tw", "ann")
+	stale := Token{AccessToken: "old", RefreshToken: "r", Expiry: time.Now().Add(-time.Minute)}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(v.Put(t.Context(), key, stale))
+	ctx, cancel := context.WithCancel(t.Context())
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel() // the provider has the request: the old refresh token is as good as spent
+		req, _ := http.NewRequest(http.MethodPost, prov.srv.URL+"/token", r.Body)
+		req.Header = r.Header
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer front.Close()
+	cfg := prov.oauthConfig()
+	cfg.Endpoint.TokenURL = front.URL
+	ts, err := v.TokenSource(ctx, cfg, key)
+	must(err)
+	_, _ = ts.Token()
+	got, _, err := v.Get(t.Context(), key)
+	must(err)
+	if got.RefreshToken != "ref-1" {
+		t.Fatalf("saved refresh token = %q; want the new one", got.RefreshToken)
+	}
+
+	must(v.Put(t.Context(), key, stale))
+	ts, err = v.TokenSource(context.WithoutCancel(ctx), cfg, key)
+	must(err)
+	_, err = ts.Token()
+	must(err)
+	must(v.Put(t.Context(), key, stale))
+	ctx, cancel = context.WithCancel(t.Context())
+	ts, err = v.TokenSource(ctx, cfg, key)
+	must(err)
+	cancel()
+	before := prov.refreshes.Load()
+	if _, err := ts.Token(); !errors.Is(err, context.Canceled) || prov.refreshes.Load() != before {
+		t.Errorf("a refresh began after its context ended: %v", err)
 	}
 }
