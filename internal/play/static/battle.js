@@ -7,7 +7,7 @@ const GROUPS = 4; // a long fight is shown as this many exchanges
 const RANGED = new Set(['wizard', 'ranger']);
 const INK = '#f4efde', DIM = '#a9bdb0', GOLD = '#ffd98a', HURT = '#ff9a86', HEAL = '#b8f090';
 
-const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+export const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // script turns a fight into beats: who acts, when, and where that leaves both.
 export function script(f) {

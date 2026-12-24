@@ -1,6 +1,6 @@
 // A world boss, acted out. The whole realm fights it, a tick at a time, for minutes:
 // this shows a few seconds of that, or how it ended.
-import { box, backdrop } from './battle.js';
+import { box, backdrop, upper } from './battle.js';
 import { num } from './dom.js';
 
 const BLOW = 0.62, INTRO = 1.4, OUTRO = 2.6; // seconds
@@ -22,17 +22,17 @@ export class Raid {
     this.art = sprites.foes[e.name] || sprites.foes.lord;
   }
 
-  get label() { return this.done ? this.says()[0] : `${this.f.name} is under attack`; }
+  get label() { return this.done ? this.says()[0] : `${upper(this.f.name)} is under attack`; }
 
   get over() { return this.t >= this.end + OUTRO + (this.calm ? 2 : 0); }
 
   step(dt) { this.t += dt; }
 
   says() {
-    const { f, t, end } = this;
-    if (this.done && t >= end) return f.won ? [`${f.name} is slain!`, `By ${heroes(f.players)}${f.top_name ? `. ${f.top_name} hit hardest` : ''}`] : [`${f.name} departs unbroken`, 'It ran out the clock'];
-    if (!this.done && t < INTRO && f.risen) return [`${f.name} rises!`, 'Everyone online strikes it each tick'];
-    return [f.name, this.done ? 'One last push' : 'Everyone online strikes it each tick'];
+    const { f, t, end } = this, name = upper(f.name);
+    if (this.done && t >= end) return f.won ? [`${name} is slain!`, `By ${heroes(f.players)}${f.top_name ? `. ${f.top_name} hit hardest` : ''}`] : [`${name} departs unbroken`, 'It ran out the clock'];
+    if (!this.done && t < INTRO && f.risen) return [`${name} rises!`, 'Everyone online strikes it each tick'];
+    return [name, this.done ? 'One last push' : 'Everyone online strikes it each tick'];
   }
 
   draw(view) {
