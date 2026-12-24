@@ -362,7 +362,19 @@ async function boot() {
       drawScene();
       drawPresence();
     },
-    moves(m) { scene?.moves?.(m); },
+    moves(m) {
+      const to = new Map(m.heroes.map((h) => [h.key, h]));
+      let fresh = false;
+      for (const o of state.world.online) {
+        const at = to.get(o.key);
+        if (!at) continue;
+        fresh ||= !o.x; // just joined, and this is where they've turned up
+        o.x = at.x;
+        o.y = at.y;
+      }
+      if (fresh) drawScene();
+      scene?.moves?.(m);
+    },
     boss(b) { state.world.boss = b; drawScene(); },
     reset() { refreshWorld(); refreshBoards(); },
   });
