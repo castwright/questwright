@@ -41,7 +41,7 @@ func (m *Manager) give(msg chat.Message, fields []string) {
 	}
 
 	if strings.EqualFold(fields[3], "item") {
-		m.giveItem(ctx, msg, fromKey, toKey, target, fields)
+		m.out.Say(msg.Network, msg.Channel, m.giveItem(ctx, msg.Nick, fromKey, toKey, target, fields))
 		return
 	}
 
@@ -66,26 +66,25 @@ func (m *Manager) giveGold(ctx context.Context, nick, fromKey, toKey, target str
 }
 
 // giveItem transfers a stashed item (by the giver's stash number) to the target's stash.
-func (m *Manager) giveItem(ctx context.Context, msg chat.Message, fromKey, toKey, target string, fields []string) {
+func (m *Manager) giveItem(ctx context.Context, nick, fromKey, toKey, target string, fields []string) string {
+	m.smu.Lock()
+	defer m.smu.Unlock()
 	if len(fields) < 5 {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg give <name> item <#> (the number from !rpg stash)")
-		return
+		return "usage: !rpg give <name> item <#> (the number from !rpg stash)"
 	}
 	n, err := strconv.Atoi(fields[4])
 	mine := m.readStash(ctx, fromKey)
 	if err != nil || n < 1 || n > len(mine) {
-		m.out.Say(msg.Network, msg.Channel, "no such stash item. !rpg stash to see yours.")
-		return
+		return "no such stash item. !rpg stash to see yours."
 	}
 	theirs := m.readStash(ctx, toKey)
 	if len(theirs) >= stashCap {
-		m.out.Say(msg.Network, msg.Channel, target+"'s stash is full — they can't accept it.")
-		return
+		return target + "'s stash is full — they can't accept it."
 	}
 	it := mine[n-1]
 	mine = append(mine[:n-1], mine[n:]...)
 	theirs = append(theirs, it)
 	m.writeStash(ctx, fromKey, mine)
 	m.writeStash(ctx, toKey, theirs)
-	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("🎁 %s gives %s a %s.", msg.Nick, target, stashLabel(it)))
+	return fmt.Sprintf("🎁 %s gives %s a %s.", nick, target, stashLabel(it))
 }

@@ -2,10 +2,12 @@ package game
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/store"
 )
 
@@ -37,6 +39,22 @@ type gapStore struct {
 	paying  *together // before gold is taken off anybody
 	reading *together // before slow's sheet is read
 	slow    string
+
+	stashRead *together // once ann's stash has been read
+	drinking  *together // once whoever is drinking has been looked at
+	sheetRead func()    // called once, after ann's sheet has next been read
+	mu        sync.Mutex
+}
+
+func (s *gapStore) GetStr(ctx context.Context, key string) (string, error) {
+	v, err := s.Store.GetStr(ctx, key)
+	if s.stashRead != nil && key == stashKey("net|ann") {
+		s.stashRead.wait()
+	}
+	if s.drinking != nil && key == classKey("net|ann") {
+		s.drinking.wait()
+	}
+	return v, err
 }
 
 func (s *gapStore) HIncr(ctx context.Context, key, field string, delta int64) (int64, error) {
@@ -50,7 +68,17 @@ func (s *gapStore) HGetAll(ctx context.Context, key string) (map[string]int64, e
 	if s.reading != nil && key == sheetKey(s.slow) {
 		s.reading.wait()
 	}
-	return s.Store.HGetAll(ctx, key)
+	sheet, err := s.Store.HGetAll(ctx, key)
+	if key == sheetKey("net|ann") {
+		s.mu.Lock()
+		fn := s.sheetRead
+		s.sheetRead = nil
+		s.mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	}
+	return sheet, err
 }
 
 type lockedRecorder struct {
@@ -151,5 +179,278 @@ func TestOneGuildRaidIsPaidForOnce(t *testing.T) {
 	atOnce(m, "ann", "!rpg guild raid", "bob", "!rpg guild raid")
 	if g.Vault != guildRaidCost || g.Raid == nil {
 		t.Errorf("one raid, and the vault has %d; want %d\n%q", g.Vault, guildRaidCost, out.r.lines)
+	}
+}
+
+// items is every item these heroes have, worn or stashed, by level.
+func items(m *Manager, nicks ...string) []int64 {
+	ctx := context.Background()
+	var out []int64
+	for _, nick := range nicks {
+		sheet, _ := m.store.HGetAll(ctx, sheetKey("net|"+nick))
+		for _, slot := range itemSlots {
+			if lvl := sheet[itemField(slot)]; lvl > 0 {
+				out = append(out, lvl)
+			}
+		}
+		for _, it := range m.readStash(ctx, "net|"+nick) {
+			out = append(out, it.Level)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func spender(t *testing.T, sheet map[string]int64, stash ...stashItem) (*Manager, *gapStore, *lockedRecorder) {
+	t.Helper()
+	gap := &gapStore{Store: store.Scoped(store.NewMem(), store.DefaultWorld)}
+	m, _, _ := newMgrOn(gap)
+	out := &lockedRecorder{}
+	m.out = out
+	for _, nick := range []string{"ann", "yan", "zed"} {
+		m.Handle(chanMsg(nick, "!rpg"))
+	}
+	for f, v := range sheet {
+		_ = gap.HSet(context.Background(), sheetKey("net|ann"), f, v)
+	}
+	m.writeStash(context.Background(), "net|ann", stash)
+	return m, gap, out
+}
+
+func TestItemsArentCopiedOrLost(t *testing.T) {
+	for name, cmds := range map[string][2]string{
+		"give it to two":    {"give zed item 1", "give yan item 1"},
+		"give and equip":    {"give zed item 1", "equip 1"},
+		"stash and equip":   {"stash weapon", "equip 1"},
+		"stash two":         {"stash weapon", "stash helm"},
+		"stash and give":    {"stash weapon", "give zed item 1"},
+		"equip two at once": {"equip 1", "equip 2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, gap, out := spender(t, map[string]int64{itemField("weapon"): 3, itemField("helm"): 4},
+				stashItem{Slot: "weapon", Level: 1}, stashItem{Slot: "helm", Level: 2})
+			gap.stashRead = newTogether()
+			atOnce(m, "ann", "!rpg "+cmds[0], "ann", "!rpg "+cmds[1])
+			if got := items(m, "ann", "yan", "zed"); !slices.Equal(got, []int64{1, 2, 3, 4}) {
+				t.Errorf("the items are now %v; want 1 to 4\n%q", got, out.r.lines[3:])
+			}
+		})
+	}
+}
+
+func TestOnePotionIsOneDrink(t *testing.T) {
+	m, gap, out := spender(t, map[string]int64{"pots": 1, "dmg": 5})
+	gap.drinking = newTogether()
+	atOnce(m, "ann", "!rpg quaff", "ann", "!rpg quaff")
+	sheet, _ := gap.HGetAll(context.Background(), sheetKey("net|ann"))
+	if sheet["pots"] != 0 {
+		t.Errorf("%d potions left\n%q", sheet["pots"], out.r.lines[3:])
+	}
+}
+
+// during runs do, and cmds as soon as do has read ann's sheet. If do has them
+// wait for it to finish, they run after.
+func during(m *Manager, gap *gapStore, do func(), cmds ...string) {
+	done := make(chan struct{})
+	gap.mu.Lock()
+	gap.sheetRead = func() {
+		go func() {
+			defer close(done)
+			for _, c := range cmds {
+				m.Handle(chanMsg("ann", "!rpg "+c))
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	gap.mu.Unlock()
+	do()
+	<-done
+}
+
+func market() (x, y int64) {
+	for _, tn := range towns {
+		if tn.Service == "market" {
+			return int64(tn.X), int64(tn.Y)
+		}
+	}
+	return 0, 0
+}
+
+// A tick hands out loot and spoils items. It can't undo what was bought
+// meanwhile, or salvage what was stashed.
+func TestATickLeavesPurchasesAlone(t *testing.T) {
+	ctx := context.Background()
+	ann := player{network: "net", nick: "ann", channel: "#chan", key: "net|ann"}
+	x, y := market()
+	var buyAll, stashAll []string
+	worn := map[string]int64{"level": 50, "gold": 1 << 20, "mx": x, "my": y}
+	for _, slot := range itemSlots {
+		buyAll = append(buyAll, "buy "+slot)
+		stashAll = append(stashAll, "stash "+slot)
+		worn[itemField(slot)] = 1
+	}
+	bought := func(t *testing.T, m *Manager, out *lockedRecorder) {
+		t.Helper()
+		for _, lvl := range items(m, "ann") {
+			if lvl != 51 {
+				t.Errorf("a bought item is level %d; want 51\n%q", lvl, out.r.lines[3:])
+			}
+		}
+	}
+	t.Run("loot", func(t *testing.T) {
+		m, gap, out := spender(t, worn)
+		found := false
+		during(m, gap, func() { found = m.findItem(ctx, ann, 9) }, buyAll...)
+		if !found {
+			t.Fatal("no loot, so nothing was tested")
+		}
+		bought(t, m, out)
+	})
+	t.Run("a calamity", func(t *testing.T) {
+		for seed := range int64(20) {
+			m, gap, out := spender(t, worn)
+			for _, slot := range itemSlots {
+				_ = gap.HSet(ctx, sheetKey("net|ann"), itemField(slot), 10)
+			}
+			m.rng.Seed(seed)
+			during(m, gap, func() { m.calamity(ctx, ann) }, buyAll...)
+			if out.r.has("luster") {
+				bought(t, m, out)
+				return
+			}
+		}
+		t.Fatal("no item lost its luster, so nothing was tested")
+	})
+	t.Run("loot while stashing", func(t *testing.T) {
+		m, gap, out := spender(t, worn)
+		during(m, gap, func() { m.findItem(ctx, ann, 5000) }, stashAll...)
+		old := 0
+		for _, it := range m.readStash(ctx, "net|ann") {
+			if it.Level == 1 {
+				old++
+			}
+		}
+		if sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann")); sheet["gold"] == worn["gold"] || old != len(itemSlots)-1 {
+			t.Errorf("%d old items kept and %dg of salvage; want all but one kept\n%q", old, sheet["gold"]-worn["gold"], out.r.lines[3:])
+		}
+	})
+}
+
+// An admin's fine stops at zero, and what comes in meanwhile still counts.
+func TestAFineDoesntTakeWhatComesIn(t *testing.T) {
+	m, gap, _ := spender(t, map[string]int64{"gold": 10})
+	m.SetAuthz(func(chat.Message) bool { return true })
+	fined := &afterFine{gapStore: gap}
+	m.store.(*heroStore).Store = fined
+	m.Handle(chanMsg("ann", "!rpg gold ann -50"))
+	if sheet, _ := gap.HGetAll(context.Background(), sheetKey("net|ann")); sheet["gold"] != 100 {
+		t.Errorf("%dg; want the 100 that came in", sheet["gold"])
+	}
+}
+
+// afterFine pays out 100 gold right after some is taken.
+type afterFine struct{ *gapStore }
+
+func (s *afterFine) HIncr(ctx context.Context, key, field string, delta int64) (int64, error) {
+	n, err := s.gapStore.HIncr(ctx, key, field, delta)
+	if field == "gold" && delta < 0 {
+		_, _ = s.gapStore.HIncr(ctx, key, field, 100)
+	}
+	return n, err
+}
+
+// notWhileSpending fails the test when something is said with smu held. An
+// adapter may take its time, and everyone else's purchases would wait for it.
+type notWhileSpending struct {
+	t *testing.T
+	m *Manager
+	n int
+}
+
+func (s *notWhileSpending) Say(_, _, text string) {
+	s.n++
+	if !s.m.smu.TryLock() {
+		s.t.Errorf("said while spending: %q", text)
+		return
+	}
+	s.m.smu.Unlock()
+}
+
+func (s *notWhileSpending) Action(n, c, text string) { s.Say(n, c, text) }
+
+func TestNothingIsSaidWhileSpending(t *testing.T) {
+	ctx := context.Background()
+	x, y := market()
+	rich := map[string]int64{"level": 50, "gold": 1 << 40, "mx": x, "my": y, itemField("weapon"): 1, "pots": 3, "dmg": 9}
+	m, gap, _ := spender(t, rich, stashItem{Slot: "helm", Level: 2})
+	out := &notWhileSpending{t: t, m: m}
+	m.out = out
+	m.SetAuthz(func(chat.Message) bool { return true })
+	run := func(cmds ...string) {
+		for _, c := range cmds {
+			was := out.n
+			m.Handle(chanMsg("ann", "!rpg "+c))
+			if out.n == was {
+				t.Errorf("%s said nothing", c)
+			}
+		}
+	}
+	run("shop", "buy weapon", "buy potion", "buy mount", "enchant weapon", "enchant weapon", "enchant weapon", "enchant weapon", "enchant weapon",
+		"stash", "stash weapon", "stash weapon", "equip 1", "equip 99", "equip 1", "give zed 5", "give zed item 1", "give zed item 9",
+		"quaff", "quaff", "guild create g", "guild deposit 5000", "guild raid", "guild raid", "gold ann -5", "rest")
+	for _, tn := range towns {
+		if tn.Service == "temple" {
+			_ = gap.HSet(ctx, sheetKey("net|ann"), "mx", int64(tn.X))
+			_ = gap.HSet(ctx, sheetKey("net|ann"), "my", int64(tn.Y))
+		}
+	}
+	_ = gap.HSet(ctx, sheetKey("net|ann"), "dmg", 1<<20)
+	run("bless", "revive", "revive")
+	sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann"))
+	if sheet["feats"]&(1<<4) == 0 {
+		t.Error("nothing became legendary, so that wasn't tested")
+	}
+	ann := player{network: "net", nick: "ann", channel: "#chan", key: "net|ann"}
+	for range 50 {
+		m.findItem(ctx, ann, 5000)
+		m.calamity(ctx, ann)
+	}
+}
+
+// Everything that takes smu or gmu, next to a tick. Run with -race.
+func TestSpendingNeverGetsStuck(t *testing.T) {
+	x, y := market()
+	m, _, _ := spender(t, map[string]int64{"level": 50, "gold": 1 << 40, "mx": x, "my": y, "pots": 1 << 20, "dmg": 9})
+	m.Handle(chanMsg("ann", "!rpg guild create g"))
+	m.Handle(chanMsg("zed", "!rpg guild join g"))
+	var wg sync.WaitGroup
+	for _, cmds := range [][]string{
+		{"buy weapon", "enchant weapon", "stash weapon", "equip 1", "give zed item 1"},
+		{"guild deposit 2000", "guild raid", "guild perk might", "guild leave", "guild create g"},
+		{"quaff", "buy potion", "give zed 10", "stash", "guild"},
+	} {
+		wg.Go(func() {
+			for range 40 {
+				for _, c := range cmds {
+					m.Handle(chanMsg("ann", "!rpg "+c))
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for range 40 {
+			m.Tick()
+			_ = m.Retire("net|yan")
+		}
+	})
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("stuck")
 	}
 }
