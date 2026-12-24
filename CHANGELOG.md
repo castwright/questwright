@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.2](https://github.com/castwright/questwright/compare/v0.20.1...v0.20.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **youtube:** retry a channel whose grant can't be read at start ([45cc633](https://github.com/castwright/questwright/commit/45cc63318504e3d2bbc09a291ffd2bf7fde8704c))
+
 ## [0.20.1](https://github.com/castwright/questwright/compare/v0.20.0...v0.20.1) (2026-12-24)
 
 
