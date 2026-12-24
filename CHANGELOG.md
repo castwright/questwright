@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.0](https://github.com/castwright/questwright/compare/v0.25.0...v0.26.0) (2026-12-24)
+
+
+### Features
+
+* **game:** keep routine events out of chat, and on the play page ([6d9df7a](https://github.com/castwright/questwright/commit/6d9df7a46a297bfeb3ed14035be74a0c08df0b5e))
+* **game:** keep routine events out of chat, and on the play page ([27fb2f4](https://github.com/castwright/questwright/commit/27fb2f4526c13ee06fa0ea39f341c0435f6a6b72))
+
 ## [0.25.0](https://github.com/castwright/questwright/compare/v0.24.1...v0.25.0) (2026-12-24)
 
 
