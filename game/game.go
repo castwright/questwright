@@ -998,7 +998,7 @@ func (m *Manager) Tick() {
 			reb = s["reb"]
 		}
 		_ = m.store.HSet(ctx, key, "ttl", m.ttlForReb(lvl, reb))
-		_, _ = m.store.ZIncr(ctx, boardKey(), p.key, 1)
+		m.rank(ctx, p.key, lvl)
 		m.drama(p.network, p.channel, "✨ %s has attained level %d! the idle is strong with this one.", p, lvl)
 		m.publish(Event{Kind: EventLevel, Hero: p.key, Level: lvl})
 		m.findItem(ctx, p, lvl)
