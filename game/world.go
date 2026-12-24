@@ -86,7 +86,7 @@ func (m *Manager) moveOnMap(ctx context.Context, p player) {
 		_ = m.store.HSet(ctx, sheetKey(p.key), "my", int64(ny))
 		if reached {
 			_ = m.store.HSet(ctx, sheetKey(p.key), "dest", 0)
-			m.out.Say(p.network, p.channel, "🏘 "+p.nick+" arrives at "+t.Name+" — the "+t.Service+".")
+			m.aside(p.network, p.channel, "🏘 %s arrives at %s — the %s.", p, t.Name, t.Service)
 		}
 		return
 	}

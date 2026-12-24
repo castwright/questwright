@@ -58,6 +58,12 @@ worlds:
     base_ttl: 2m          # time from level 0 to 1; later levels take longer
     quest_interval: 6h
     quest_duration: 1h
+    # What the bot says in chat unprompted. Commands always get a reply, and the
+    # play page always has it all.
+    #   big  — world bosses, quests, and what subs, raids and tips did (stream's default)
+    #   all  — every kill, level and find too (classic's default)
+    #   none — nothing
+    # announce: big
     # Open game tabs count while a bound Twitch, YouTube or Kick channel is live.
     # live: always        # count them off air too
     # presence:

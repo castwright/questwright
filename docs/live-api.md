@@ -36,7 +36,7 @@ own hero.
 
 | Event | Who gets it | Data |
 |---|---|---|
-| `feed` | everyone | `{ts, text}` — a feed line, as it appeared in chat, except that heroes go by their `name` |
+| `feed` | everyone | `{ts, text}` — a feed line. Heroes go by their `name`. Some never reach chat, depending on the world's [`announce`](idlerpg.md#running-questwright) |
 | `level` | everyone | `{key, name, level}` — the boards moved: a hero levelled up, or left the boards (refetch `/api/boards`) |
 | `online` | everyone | `{key, name, online}` — a hero came online or went offline |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |

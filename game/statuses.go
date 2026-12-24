@@ -40,12 +40,12 @@ func (m *Manager) tickStatus(ctx context.Context, p player) {
 	if sheet["poison"] > 0 {
 		m.damage(ctx, p.key, poisonDamage(sheet["level"]))
 		if left, _ := m.store.HIncr(ctx, sheetKey(p.key), "poison", -1); left <= 0 {
-			m.out.Say(p.network, p.channel, fmt.Sprintf("🫧 the venom in %s's blood finally fades.", p.nick))
+			m.aside(p.network, p.channel, "🫧 the venom in %s's blood finally fades.", p)
 		}
 	}
 	if sheet["bless"] > 0 {
 		if left, _ := m.store.HIncr(ctx, sheetKey(p.key), "bless", -1); left <= 0 {
-			m.out.Say(p.network, p.channel, fmt.Sprintf("🕊️ the blessing upon %s lifts.", p.nick))
+			m.aside(p.network, p.channel, "🕊️ the blessing upon %s lifts.", p)
 		}
 	}
 }

@@ -127,7 +127,7 @@ func (m *Manager) worldEventTick(ctx context.Context) {
 	m.wevent = ev
 	m.emu.Unlock()
 	m.saveWorldEvent(ctx, ev)
-	m.drama(ev.Network, ev.Channel, "🌕 %s falls over the realm — %s! (for the next %s)", ev.Name, ev.Desc, dur(worldEventDuration))
+	m.big(ev.Network, ev.Channel, "🌕 %s falls over the realm — %s! (for the next %s)", ev.Name, ev.Desc, dur(worldEventDuration))
 }
 
 // harvestGold applies the Harvest Festival bonus to a gold reward.

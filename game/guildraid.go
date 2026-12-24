@@ -87,7 +87,7 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 	m.gmu.Unlock()
 	m.saveGuilds(ctx)
 
-	m.drama(network, channel,
+	m.answer(network, channel,
 		"🛡️⚔️ %s calls a GUILD RAID — %s answers with %d HP! only %s may strike it.",
 		gname, r.Name, hp, gname)
 	return ""
@@ -204,7 +204,7 @@ func (m *Manager) rewardGuildRaid(ctx context.Context, g *guild, r *guildRaid) {
 		reward := m.pctOfTTL(ctx, key, 12, 20)
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "ttl", -reward)
 	}
-	m.drama(r.Network, r.Channel,
+	m.big(r.Network, r.Channel,
 		"🏆 %s falls to %s! %d guildmates split %dg and a march toward glory.",
 		r.Name, g.Name, len(damage), share*int64(len(damage)))
 	if topKey != "" {

@@ -2,7 +2,6 @@ package game
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 )
@@ -147,8 +146,8 @@ func (m *Manager) raidBoss(ctx context.Context, ev StreamEvent, raiders int64) b
 	if who == "" {
 		who = "a raid"
 	}
-	m.drama(ev.Network, ev.Channel, "⚔️ %s storms in with %d raiders — and something follows them…", who, raiders)
-	m.spawnRaidBoss(ctx, ev.Network, ev.Channel, raiders)
+	m.big(ev.Network, ev.Channel, "⚔️ %s storms in with %d raiders — and something follows them…", who, raiders)
+	m.spawnRaidBoss(ctx, ev.Network, ev.Channel, raiders, m.big)
 	return true
 }
 
@@ -157,14 +156,14 @@ func (m *Manager) raidBoss(ctx context.Context, ev StreamEvent, raiders int64) b
 func (m *Manager) streamLoot(ctx context.Context, p player, ev StreamEvent) {
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 	level := sheet["level"]
-	m.out.Say(ev.Network, ev.Channel, fmt.Sprintf("🎁 a supply drop for %s!", p.nick))
-	if m.findItem(ctx, p, level+1) {
+	m.big(ev.Network, ev.Channel, "🎁 a supply drop for %s!", p)
+	if m.findItemAs(ctx, p, level+1, m.big) {
 		return
 	}
 	gold := 10 + level*5
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 	m.bumpStat("gold", gold)
-	m.out.Say(ev.Network, ev.Channel, fmt.Sprintf("%s finds nothing better to wear and pockets %dg instead.", p.nick, gold))
+	m.big(ev.Network, ev.Channel, "%s finds nothing better to wear and pockets %dg instead.", p, gold)
 }
 
 // streamGodsend pulls a hero toward their next level: 3% of their remaining
@@ -182,6 +181,6 @@ func (m *Manager) streamGodsend(ctx context.Context, p player, ev StreamEvent, c
 	if ev.Kind == Tip {
 		why = "a tip reaches the gods!"
 	}
-	m.drama(ev.Network, ev.Channel, "🍀 %s the gods smile on %s — %ds closer to the next level.", why, p, amt)
+	m.big(ev.Network, ev.Channel, "🍀 %s the gods smile on %s — %ds closer to the next level.", why, p, amt)
 	return true
 }

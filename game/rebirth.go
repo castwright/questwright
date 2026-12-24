@@ -50,7 +50,7 @@ func (m *Manager) rebirth(msg chat.Message) {
 		return
 	}
 	p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
-	m.drama(p.network, p.channel,
+	m.answer(p.network, p.channel,
 		"🌟 %s is REBORN — prestige ★%d! their level falls to 0, but they keep their gold, gear, and glory, and now grind %d%% faster forever. a legend begins anew.",
 		p, reb, 100-rebSpeed(reb))
 }

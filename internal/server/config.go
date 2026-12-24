@@ -134,6 +134,9 @@ type WorldConfig struct {
 	BaseTTL       Duration `yaml:"base_ttl"`
 	QuestInterval Duration `yaml:"quest_interval"`
 	QuestDuration Duration `yaml:"quest_duration"`
+	// Announce is what the bot says in chat unprompted: "all", "big" or "none".
+	// Empty is the ruleset's own: big for stream, all for classic.
+	Announce string `yaml:"announce"`
 	// Live is empty (follow the bound channels' streams) or "always": count
 	// heartbeats with nothing on air. Worlds with no Twitch, YouTube or Kick
 	// channel are always live.
@@ -370,7 +373,11 @@ func (c *Config) validate() error {
 		if w.Ruleset == "" {
 			w.Ruleset = "classic"
 		}
-		if _, err := game.RulesetByName(w.Ruleset); err != nil {
+		rules, err := game.RulesetByName(w.Ruleset)
+		if err != nil {
+			return fmt.Errorf("worlds[%d] (%s): %w", i, w.ID, err)
+		}
+		if _, err := game.AnnounceByName(w.Announce, rules); err != nil {
 			return fmt.Errorf("worlds[%d] (%s): %w", i, w.ID, err)
 		}
 		for name, d := range map[string]Duration{
