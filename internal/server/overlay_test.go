@@ -13,6 +13,7 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/publicapi"
 )
 
 const testStreamToken = "test-stream-token-0123456789"
@@ -60,6 +61,7 @@ func overlayServer(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
 	t.Setenv("TEST_STREAM_TOKEN", testStreamToken)
 	cfg := testConfig("stream", "stream")
+	cfg.HTTP.PublicAPI = true
 	cfg.Adapters = []AdapterConfig{{Name: "tw", Type: "twitch"}, {Name: "yt", Type: "youtube"}, {Name: "dis", Type: "discord"}}
 	cfg.Worlds[0].StreamTokenEnv = "TEST_STREAM_TOKEN"
 	cfg.Worlds[0].BaseTTL = Duration(time.Minute) // whole seconds, so a godsend has something to cut
@@ -224,11 +226,19 @@ func TestPublicPagesKeepLinksPrivate(t *testing.T) {
 		t.Fatalf("tip: %d %s", code, body) // puts her in the feed
 	}
 	id := game.HeroID(t.Context(), w.Store, "twitch|77")
-	for path, shows := range map[string]string{
-		"api/boards": id, "api/hall": id, "api/world": id, "api/hero/" + id: id,
-		"classic/": id, "classic/hall": id, "classic/map": "", "classic/p/" + id: "linda_tv",
-	} {
-		resp, err := http.Get(web.URL + "/w/default/" + path)
+	pages := map[string]string{
+		"/w/default/api/boards": id, "/w/default/api/hall": id, "/w/default/api/world": id, "/w/default/api/hero/" + id: id,
+		"/w/default/classic/": id, "/w/default/classic/hall": id, "/w/default/classic/map": "", "/w/default/classic/p/" + id: "linda_tv",
+	}
+	// Every public API route, so a new one can't skip this. Not all of them
+	// name heroes.
+	shows := map[string]string{"leaderboard": id, "heroes/{hero}": id, "feed": "linda_tv"}
+	for _, route := range publicapi.Routes() {
+		_, rest, _ := strings.Cut(route, "{id}/")
+		pages[strings.NewReplacer("{id}", "default", "{hero}", id).Replace(route)] = shows[rest]
+	}
+	for path, shows := range pages {
+		resp, err := http.Get(web.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -244,8 +254,11 @@ func TestPublicPagesKeepLinksPrivate(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"api/hero/twitch%7C77", "classic/p/twitch%7C77"} {
-		resp, err := http.Get(web.URL + "/w/default/" + path)
+	for _, path := range []string{
+		"/w/default/api/hero/twitch%7C77", "/w/default/classic/p/twitch%7C77",
+		"/api/v1/worlds/default/heroes/twitch%7C77", "/api/v1/worlds/default/heroes/linda_tv",
+	} {
+		resp, err := http.Get(web.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
