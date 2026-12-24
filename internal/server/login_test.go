@@ -247,3 +247,124 @@ func TestLoginConfigValidation(t *testing.T) {
 		t.Fatalf("defaults = %+v", p)
 	}
 }
+
+// An IRC nick that leaves a Twitch account stops playing its hero there and
+// then, though it never left the channel. So does the Twitch side, with its
+// browser and stream still open.
+func TestUnlinkEndToEnd(t *testing.T) {
+	srv, web, chatFake := loginServer(t)
+	w := srv.World("default")
+	const hero = "twitch|1234"
+	tw := func(text string, private bool) {
+		srv.Deliver("default", chat.Message{Network: "tw", Channel: "somestreamer", Nick: "bob", Account: "1234", Text: text, Private: private})
+	}
+	irc := func(text string, private bool) {
+		srv.Deliver("default", chat.Message{Network: "chat", Channel: "#idle", Nick: "bob", Text: text, Private: private})
+	}
+	tw("!rpg", false)
+	c, csrf := signInBrowser(t, web)
+	link := func() {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, web.URL+"/login/code", nil)
+		req.Header.Set("X-CSRF-Token", csrf)
+		req.Header.Set("Accept", "application/json")
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var code struct{ Code string }
+		_ = json.NewDecoder(resp.Body).Decode(&code)
+		irc("!link "+code.Code, true)
+		irc("!rpg", false)
+		if got := w.accounts.Resolve("chat", "", "bob"); got != hero {
+			t.Fatalf("chat bob is %q; said %s", got, chatFake.saidTo("bob"))
+		}
+	}
+	ttl := func() int64 {
+		s, _ := w.Store.HGetAll(t.Context(), "rpg:p:"+hero)
+		return s["ttl"]
+	}
+
+	link()
+	irc("!unlink", true)
+	before := ttl()
+	irc("just talking", false) // costs time in classic
+	if got := ttl(); got != before {
+		t.Errorf("the nick that left still moves the hero: ttl %d, was %d", got, before)
+	}
+
+	link()
+	stream, err := c.Get(web.URL + "/w/default/api/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	tw("!unlink", true)
+	if _, err := io.ReadAll(stream.Body); err != nil { // returns once the stream is cut
+		t.Fatal(err)
+	}
+	me, err := c.Get(web.URL + "/w/default/api/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer me.Body.Close()
+	if body, _ := io.ReadAll(me.Body); !strings.Contains(string(body), `"hero":null`) {
+		t.Errorf("the browser that left still sees a hero: %s", body)
+	}
+	before = ttl()
+	tw("just talking", false)
+	if got := ttl(); got != before {
+		t.Errorf("the Twitch side still moves the hero: ttl %d, was %d", got, before)
+	}
+	tw("!rpg", false)
+	if lvl, ok := w.Game.HeroLevel(hero + "#2"); !ok || lvl != 0 {
+		t.Error("the Twitch side can't start again")
+	}
+	if got := w.accounts.Resolve("chat", "", "bob"); got != hero {
+		t.Errorf("the nick that stayed is %q", got)
+	}
+}
+
+// A hero a link retired is back on the board as soon as its identity is
+// unlinked, at the level it had.
+func TestUnlinkBringsARetiredHeroBack(t *testing.T) {
+	srv, web, chatFake := loginServer(t)
+	w := srv.World("default")
+	board := func() map[string]int64 {
+		top, _ := w.Store.ZTop(t.Context(), "rpg:lvl", 10)
+		out := map[string]int64{}
+		for _, e := range top {
+			out[e.Member] = e.Score
+		}
+		return out
+	}
+	irc := func(text string, private bool) {
+		srv.Deliver("default", chat.Message{Network: "chat", Channel: "#idle", Nick: "bob", Text: text, Private: private})
+	}
+	srv.Deliver("default", chat.Message{Network: "tw", Channel: "somestreamer", Nick: "bob", Account: "1234", Text: "!rpg"})
+	irc("!rpg", false)
+	for key, lvl := range map[string]int64{"twitch|1234": 9, "chat|bob": 4} {
+		_ = w.Store.HSet(t.Context(), "rpg:p:"+key, "level", lvl)
+		_, _ = w.Store.ZIncr(t.Context(), "rpg:lvl", key, lvl)
+	}
+	signInBrowser(t, web)
+	code, _, err := w.accounts.NewLinkCode(t.Context(), "twitch|1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	irc("!link "+code+" confirm", true)
+	irc("!rpg", false)
+	if got := board(); len(got) != 1 {
+		t.Fatalf("the board has %v; said %s", got, chatFake.saidTo("bob"))
+	}
+
+	irc("!unlink", true)
+
+	if got := board(); got["chat|bob"] != 4 || got["twitch|1234"] != 9 {
+		t.Errorf("the board has %v; want both heroes at their own levels", got)
+	}
+	if !w.Game.IsOnline("chat|bob") {
+		t.Error("bob is still in the channel, but the hero isn't online")
+	}
+}
