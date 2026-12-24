@@ -521,3 +521,29 @@ func TestFeatsEarnedAtOnce(t *testing.T) {
 		})
 	}
 }
+
+// A tick levels a hero up once an admin's setlevel has looked at them.
+func TestSetlevelMeetsALevelUp(t *testing.T) {
+	ctx := context.Background()
+	m, gap, out := spender(t, map[string]int64{"level": 55, "ttl": 1})
+	_, _ = gap.ZIncr(ctx, boardKey(), "net|ann", 55)
+	m.SetAuthz(func(chat.Message) bool { return true })
+	levelled := make(chan struct{})
+	gap.sheetRead = func() {
+		go func() {
+			defer close(levelled)
+			m.advance(ctx, "net|ann", 1)
+		}()
+		select {
+		case <-levelled:
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	m.Handle(chanMsg("ann", "!rpg setlevel ann 10"))
+	<-levelled
+	sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann"))
+	score, _ := gap.ZScore(ctx, boardKey(), "net|ann")
+	if sheet["level"] != 10 || score != 10 {
+		t.Errorf("level %d, %d on the board; want 10 and 10\n%q", sheet["level"], score, out.r.lines[3:])
+	}
+}

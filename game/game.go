@@ -751,10 +751,7 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 		if !ok {
 			return
 		}
-		sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
-		_, _ = m.store.ZIncr(ctx, boardKey(), pkey, lvl-sheet["level"]) // keep the board in sync
-		_ = m.store.HSet(ctx, sheetKey(pkey), "level", lvl)
-		_ = m.store.HSet(ctx, sheetKey(pkey), "ttl", m.ttlFor(lvl))
+		m.setLevel(ctx, pkey, lvl)
 		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("✨ %s is now level %d.", fields[2], lvl))
 
 	case "gold":
@@ -774,6 +771,16 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 		now := m.adjustGold(ctx, pkey, amt)
 		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("💰 %s now has %dg.", fields[2], now))
 	}
+}
+
+// setLevel puts a hero at the start of a level.
+func (m *Manager) setLevel(ctx context.Context, key string, level int64) {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	_, _ = m.store.ZIncr(ctx, boardKey(), key, level-sheet["level"]) // keep the board in sync
+	_ = m.store.HSet(ctx, sheetKey(key), "level", level)
+	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlFor(level))
 }
 
 // adjustGold adds amt to a hero's gold, or takes what there is of it, and
