@@ -69,22 +69,36 @@ func (p Provider) config(redirect string, scopes []string) *oauth2.Config {
 }
 
 // Target is a grant the connect page offers: an adapter's bot account (World
-// empty) or a world's channel on that adapter.
-type Target struct{ Adapter, World string }
+// empty) or a channel a world plays in on that adapter. Without a Channel it's
+// the world's one grant for the adapter.
+type Target struct{ Adapter, World, Channel string }
 
 func (t Target) String() string {
 	if t.World == "" {
 		return t.Adapter + " — bot account"
 	}
-	return t.Adapter + " — channel for world " + t.World
+	s := t.Adapter + " — channel for world " + t.World
+	if t.Channel != "" {
+		s += ": " + t.Channel
+	}
+	return s
 }
 
-func (t Target) value() string { return t.Adapter + "|" + t.World }
+func (t Target) value() string {
+	v := t.Adapter + "|" + t.World
+	if t.Channel != "" {
+		v += "|" + t.Channel
+	}
+	return v
+}
 
 // Key is where the target's grant is stored.
 func (t Target) Key() string {
 	if t.World == "" {
 		return BotKey(t.Adapter)
+	}
+	if t.Channel != "" {
+		return ChannelKey(t.Adapter, t.Channel)
 	}
 	return WorldKey(t.World, t.Adapter)
 }
@@ -119,6 +133,7 @@ type flowState struct {
 	Verifier string    `json:"v"`
 	Adapter  string    `json:"a"`
 	World    string    `json:"w"`
+	Channel  string    `json:"c,omitempty"`
 	Expires  time.Time `json:"e"`
 }
 
@@ -183,10 +198,22 @@ func (f *Flow) page(w http.ResponseWriter, status int, title, detail string) {
 	_ = donePage.Execute(w, struct{ Title, Detail string }{title, detail})
 }
 
+// target finds the target a form value names. "adapter|world" will do for a
+// world with one channel on the adapter.
 func (f *Flow) target(v string) (Target, bool) {
-	adapter, world, ok := strings.Cut(v, "|")
-	t := Target{Adapter: adapter, World: world}
-	return t, ok && slices.Contains(f.Targets, t)
+	var short []Target
+	for _, t := range f.Targets {
+		if t.value() == v {
+			return t, true
+		}
+		if t.Channel != "" && t.Adapter+"|"+t.World == v {
+			short = append(short, t)
+		}
+	}
+	if len(short) == 1 {
+		return short[0], true
+	}
+	return Target{}, false
 }
 
 func (f *Flow) start(w http.ResponseWriter, r *http.Request) {
@@ -211,7 +238,7 @@ func (f *Flow) start(w http.ResponseWriter, r *http.Request) {
 	}
 	st := flowState{
 		State: randomString(), Verifier: oauth2.GenerateVerifier(),
-		Adapter: t.Adapter, World: t.World, Expires: f.now().Add(flowTTL),
+		Adapter: t.Adapter, World: t.World, Channel: t.Channel, Expires: f.now().Add(flowTTL),
 	}
 	sealed, err := f.sealFlow(st)
 	if err != nil {
@@ -253,7 +280,7 @@ func (f *Flow) callback(w http.ResponseWriter, r *http.Request) {
 		f.page(w, http.StatusBadRequest, "Sign-in declined", e+": "+q.Get("error_description"))
 		return
 	}
-	t := Target{Adapter: st.Adapter, World: st.World}
+	t := Target{Adapter: st.Adapter, World: st.World, Channel: st.Channel}
 	p, ok := f.Providers[t.Adapter]
 	if !ok || !slices.Contains(f.Targets, t) {
 		f.page(w, http.StatusBadRequest, "Unknown target", "That adapter isn't configured any more.")
@@ -272,7 +299,7 @@ func (f *Flow) callback(w http.ResponseWriter, r *http.Request) {
 		f.page(w, http.StatusInternalServerError, "Couldn't save it", "The sign-in worked, but saving the grant failed.")
 		return
 	}
-	f.Log.Info("connected", "adapter", t.Adapter, "world", t.World)
+	f.Log.Info("connected", "adapter", t.Adapter, "world", t.World, "channel", t.Channel)
 	f.page(w, http.StatusOK, "Connected", t.String()+". You can close this tab.")
 }
 

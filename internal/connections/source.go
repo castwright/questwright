@@ -92,7 +92,7 @@ func (s *savingSource) Token() (*oauth2.Token, error) {
 		if scopes == nil {
 			scopes = s.scopes
 		}
-		if err := s.vault.Put(s.ctx, s.key, fromOAuth2(t, scopes)); err != nil {
+		if err := s.vault.refreshed(s.ctx, s.key, s.last, fromOAuth2(t, scopes)); err != nil {
 			return nil, fmt.Errorf("saving refreshed token: %w", err)
 		}
 		s.last = t.AccessToken
