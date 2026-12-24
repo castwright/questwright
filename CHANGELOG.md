@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/castwright/questwright/compare/v0.31.0...v0.32.0) (2026-12-24)
+
+
+### Features
+
+* **play:** top-down sprite sheets ([2ae4707](https://github.com/castwright/questwright/commit/2ae4707fee82a2c331056b8368f2b76c59eb19f8))
+
 ## [0.31.0](https://github.com/castwright/questwright/compare/v0.30.2...v0.31.0) (2026-12-24)
 
 
