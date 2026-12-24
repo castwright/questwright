@@ -344,6 +344,10 @@ func (r *connection) join(ctx context.Context, logins []string) error {
 	return nil
 }
 
+// chatEvents is what the chat session subscribes to in each channel: its chat,
+// and whether it's live.
+var chatEvents = []string{"channel.chat.message", "stream.online", "stream.offline"}
+
 func (r *connection) startEvents(ctx context.Context, c *channel) {
 	ctx, c.stop = context.WithCancel(ctx)
 	c.events.Go(func() { r.followEvents(ctx, c) })
@@ -374,7 +378,11 @@ func (r *connection) leave(ctx context.Context, c *channel) {
 	r.a.mu.Unlock()
 	c.stop()
 	c.events.Wait()
-	for _, id := range c.chatSub {
+	for _, typ := range chatEvents {
+		id := c.chatSub[typ]
+		if id == "" {
+			continue
+		}
 		if err := r.botAPI.unsubscribe(ctx, id); err != nil && ctx.Err() == nil {
 			r.a.log.Warn("can't unsubscribe; lines from this channel are ignored", "channel", c.login, "err", err)
 		}
@@ -439,12 +447,12 @@ func (r *connection) joinChat(ctx context.Context, c *channel) {
 		}
 		return err
 	}
-	if err := sub("channel.chat.message", map[string]string{"broadcaster_user_id": c.id, "user_id": r.bot.UserID}); err != nil {
+	if err := sub(chatEvents[0], map[string]string{"broadcaster_user_id": c.id, "user_id": r.bot.UserID}); err != nil {
 		r.a.log.Warn("can't read this channel's chat: grant the channel at /connect, or make the bot a moderator",
 			"channel", c.login, "err", err)
 	}
 	// Public events: no streamer grant needed.
-	for _, typ := range []string{"stream.online", "stream.offline"} {
+	for _, typ := range chatEvents[1:] {
 		if err := sub(typ, map[string]string{"broadcaster_user_id": c.id}); err != nil {
 			r.a.log.Warn("can't subscribe; live status will lag by up to 5 minutes", "channel", c.login, "event", typ, "err", err)
 		}
