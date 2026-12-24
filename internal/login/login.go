@@ -364,7 +364,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	id, display, err := s.whoami(ctx, p, tok)
 	if err != nil {
 		s.log.Warn("login: who-am-I failed", "platform", st.Platform, "err", err)
-		s.message(w, http.StatusBadGateway, "Sign-in failed", "Couldn't read your "+st.Platform+" account: "+err.Error())
+		detail := "Couldn't read your " + st.Platform + " account. Try again."
+		if errors.Is(err, errNoChannel) {
+			detail = "That Google account has no YouTube channel. Sign in with one that does."
+		}
+		s.message(w, http.StatusBadGateway, "Sign-in failed", detail)
 		return
 	}
 	ident := account.PlatformIdentity(st.Platform, id)

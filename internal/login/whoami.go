@@ -13,6 +13,9 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// errNoChannel is the one failed lookup that trying again won't fix.
+var errNoChannel = errors.New("that Google account has no YouTube channel")
+
 // whoami asks the platform who signed in: the stable user ID its chat carries
 // (Twitch, Kick and Discord user IDs; the YouTube channel ID) and a name to show.
 func (s *Service) whoami(ctx context.Context, p Provider, tok *oauth2.Token) (id, display string, err error) {
@@ -45,7 +48,7 @@ func (s *Service) whoami(ctx context.Context, p Provider, tok *oauth2.Token) (id
 			return "", "", err
 		}
 		if len(out.Items) == 0 {
-			return "", "", errors.New("that Google account has no YouTube channel")
+			return "", "", errNoChannel
 		}
 		return out.Items[0].ID, out.Items[0].Snippet.Title, nil
 	case "kick":
