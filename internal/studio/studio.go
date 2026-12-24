@@ -477,7 +477,12 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.c.Log.Warn("studio: asking whose channel it is failed", "platform", p.Type, "err", err)
 		s.discard(ctx, p, "", grant)
-		s.fail(w, &problem{status: http.StatusBadGateway, title: "Nothing connected", detail: "Couldn't tell which " + login.Title(p.Type) + " channel is yours: " + err.Error() + "."})
+		detail := "Couldn't tell which " + login.Title(p.Type) + " channel is yours. Try again."
+		var none login.NoChannel
+		if errors.As(err, &none) {
+			detail = "Couldn't tell which " + login.Title(p.Type) + " channel is yours: " + none.Error() + "."
+		}
+		s.fail(w, &problem{status: http.StatusBadGateway, title: "Nothing connected", detail: detail})
 		return
 	}
 	c := Channel{Adapter: p.Adapter, Platform: p.Type, Name: who.Channel, ID: who.ID, Title: who.Display}
