@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.21.3](https://github.com/castwright/questwright/compare/v0.21.2...v0.21.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **login:** keep people on this site after they sign in ([530a2dc](https://github.com/castwright/questwright/commit/530a2dcce0be05f4d866ecb7123e16caa8130502))
+* **login:** keep people on this site after they sign in ([9328e7f](https://github.com/castwright/questwright/commit/9328e7f661b4be68195a6088c1bcf628824cce3c))
+
 ## [0.21.2](https://github.com/castwright/questwright/compare/v0.21.1...v0.21.2) (2026-12-24)
 
 
