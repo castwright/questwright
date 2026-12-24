@@ -108,6 +108,10 @@ func newPlatforms(t *testing.T) *platforms {
 	})
 	mux.HandleFunc("GET /youtube/youtube/v3/channels", func(w http.ResponseWriter, r *http.Request) {
 		id, name := who(r)
+		if name == "Broken" {
+			http.Error(w, "oh no", http.StatusInternalServerError)
+			return
+		}
 		if name == "Channelless" {
 			_, _ = fmt.Fprint(w, `{"items":[]}`)
 			return
@@ -712,6 +716,16 @@ func TestStudioSaysTheresNoYouTubeChannel(t *testing.T) {
 	p := ann.connect("youtube", "UCother Channelless", "own", r.invite())
 	if p.code != http.StatusBadGateway || !strings.Contains(text(p.body), "that Google account has no YouTube channel") {
 		t.Errorf("%d %s", p.code, text(p.body))
+	}
+}
+
+// What a viewer reads is never the raw error.
+func TestStudioFailedLookupSaysSomethingPlain(t *testing.T) {
+	r := newStudio(t)
+	ann := r.browser().signIn("youtube", "UCannieannieannieanniean AnnTube")
+	p := ann.connect("youtube", "UCother Broken", "own", r.invite())
+	if got := text(p.body); p.code != http.StatusBadGateway || !strings.Contains(got, "channel is yours. Try again.") || strings.Contains(got, "answered") {
+		t.Errorf("%d %s", p.code, got)
 	}
 }
 

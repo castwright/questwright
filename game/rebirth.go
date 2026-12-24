@@ -43,25 +43,33 @@ func stars(reb int64) string {
 
 // rebirth handles !rpg rebirth — the prestige reset, available at high level.
 func (m *Manager) rebirth(msg chat.Message) {
-	ctx := context.Background()
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
-	sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
-	if len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
+	reb, refusal := m.reborn(context.Background(), msg.Nick, pkey)
+	if refusal != "" {
+		m.out.Say(msg.Network, msg.Channel, refusal)
 		return
 	}
-	if sheet["level"] < rebirthLevel {
-		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf(
-			"%s must reach level %d to be reborn — you're only level %d.", msg.Nick, rebirthLevel, sheet["level"]))
-		return
-	}
-	reb, _ := m.store.HIncr(ctx, sheetKey(pkey), "reb", 1)
-	old := sheet["level"]
-	_ = m.store.HSet(ctx, sheetKey(pkey), "level", 0)
-	_ = m.store.HSet(ctx, sheetKey(pkey), "ttl", m.ttlForReb(0, reb))
-	_, _ = m.store.ZIncr(ctx, boardKey(), pkey, -old) // rank falls back to 0
 	p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
 	m.drama(p.network, p.channel,
 		"🌟 %s is REBORN — prestige ★%d! their level falls to 0, but they keep their gold, gear, and glory, and now grind %d%% faster forever. a legend begins anew.",
 		p, reb, 100-rebSpeed(reb))
+}
+
+// reborn starts a hero over, and returns how many times they have. If they can't,
+// refusal says why.
+func (m *Manager) reborn(ctx context.Context, nick, key string) (reb int64, refusal string) {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	if len(sheet) == 0 {
+		return 0, "you're not playing. !rpg to start the grind."
+	}
+	if sheet["level"] < rebirthLevel {
+		return 0, fmt.Sprintf("%s must reach level %d to be reborn — you're only level %d.", nick, rebirthLevel, sheet["level"])
+	}
+	reb, _ = m.store.HIncr(ctx, sheetKey(key), "reb", 1)
+	_ = m.store.HSet(ctx, sheetKey(key), "level", 0)
+	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlForReb(0, reb))
+	_, _ = m.store.ZIncr(ctx, boardKey(), key, -sheet["level"]) // rank falls back to 0
+	return reb, ""
 }

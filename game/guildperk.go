@@ -96,6 +96,10 @@ func (m *Manager) perkCmd(ctx context.Context, nick, key string, fields []string
 		return "no such perk. try: " + strings.Join(names, ", ")
 	}
 	m.gmu.Lock()
+	if g = m.guildWith(key); g == nil {
+		m.gmu.Unlock()
+		return nick + " belongs to no guild."
+	}
 	if g.Perks == nil {
 		g.Perks = map[string]int64{}
 	}
