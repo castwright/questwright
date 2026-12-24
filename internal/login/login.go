@@ -433,7 +433,7 @@ func (s *Service) linkFailed(w http.ResponseWriter, ident string, err error) {
 	switch {
 	case errors.Is(err, account.ErrLinkedElsewhere):
 		s.message(w, http.StatusConflict, "Already someone else's",
-			"That "+platform+" account is linked to another questwright account. If that one's yours, sign out and sign in with it instead.")
+			"That "+platform+" account is linked to another questwright account. If that one's yours, sign out and sign in with it instead. You can unlink it there, too.")
 	case errors.Is(err, account.ErrAlreadyLinked):
 		s.message(w, http.StatusConflict, "Already linked", "That "+platform+" account is already linked to yours.")
 	case errors.Is(err, account.ErrStalePlan):
