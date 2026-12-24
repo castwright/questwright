@@ -23,7 +23,7 @@ function help(d, { stream }) {
       terms(d.pets.map((p) => [p.name, `+${p.atk} attack, +${p.dmg} damage`, el('small', {}, p.blurb)]))),
     ...section('Item affixes', el('p', { class: 'sub' }, 'Rarer gear rolls more of these, and stronger ones.'),
       terms(d.affixes.map((a) => [a.cmd, a.desc]))),
-    ...(d.admin ? section(d.admin.title, el('p', { class: 'sub' }, "These only work for the bot's admins."), commands(d.admin.items)) : []),
+    ...(d.admin ? section(d.admin.title, el('p', { class: 'sub' }, "Only this world's admins can use these."), commands(d.admin.items)) : []),
   ];
 }
 
