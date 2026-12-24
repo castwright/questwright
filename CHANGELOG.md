@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/castwright/questwright/compare/v0.27.0...v0.28.0) (2026-12-24)
+
+
+### Features
+
+* **play:** add the questwright logo to the tab icon and README ([6fd3582](https://github.com/castwright/questwright/commit/6fd358245da7c6c51381b87be416abd702c0603c))
+
 ## [0.27.0](https://github.com/castwright/questwright/compare/v0.26.0...v0.27.0) (2026-12-24)
 
 
