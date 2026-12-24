@@ -289,6 +289,20 @@ func TestSignInCreatesAccountAndSession(t *testing.T) {
 	}
 }
 
+// Heroes belong to one world on one server, and the page says so.
+func TestLoginPageSaysWhereYourHeroLives(t *testing.T) {
+	h := newHarness(t)
+	page, err := browser(t).Get(h.srv.URL + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Body.Close()
+	body, _ := io.ReadAll(page.Body)
+	if strings.Contains(string(body), "every stream") || !strings.Contains(string(body), "one hero in each world on this server") {
+		t.Errorf("signed-out page = %s", body)
+	}
+}
+
 func TestEachPlatformIdentifies(t *testing.T) {
 	cases := []struct{ typ, id, want string }{
 		{"twitch", "1234", "twitch|1234"},

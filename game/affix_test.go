@@ -122,3 +122,47 @@ func TestAffixesCatalogCoversEveryAffix(t *testing.T) {
 		}
 	}
 }
+
+// Whatever takes an item's place brings its own affixes, or none.
+func TestReplacedGearDropsItsAffixes(t *testing.T) {
+	ctx := context.Background()
+	key := sheetKey("net|alice")
+	for _, rules := range []Ruleset{Classic{}, &Stream{}} {
+		m, r, st := newMgr()
+		m.SetRuleset(rules)
+		m.Handle(chanMsg("alice", "!rpg"))
+		wear := func() {
+			for _, s := range itemSlots {
+				_ = st.HSet(ctx, key, itemField(s), 1)
+				_ = st.HSet(ctx, key, affixField(s), 1<<3) // vital
+			}
+		}
+		for f, v := range map[string]int64{"level": 5, "gold": 1000, "mx": 70, "my": 410} { // Lurk Harbor (market)
+			_ = st.HSet(ctx, key, f, v)
+		}
+
+		wear()
+		m.Handle(chanMsg("alice", "!rpg buy weapon"))
+		s, _ := st.HGetAll(ctx, key)
+		if s[itemField("weapon")] != 6 || s[affixField("weapon")] != 0 {
+			t.Errorf("%s: bought a level-%d weapon with affixes %v; want level 6 and none (%q)",
+				rules.Name(), s[itemField("weapon")], affixNames(s[affixField("weapon")]), r.last())
+		}
+
+		// A common find has no affixes either.
+		for range 200 {
+			wear()
+			before, _ := st.HGetAll(ctx, key)
+			m.findItem(ctx, player{network: "net", nick: "alice", channel: "#chan", key: "net|alice"}, 5)
+			s, _ := st.HGetAll(ctx, key)
+			for _, slot := range itemSlots {
+				if s[itemField(slot)] != before[itemField(slot)] && s[rarityField(slot)] == 0 && s[affixField(slot)] != 0 {
+					t.Fatalf("%s: a common %s kept the old affixes", rules.Name(), slot)
+				}
+			}
+			for _, slot := range itemSlots {
+				_ = st.HSet(ctx, key, rarityField(slot), 0)
+			}
+		}
+	}
+}

@@ -22,6 +22,7 @@ func (m *Manager) who(msg chat.Message) string {
 			nicks = append(nicks, p.nick)
 		}
 	}
+	world := len(m.rosterLocked())
 	m.mu.Unlock()
 	if len(nicks) == 0 {
 		return "no one is idling right now. (are they present and enrolled?)"
@@ -47,7 +48,7 @@ func (m *Manager) who(msg chat.Message) string {
 		parts[i] = fmt.Sprintf("%s (lvl %d)", r.nick, r.level)
 	}
 	fellow := ""
-	if b := fellowshipPct(len(rows)) - 100; b > 0 {
+	if b := fellowshipPct(m.rules.Fellows(len(rows), world)) - 100; b > 0 {
 		fellow = fmt.Sprintf(" — 🤝 fellowship: +%d%% leveling for all", b)
 	}
 	return fmt.Sprintf("🧍 idling now (%d): %s%s", len(rows), strings.Join(parts, ", "), fellow)

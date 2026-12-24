@@ -65,7 +65,9 @@ Run it with `cmd/questwright` — see [Running questwright](#running-questwright
   level ever takes more than 30 days.
 - **Fellowship.** Idling isn't lonely: when several heroes are online together,
   everyone levels a little faster (+5% per companion, up to +30%). Company is
-  strictly better — `!rpg who` shows the current bonus.
+  strictly better — `!rpg who` shows the current bonus. It counts everyone online in
+  the world, on every network. (In `classic`, `!rpg who` works its figure out from your
+  network alone, so a world on several can be paying more than it says.)
 - **Restart-proof.** Your whole character lives in the store, so nothing's lost when
   the server restarts. In IRC, idlers already sitting in the channel are picked back
   up from the NAMES list — you don't have to rejoin or speak.
@@ -245,6 +247,7 @@ you are. While standing at a town you can use its service:
 
 - **Inn** (`!rpg rest`) — heal to full.
 - **Market** (`!rpg shop`, then `!rpg buy <slot>`) — buy a level-appropriate item.
+  It's always plain: it replaces what you wore, name and affixes included.
   Also home to **`!rpg enchant <slot>`** and **`!rpg buy potion`**.
   And **`!rpg buy mount`**: a mount doubles how fast you travel to a town.
   `!rpg mount` shows yours.
@@ -368,9 +371,10 @@ here means Dungeon Master, not direct message.
 - `!rpg raid` — summon a world boss.
 - `!rpg setlevel <name> <n>` — set a character's level.
 - `!rpg gold <name> <amt>` — grant or remove gold.
-- `!rpg reset <name>` — erase one character.
-- `!rpg reset all yes` — wipe the **entire** realm for a fresh start (the `yes` is
-  a required guard).
+- `!rpg reset <name>` — erase one character: gear, kills, and the record of its nicks.
+- `!rpg reset all yes` — wipe the **entire** realm for a fresh start, heroes retired
+  by a link included (the `yes` is a required guard). The realm's own tallies and its
+  activity feed stay.
 
 ## Running questwright
 

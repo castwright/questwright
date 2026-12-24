@@ -38,6 +38,85 @@ func (m *Manager) sawNick(network, nick, key string) {
 	}
 	_ = m.store.SetStr(ctx, wearsKey(network, key), foldNick(nick))
 	_ = m.store.HSet(ctx, wornByKey(network, nick), key, m.now().Unix())
+	_ = m.store.HSet(ctx, nicksKey(key), strings.ToLower(network)+"|"+foldNick(nick), 1)
+}
+
+// nicksKey lists every "network|nick" a hero has been seen under, so wiping it
+// can clear the index above.
+func nicksKey(player string) string { return "rpg:nicks:" + player }
+
+// retiredKey ranks every hero a link has retired. They're off the board, so
+// this is how a wipe finds them.
+func retiredKey() string { return "rpg:retired" }
+
+// eraseHero deletes everything the store keeps under a hero's key. A new kind of
+// per-hero key has to be deleted here.
+func (m *Manager) eraseHero(ctx context.Context, key string) {
+	m.forgetNicks(ctx, key)
+	for _, s := range itemSlots {
+		_ = m.store.Del(ctx, nameKey(key, s))
+	}
+	for _, k := range []string{
+		shownKey(key), namedByKey(key), classKey(key), raceKey(key), stashKey(key), mountKey(key),
+		petKey(key), dungeonKey(key), bestiaryKey(key), collectionKey(key), sheetKey(key),
+	} {
+		if k != realmBestiaryKey() { // a hero called "realm" would share it
+			_ = m.store.Del(ctx, k)
+		}
+	}
+}
+
+// forgetNicks takes a hero out of the nick index. Call it while namedByKey is
+// still there.
+func (m *Manager) forgetNicks(ctx context.Context, key string) {
+	nicks, _ := m.store.HGetAll(ctx, nicksKey(key))
+	networks := map[string]bool{}
+	for id := range nicks {
+		network, _, _ := strings.Cut(id, "|")
+		networks[network] = true
+	}
+	// Heroes from before nicksKey: try each network we can still tell they use.
+	namer, _ := m.store.GetStr(ctx, namedByKey(key))
+	for _, id := range []string{key, namer} {
+		if network, _, ok := strings.Cut(id, "|"); ok {
+			networks[strings.ToLower(network)] = true
+		}
+	}
+	m.mu.Lock()
+	for _, p := range m.online {
+		if p.key == key {
+			networks[strings.ToLower(p.network)] = true
+		}
+	}
+	m.mu.Unlock()
+
+	for network := range networks {
+		if nick, _ := m.store.GetStr(ctx, wearsKey(network, key)); nick != "" {
+			m.unwear(ctx, network, nick, key)
+		}
+		_ = m.store.Del(ctx, wearsKey(network, key))
+	}
+	for id := range nicks {
+		network, nick, _ := strings.Cut(id, "|")
+		m.unwear(ctx, network, nick, key)
+	}
+	_ = m.store.Del(ctx, nicksKey(key))
+}
+
+// unwear drops key from the heroes seen as nick. A store can't delete one field
+// of a hash, so this puts the others back. One it loses to a crash is indexed
+// again the next time they're seen.
+func (m *Manager) unwear(ctx context.Context, network, nick, key string) {
+	worn, err := m.store.HGetAll(ctx, wornByKey(network, nick))
+	if _, ok := worn[key]; err != nil || !ok {
+		return
+	}
+	_ = m.store.Del(ctx, wornByKey(network, nick))
+	for other, ts := range worn {
+		if other != key {
+			_ = m.store.HSet(ctx, wornByKey(network, nick), other, ts)
+		}
+	}
 }
 
 // namedByKey holds the chat account a hero's public name belongs to.
