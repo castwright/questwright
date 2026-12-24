@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.3](https://github.com/castwright/questwright/compare/v0.23.2...v0.23.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **game:** keep rebirths, feats, vaults and wipes from racing ([dfb0887](https://github.com/castwright/questwright/commit/dfb088705b092868f1c8de795595ce85e31fccbb))
+
 ## [0.23.2](https://github.com/castwright/questwright/compare/v0.23.1...v0.23.2) (2026-12-24)
 
 
