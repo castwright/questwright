@@ -17,9 +17,26 @@ import (
 // account. It starts as the identity itself. When an identity walks out of its
 // own home and others stay, the home is theirs and it gets a fresh one.
 
-// changing is held while links change. It's one lock for the process because
-// every world has a Manager of its own, all over the same store.
+// changing is held while links change: take it with begin. It's one lock for the
+// process because every world has a Manager of its own, all over the same store.
 var changing sync.Mutex
+
+// begin takes changing, and carries out a link that broke off part way before
+// anything else changes. Call done when finished, unless there's an error.
+func (m *Manager) begin(ctx context.Context) (done func(), err error) {
+	changing.Lock()
+	broken, err := m.resume(ctx)
+	if err != nil {
+		changing.Unlock()
+		return nil, err
+	}
+	return func() {
+		changing.Unlock()
+		if broken != "" {
+			m.departed(broken)
+		}
+	}, nil
+}
 
 // homeKey holds an identity's home once it isn't the identity itself.
 func homeKey(ident string) string { return "acct:home:" + ident }
@@ -128,19 +145,27 @@ func (m *Manager) goHome(ctx context.Context, ident, display string) (string, er
 	return key, m.claim(ctx, key, ident)
 }
 
-// left records that ident is no longer on acct.
+// leaving stops acct's link codes. Call it before an identity's link moves, so
+// one that fails after that has only cost somebody a new code.
+func (m *Manager) leaving(ctx context.Context, acct string) error {
+	_, err := m.store.Incr(ctx, leftKey(acct), 1)
+	return err
+}
+
+// left takes ident off acct's list. Call it after ident's link has moved: until
+// then acct would look like it had fewer identities than it does.
 func (m *Manager) left(ctx context.Context, acct, ident string) error {
-	if _, err := m.store.Incr(ctx, leftKey(acct), 1); err != nil {
-		return err
-	}
 	return m.store.HSet(ctx, memKey(acct), ident, 0)
 }
 
 // settle is the key for an identity with no link but with a past: it was
 // unlinked, maybe before homes were kept.
 func (m *Manager) settle(ctx context.Context, ident, display string) (string, error) {
-	changing.Lock()
-	defer changing.Unlock()
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	if acct, err := m.store.GetStr(ctx, linkKey(ident)); err != nil || acct != "" {
 		return acct, err
 	}
@@ -161,9 +186,12 @@ func (m *Manager) unlink(msg chat.Message) {
 // didn't, and what to tell them.
 func (m *Manager) leave(ctx context.Context, id, nick string) (from, reply string) {
 	const broke = "couldn't unlink this identity, try again."
-	changing.Lock()
-	defer changing.Unlock()
-	from, err := m.store.GetStr(ctx, linkKey(id))
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", broke
+	}
+	defer done()
+	from, err = m.store.GetStr(ctx, linkKey(id))
 	if err != nil {
 		return "", broke
 	}
@@ -181,19 +209,24 @@ func (m *Manager) leave(ctx context.Context, id, nick string) (from, reply strin
 		// Nobody could ever get back in to what it left.
 		return "", "this is the only identity on its account, so there's nothing to unlink it from."
 	}
-	if err := m.left(ctx, from, id); err != nil {
+	if err := m.leaving(ctx, from); err != nil {
 		return "", broke
 	}
 	if _, err := m.goHome(ctx, id, nick); err != nil {
 		m.log.Error("unlink failed part way", "identity", id, "account", from, "err", err)
 		return "", broke
 	}
+	if err := m.left(ctx, from, id); err != nil {
+		// It has left all the same: a list entry counts only if the link agrees.
+		m.log.Warn("an unlinked identity is still on its old account's list", "identity", id, "account", from, "err", err)
+	}
 	m.log.Info("identity unlinked", "identity", id, "account", from)
 	return from, "unlinked this identity from '" + from + "'. Heroes on that account stay with it."
 }
 
-// SetOnLeave wires in what to do once an identity has left an account: anything
-// that still has the identity down as acct should look again.
+// SetOnLeave wires in what to do once an identity has left an account, or a link
+// has merged the account away: anything open that still has somebody down as
+// acct should look again. It's called with no locks held.
 func (m *Manager) SetOnLeave(fn func(acct string)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

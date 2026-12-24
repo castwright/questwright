@@ -21,6 +21,8 @@ func newPlatformMgr() (*Manager, *recorder, *fakeHeroes) {
 	m, r := newMgr()
 	m.SetNetworkType("twitch-main", "twitch")
 	m.SetNetworkType("disc", "discord")
+	m.SetNetworkType("yt", "youtube")
+	m.SetNetworkType("kk", "kick")
 	h := &fakeHeroes{levels: map[string]map[string]int64{}}
 	m.SetHeroes(h)
 	return m, r, h
@@ -39,7 +41,6 @@ func TestPlatformIdentityIgnoresAdapterName(t *testing.T) {
 		t.Fatalf("irc resolve = %q", got)
 	}
 	// IDs are case-sensitive on YouTube.
-	m.SetNetworkType("yt", "youtube")
 	if got := m.Resolve("yt", "UCabcDEF", "x"); got != "youtube|UCabcDEF" {
 		t.Fatalf("youtube resolve = %q", got)
 	}

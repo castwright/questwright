@@ -12,6 +12,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -173,9 +174,14 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		m.reply(msg, "couldn't create the account, try again.")
 		return
 	}
-	_ = m.store.SetStr(ctx, pwKey(name), string(hash))
-	_ = m.store.SetStr(ctx, linkKey(id), name)
-	_ = m.store.HSet(ctx, memKey(name), id, 1)
+	if err = m.store.SetStr(ctx, pwKey(name), string(hash)); err == nil {
+		_, err = m.join(ctx, id, name)
+	}
+	if err != nil {
+		m.log.Error("register failed part way", "identity", id, "account", name, "err", err)
+		m.reply(msg, "couldn't finish making the account. Try !link "+name+" <password>, or !register again if there's no such account.")
+		return
+	}
 	m.reply(msg, "registered '"+name+"' and linked this identity. From your other networks, DM me: !link "+name+" <password>")
 }
 
@@ -198,9 +204,12 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 		m.reply(msg, "wrong password.")
 		return
 	}
-	name = m.Current(ctx, name) // a merged account lives on under its survivor
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
 	from, err := m.join(ctx, id, name)
+	if errors.Is(err, errMerged) {
+		m.reply(msg, "'"+name+"' was merged into another account, so its password doesn't work any more. Sign in on the web and get a code for !link <code>.")
+		return
+	}
 	if err != nil {
 		m.log.Error("password link failed", "identity", id, "account", name, "err", err)
 		m.reply(msg, "couldn't link this identity, try again.")
@@ -212,23 +221,41 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 	m.reply(msg, "linked this identity to '"+name+"'. you're now one player across networks.")
 }
 
-// join puts ident on acct, and returns the account it left to do that, if any.
+var errMerged = errors.New("that account was merged into another")
+
+// join puts ident on a password account, and returns the account it left to do
+// that, if any. It doesn't follow a merge: the password was for that account, and
+// whoever set it may have been unlinked from the survivor since.
 func (m *Manager) join(ctx context.Context, ident, acct string) (from string, err error) {
-	changing.Lock()
-	defer changing.Unlock()
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	from, err = m.store.GetStr(ctx, linkKey(ident))
 	if err != nil || from == acct {
 		return "", err
+	}
+	if merged, err := m.merged(ctx, acct); err != nil {
+		return "", err
+	} else if merged {
+		return "", errMerged
 	}
 	if from != "" {
 		if _, err := m.home(ctx, ident); err != nil { // the old account may be its home, with others on it
 			return "", err
 		}
-		if err := m.left(ctx, from, ident); err != nil {
+		if err := m.leaving(ctx, from); err != nil {
 			return "", err
 		}
 	}
-	return from, m.claim(ctx, acct, ident)
+	if err := m.claim(ctx, acct, ident); err != nil || from == "" {
+		return "", err
+	}
+	if err := m.left(ctx, from, ident); err != nil { // only the list: the link has moved
+		m.log.Warn("an identity is still on its old account's list", "identity", ident, "account", from, "err", err)
+	}
+	return from, nil
 }
 
 func (m *Manager) whoami(msg chat.Message) {

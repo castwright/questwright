@@ -97,6 +97,9 @@ with.
   instead.
 - **The only identity on an account can't leave,** unless the account has a
   password. Nobody could ever sign in to that account again.
+- **A password is still a way in.** Whoever knows a password account's password can
+  `!link` back to it, even after unlinking. That stops once the account is merged
+  into another one: the password doesn't come along, so get a code on the web.
 - **Linking again** works like the first time, from either side.
 
 ## Where it's stored

@@ -18,7 +18,10 @@ import (
 type Heroes interface {
 	// Heroes returns world → level for each world with a hero under key.
 	Heroes(ctx context.Context, key string) map[string]int64
-	// Retire takes key's heroes off every world's boards.
+	// Retire takes key's heroes off every world's boards. After a failure it can
+	// be called again for the same key.
+	//
+	// Both are called while links are locked, so they mustn't call the Manager.
 	Retire(ctx context.Context, key string)
 }
 
@@ -53,29 +56,39 @@ func codeUsedKey(code string) string {
 // the identity itself, so a hero the viewer grew in chat before signing in is
 // already theirs.
 func (m *Manager) SignIn(ctx context.Context, ident, display string) (string, error) {
-	changing.Lock()
-	defer changing.Unlock()
-	if acct, err := m.store.GetStr(ctx, linkKey(ident)); err != nil || acct != "" {
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	if acct, err := m.store.GetStr(ctx, linkKey(ident)); err != nil {
+		return "", err
+	} else if acct != "" {
+		// Put it on the account's list if it's missing: a sign-in that failed
+		// half way used to leave it off, and then the account looks empty.
+		links, err := m.store.HGetAll(ctx, memKey(acct))
+		if err == nil && links[ident] != 1 {
+			err = m.store.HSet(ctx, memKey(acct), ident, 1)
+		}
 		return acct, err
 	}
 	key, err := m.goHome(ctx, ident, display)
 	if err != nil {
 		return "", err
 	}
-	if err := m.claim(ctx, key, ident); err != nil {
-		return "", err
-	}
 	if err := m.store.SetStr(ctx, displayKey(key), display); err != nil {
 		return "", err
 	}
-	return key, nil
+	return key, m.claim(ctx, key, ident)
 }
 
+// claim puts ident on acct. The list goes first: an entry with no link behind it
+// is ignored, but a link that isn't on the list hides ident from the account.
 func (m *Manager) claim(ctx context.Context, acct, ident string) error {
-	if err := m.store.SetStr(ctx, linkKey(ident), acct); err != nil {
+	if err := m.store.HSet(ctx, memKey(acct), ident, 1); err != nil {
 		return err
 	}
-	return m.store.HSet(ctx, memKey(acct), ident, 1)
+	return m.store.SetStr(ctx, linkKey(ident), acct)
 }
 
 // Current follows merges: the account that acct now lives on as. An account with
@@ -92,6 +105,16 @@ func (m *Manager) Current(ctx context.Context, acct string) string {
 		acct = next
 	}
 	return acct
+}
+
+// merged reports whether acct lives on only as another account.
+func (m *Manager) merged(ctx context.Context, acct string) (bool, error) {
+	into, err := m.store.GetStr(ctx, mergedKey(acct))
+	if err != nil || into == "" {
+		return false, err
+	}
+	ids, err := m.members(ctx, acct)
+	return len(ids) == 0, err
 }
 
 // Display is the account's display name: the one it signed in with, else the
@@ -127,8 +150,11 @@ type LinkPlan struct {
 // PlanLink works out what linking ident to acct does, without linking
 // anything.
 func (m *Manager) PlanLink(ctx context.Context, acct, ident string) (LinkPlan, error) {
-	changing.Lock()
-	defer changing.Unlock()
+	done, err := m.begin(ctx)
+	if err != nil {
+		return LinkPlan{}, err
+	}
+	defer done()
 	return m.planLink(ctx, acct, ident)
 }
 
@@ -191,26 +217,23 @@ func total(levels map[string]int64) int64 {
 
 // Link carries out a plan from PlanLink. It plans again first and refuses if
 // the answer changed, so a confirm page left open can't retire the wrong hero.
+//
+// If it fails part way, the rest is done before the next change to any link.
 func (m *Manager) Link(ctx context.Context, p LinkPlan) error {
-	if err := m.carryOut(ctx, p); err != nil {
+	if err := m.doLink(ctx, p); err != nil {
 		return err
 	}
-	if len(p.Retire) > 0 {
-		m.mu.RLock()
-		h := m.heroes
-		m.mu.RUnlock()
-		if h != nil {
-			h.Retire(ctx, p.Loser)
-		}
-	}
 	m.log.Info("identity linked", "identity", p.Identity, "survivor", p.Survivor, "loser", p.Loser, "retired", len(p.Retire))
+	m.departed(p.Loser)
 	return nil
 }
 
-// carryOut is Link up to retiring heroes, which may call back into Resolve.
-func (m *Manager) carryOut(ctx context.Context, p LinkPlan) error {
-	changing.Lock()
-	defer changing.Unlock()
+func (m *Manager) doLink(ctx context.Context, p LinkPlan) error {
+	done, err := m.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
 	now, err := m.planLink(ctx, p.Account, p.Identity)
 	if err != nil {
 		return err
@@ -223,23 +246,94 @@ func (m *Manager) carryOut(ctx context.Context, p LinkPlan) error {
 	if err != nil {
 		return err
 	}
-	moving = append(moving, p.Identity)
-	for _, id := range moving {
-		if err := m.claim(ctx, p.Survivor, id); err != nil {
+	if !slices.Contains(moving, p.Identity) {
+		moving = append(moving, p.Identity)
+	}
+	mv := merge{Loser: p.Loser, Survivor: p.Survivor, Moving: moving, Retire: len(p.Retire) > 0}
+	blob, err := json.Marshal(mv)
+	if err != nil {
+		return err
+	}
+	if err := m.store.SetStr(ctx, mergingKey, string(blob)); err != nil {
+		return err
+	}
+	return m.carryOut(ctx, mv)
+}
+
+// merge is a link being carried out: a lot of writes that only make sense
+// together. It's kept in the store until they're all done, so one that breaks
+// off can be finished. Half of it can't be planned again, since the identities
+// that have already moved change the answer.
+type merge struct {
+	Loser    string   `json:"l"`
+	Survivor string   `json:"s"`
+	Moving   []string `json:"m"`
+	Retire   bool     `json:"r,omitempty"`
+}
+
+const mergingKey = "acct:merging"
+
+// resume finishes a merge that broke off, and returns the account it merged
+// away, or "" if there wasn't one. The caller holds changing.
+func (m *Manager) resume(ctx context.Context) (loser string, err error) {
+	blob, err := m.store.GetStr(ctx, mergingKey)
+	if err != nil || blob == "" {
+		return "", err
+	}
+	var mv merge
+	if err := json.Unmarshal([]byte(blob), &mv); err != nil {
+		// Nobody can finish it, and keeping it would stop every later change.
+		m.log.Error("dropped a half-done link that can't be read", "err", err)
+		return "", m.store.Del(ctx, mergingKey)
+	}
+	if err := m.carryOut(ctx, mv); err != nil {
+		return "", err
+	}
+	m.log.Info("finished a link that had failed part way", "survivor", mv.Survivor, "loser", mv.Loser)
+	return mv.Loser, nil
+}
+
+// carryOut does a merge, all of it: doing any step again changes nothing. The
+// caller holds changing.
+func (m *Manager) carryOut(ctx context.Context, mv merge) error {
+	if err := m.leaving(ctx, mv.Loser); err != nil {
+		return err
+	}
+	for _, id := range mv.Moving {
+		if err := m.claim(ctx, mv.Survivor, id); err != nil {
 			return err
 		}
-		_ = m.store.HSet(ctx, memKey(p.Loser), id, 0)
+		if err := m.left(ctx, mv.Loser, id); err != nil {
+			return err
+		}
 	}
-	if d, _ := m.store.GetStr(ctx, displayKey(p.Survivor)); d == "" {
-		if d, _ := m.store.GetStr(ctx, displayKey(p.Loser)); d != "" {
-			_ = m.store.SetStr(ctx, displayKey(p.Survivor), d)
+	if d, err := m.store.GetStr(ctx, displayKey(mv.Survivor)); err != nil {
+		return err
+	} else if d == "" {
+		d, err := m.store.GetStr(ctx, displayKey(mv.Loser))
+		if err == nil && d != "" {
+			err = m.store.SetStr(ctx, displayKey(mv.Survivor), d)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	// The survivor may have been merged away itself once, even into this loser.
-	if err := m.store.Del(ctx, mergedKey(p.Survivor)); err != nil {
+	if err := m.store.Del(ctx, mergedKey(mv.Survivor)); err != nil {
 		return err
 	}
-	return m.store.SetStr(ctx, mergedKey(p.Loser), p.Survivor)
+	if err := m.store.SetStr(ctx, mergedKey(mv.Loser), mv.Survivor); err != nil {
+		return err
+	}
+	if mv.Retire {
+		m.mu.RLock()
+		h := m.heroes
+		m.mu.RUnlock()
+		if h != nil {
+			h.Retire(ctx, mv.Loser)
+		}
+	}
+	return m.store.Del(ctx, mergingKey)
 }
 
 func mapsEqual(a, b map[string]int64) bool {

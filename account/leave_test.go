@@ -12,12 +12,13 @@ import (
 const (
 	tw = "twitch|1"
 	dc = "discord|2"
+	yt = "youtube|3"
 )
 
 // where puts an identity's DMs, and its chat, on a network.
 func where(ident string) (network, id string) {
 	platform, id, _ := strings.Cut(ident, "|")
-	return map[string]string{"twitch": "twitch-main", "discord": "disc", "youtube": "yt"}[platform], id
+	return map[string]string{"twitch": "twitch-main", "discord": "disc", "youtube": "yt", "kick": "kk", "libera": "libera"}[platform], id
 }
 
 func say(m *Manager, ident, text string) {
@@ -199,7 +200,7 @@ func TestAFreshHomeIsKept(t *testing.T) {
 
 func TestMovingToAPasswordAccountLeavesTheOldOne(t *testing.T) {
 	m, _, _ := linked(t)
-	say(m, "youtube|3", "!register bob pw")
+	say(m, yt, "!register bob pw")
 	say(m, tw, "!link bob pw")
 	if ids := m.Identities(context.Background(), tw); len(ids) != 1 || ids[0] != dc {
 		t.Errorf("the old account has %v; want just discord", ids)
@@ -220,6 +221,48 @@ func TestLinkCodeDiesWhenSomeoneLeaves(t *testing.T) {
 	say(m, dc, "!link "+code)
 	if got := resolve(m, dc); got == tw || !strings.Contains(r.last(), "expired") {
 		t.Errorf("a code from before the unlink still works: on %q, said %q", got, r.last())
+	}
+}
+
+// The code was for the account before it was merged away. Someone who left the
+// survivor since can't use it either.
+func TestLinkCodeDiesWithAMerge(t *testing.T) {
+	m, r, h := linked(t)
+	code, _, err := m.NewLinkCode(context.Background(), tw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.levels[yt] = map[string]int64{"main": 9}
+	link(t, m, tw, yt)
+	say(m, dc, "!unlink")
+	say(m, dc, "!link "+code+" confirm")
+	if got := resolve(m, dc); got == resolve(m, yt) || !strings.Contains(r.last(), "expired") {
+		t.Errorf("back on %q, said %q", got, r.last())
+	}
+}
+
+func TestAPasswordDoesntFollowAMerge(t *testing.T) {
+	m, r, h := newPlatformMgr()
+	say(m, tw, "!register bob pw")
+	h.levels[yt] = map[string]int64{"main": 9}
+	if got := link(t, m, "bob", yt); got != yt {
+		t.Fatalf("survivor = %q", got)
+	}
+	say(m, tw, "!unlink")
+	say(m, tw, "!link bob pw")
+	if got := resolve(m, tw); got != tw || !strings.Contains(r.last(), "on the web") {
+		t.Errorf("on %q, said %q", got, r.last())
+	}
+
+	// The other way round, bob is the account that lives on.
+	m, _, h = newPlatformMgr()
+	say(m, tw, "!register bob pw")
+	h.levels["bob"] = map[string]int64{"main": 9}
+	link(t, m, "bob", yt)
+	say(m, tw, "!unlink")
+	say(m, tw, "!link bob pw")
+	if a, b := resolve(m, tw), resolve(m, yt); a != "bob" || b != "bob" {
+		t.Errorf("on %q and %q; want both on bob", a, b)
 	}
 }
 
@@ -282,10 +325,10 @@ func TestUnlinksAlreadyInTheStore(t *testing.T) {
 			twAt:    tw + "#2", dcAt: tw,
 		},
 		"and the account was merged away after": {
-			links:   map[string]string{dc: "youtube|3", "youtube|3": "youtube|3"},
-			members: map[string]map[string]int64{tw: {tw: 0, dc: 0}, dc: {dc: 0}, "youtube|3": {"youtube|3": 1, dc: 1}},
-			merged:  map[string]string{dc: tw, tw: "youtube|3"},
-			twAt:    tw + "#2", dcAt: "youtube|3",
+			links:   map[string]string{dc: yt, yt: yt},
+			members: map[string]map[string]int64{tw: {tw: 0, dc: 0}, dc: {dc: 0}, yt: {yt: 1, dc: 1}},
+			merged:  map[string]string{dc: tw, tw: yt},
+			twAt:    tw + "#2", dcAt: yt,
 		},
 	} {
 		for _, chatFirst := range []bool{true, false} {
