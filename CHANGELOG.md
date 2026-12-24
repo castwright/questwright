@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.1](https://github.com/castwright/questwright/compare/v0.19.0...v0.19.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **game:** clear up the small bugs from the docs check ([15a0549](https://github.com/castwright/questwright/commit/15a054962b777f78987feb7d3bb7bd87ca165f9a))
+* **game:** don't leave the old item's affixes on gear bought at a market ([a81c42d](https://github.com/castwright/questwright/commit/a81c42d19a09482bd5b50d94c28b86d2ba0f513b))
+* **game:** give stream worlds their own join and status lines, and the real fellowship bonus ([865ab4e](https://github.com/castwright/questwright/commit/865ab4ee44078eb9124c50ff1334dfa81b0c6ed1))
+* **game:** wipe everything the store keeps about a hero ([6ce0222](https://github.com/castwright/questwright/commit/6ce02229e462e7af6062a8d8fce6dddfec6a17e3))
+* **login:** say a hero belongs to one world on this server ([abb5ead](https://github.com/castwright/questwright/commit/abb5ead212af9fd645a1dcb375eee34aca4caa73))
+
 ## [0.19.0](https://github.com/castwright/questwright/compare/v0.18.1...v0.19.0) (2026-12-24)
 
 
