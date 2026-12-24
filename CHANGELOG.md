@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.1](https://github.com/castwright/questwright/compare/v0.30.0...v0.30.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **connect:** show which account is connected, and warn when the bot is the streamer ([50b3ecd](https://github.com/castwright/questwright/commit/50b3ecd58e1f4c8533eed24cadbffee2fc948171))
+
 ## [0.30.0](https://github.com/castwright/questwright/compare/v0.29.0...v0.30.0) (2026-12-24)
 
 
