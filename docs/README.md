@@ -18,6 +18,8 @@ Find what you're doing, read that one.
 - [Tips from anything else](live-api.md#tips) — the endpoint it uses.
 - [Heroes on your overlay](live-api.md#heroes-for-a-stream-overlay) — who's online,
   and which chatters they are.
+- [Join somebody's network](hosted-network.md#for-streamers) — connect your channel to
+  a server someone else runs.
 
 **Self-hosting**
 
@@ -26,6 +28,9 @@ Find what you're doing, read that one.
 - [What the config means](idlerpg.md#running-questwright) — worlds, rulesets, stores
   and sign-ins. Every setting is in
   [`questwright.example.yaml`](../configs/questwright.example.yaml).
+
+- [Host other people's streams](hosted-network.md) — streamers sign themselves up,
+  with invites or without.
 
 **Building on the API**
 

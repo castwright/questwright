@@ -19,6 +19,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/studio"
 	"github.com/castwright/questwright/store"
 )
 
@@ -32,7 +33,23 @@ type Config struct {
 	HTTP        HTTPConfig        `yaml:"http"`
 	Connections ConnectionsConfig `yaml:"connections"`
 	Login       LoginConfig       `yaml:"login"`
+	Network     NetworkConfig     `yaml:"network"`
 }
+
+// NetworkConfig is for hosting other people's streams: whether they can sign up
+// at /studio, and where they play.
+type NetworkConfig struct {
+	// Enrollment is off (the default: there's no /studio), invite or open.
+	Enrollment string `yaml:"enrollment"`
+	// SharedWorld is the ID of the world streamers join unless they want their
+	// own. The server makes it, so it can't be one of Worlds.
+	SharedWorld string `yaml:"shared_world"`
+	// MaxWorlds is how many worlds of their own streamers can have, between them.
+	// 0 is none: everyone shares.
+	MaxWorlds *int `yaml:"max_worlds"`
+}
+
+func (n NetworkConfig) on() bool { return n.Enrollment != "" && n.Enrollment != studio.Off }
 
 // LoginConfig is viewer sign-in for the play client. It shares the secrets key
 // (connections.secrets_key_env) and http.public_url with connections, and a
@@ -254,6 +271,7 @@ const (
 	defaultPrefix = "questwright:"
 	defaultWindow = 10 * time.Minute
 	defaultAddr   = ":8080"
+	defaultWorlds = 20 // network.max_worlds
 	liveAlways    = "always"
 )
 
@@ -377,6 +395,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.validateLogin(); err != nil {
+		return err
+	}
+	if err := c.validateNetwork(); err != nil {
 		return err
 	}
 	if c.Presence.ChatActivityWindow < 0 {
@@ -544,4 +565,48 @@ func (c *Config) validateLogin() error {
 		lc.Providers[typ] = p
 	}
 	return nil
+}
+
+// validateNetwork runs after connections and login, which it needs.
+func (c *Config) validateNetwork() error {
+	n := &c.Network
+	switch n.Enrollment {
+	case "", studio.Off, studio.Invite, studio.Open:
+	default:
+		return fmt.Errorf("network: enrollment %q: want off, invite or open", n.Enrollment)
+	}
+	if n.MaxWorlds == nil {
+		most := defaultWorlds
+		n.MaxWorlds = &most
+	}
+	if *n.MaxWorlds < 0 {
+		return errors.New("network: max_worlds must not be negative")
+	}
+	if !n.on() {
+		return nil
+	}
+	if !store.ValidWorld(n.SharedWorld) {
+		return fmt.Errorf("network: shared_world %q: want 1-32 of [a-z0-9-]. It's in every link to the world, so pick one to keep", n.SharedWorld)
+	}
+	if slices.ContainsFunc(c.Worlds, func(w WorldConfig) bool { return w.ID == n.SharedWorld }) {
+		return fmt.Errorf("network: shared_world %s is under worlds: too, and channels can't join one of those while the server runs. Take it out of worlds, or pick another ID", n.SharedWorld)
+	}
+	if len(c.enrollable()) == 0 {
+		return errors.New("network: enrollment needs a platform streamers can connect: an adapter of type twitch, youtube or kick, with a provider under both connections and login")
+	}
+	return nil
+}
+
+// enrollable is the platforms a streamer can connect a channel on: there's an
+// adapter to play there, and apps to grant access and to sign in with.
+func (c *Config) enrollable() []string {
+	var out []string
+	for _, typ := range studioPlatforms {
+		_, connects := c.Connections.Providers[typ]
+		_, signsIn := c.Login.Providers[typ]
+		if connects && signsIn && slices.ContainsFunc(c.Adapters, func(a AdapterConfig) bool { return a.Type == typ }) {
+			out = append(out, typ)
+		}
+	}
+	return out
 }

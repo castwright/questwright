@@ -47,6 +47,8 @@ Link a few platforms and they all drive the same hero.
   [web sign-in](docs/accounts.md) with all of them but IRC, which links with a code.
 - **Storage** in a SQLite file, Redis or Postgres.
 - **Tips**, through an endpoint or [Castwright's plugin](docs/castwright.md).
+- **Hosting other streams.** Streamers connect their own channels at `/studio` and share
+  one world or get their own. [Off until you turn it on](docs/hosted-network.md).
 - **Two APIs** — a [live one](docs/live-api.md) per world, and a
   [public one](docs/public-api.md) across all of them.
 
@@ -103,6 +105,7 @@ The sign-ins happen on the server's own `/connect` page, which wants
 |---|---|
 | [The game and its config](docs/idlerpg.md) | How to play, and every setting and platform. |
 | [Self-hosting](docs/self-hosting.md) | Compose, Kubernetes, HTTPS, backups, upgrades. |
+| [Hosting other streams](docs/hosted-network.md) | Letting streamers connect themselves, and what they see. |
 | [Accounts](docs/accounts.md) | Viewer sign-in, and one hero across platforms. |
 | [Tips from Castwright](docs/castwright.md) | Setting up the plugin. |
 | [Live API](docs/live-api.md) | One world's data as it changes, stream overlays and tips. |
