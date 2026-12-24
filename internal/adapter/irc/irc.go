@@ -229,6 +229,7 @@ func (a *Adapter) follow(ic *ircevent.Connection, hub adapter.Hub) {
 	for _, changed := range a.Take() {
 		var err error
 		if ch := bound(hub, changed); ch == "" {
+			a.setIn(changed, false) // now, not when the server confirms: it may be bound again by then
 			a.dropChannel(hub, changed)
 			err = ic.Part(changed)
 		} else if a.in(ch) {
@@ -333,6 +334,7 @@ func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
 			// channel that's been unbound since, is undone.
 			a.setIn(e.Params[0], true)
 			if bound(hub, e.Params[0]) == "" {
+				a.setIn(e.Params[0], false)
 				_ = ic.Part(e.Params[0])
 			}
 			return

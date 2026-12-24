@@ -376,10 +376,10 @@ func TestChannelsChangeWhileConnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	ircd.waitSent("PART", "#new") // IRC channel names ignore case
-	ircd.send(":questwright!qw@host PART #New")
 	ircd.forget()
-	add("two")
+	add("two") // before the server has confirmed the PART
 	ircd.waitSent("JOIN", "#New")
+	ircd.send(":questwright!qw@host PART #New")
 
 	ircd.send(":alice!a@h PRIVMSG #new :!rpg")
 	until("alice in world two", online("two", "testnet|alice"))
