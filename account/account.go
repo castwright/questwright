@@ -12,6 +12,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -34,6 +35,8 @@ type Manager struct {
 	types  map[string]string // network name → platform type
 	heroes Heroes
 	closed string // non-empty: !register is closed, and this says where to go
+
+	onLeave func(acct string)
 }
 
 // New returns a Manager backed by store, replying via out.
@@ -98,10 +101,18 @@ func memKey(name string) string { return "acct:links:" + name }
 
 // Resolve returns the canonical player key for a sender: their linked account
 // name if any, else their raw network identity (so unlinked users stay per-network).
+// An identity that was unlinked from the account it's the key of gets a key of
+// its own.
 func (m *Manager) Resolve(network, account, nick string) string {
 	id := m.identity(network, account, nick)
 	if acct, err := m.store.GetStr(context.Background(), linkKey(id)); err == nil && acct != "" {
 		return acct
+	}
+	if past, err := m.store.HGetAll(context.Background(), memKey(id)); err != nil || len(past) == 0 {
+		return id // never an account: nearly everyone
+	}
+	if key, err := m.settle(context.Background(), id, nick); err == nil {
+		return key
 	}
 	return id
 }
@@ -163,9 +174,14 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		m.reply(msg, "couldn't create the account, try again.")
 		return
 	}
-	_ = m.store.SetStr(ctx, pwKey(name), string(hash))
-	_ = m.store.SetStr(ctx, linkKey(id), name)
-	_ = m.store.HSet(ctx, memKey(name), id, 1)
+	if err = m.store.SetStr(ctx, pwKey(name), string(hash)); err == nil {
+		_, err = m.join(ctx, id, name)
+	}
+	if err != nil {
+		m.log.Error("register failed part way", "identity", id, "account", name, "err", err)
+		m.reply(msg, "couldn't finish making the account. Try !link "+name+" <password>, or !register again if there's no such account.")
+		return
+	}
 	m.reply(msg, "registered '"+name+"' and linked this identity. From your other networks, DM me: !link "+name+" <password>")
 }
 
@@ -188,11 +204,58 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 		m.reply(msg, "wrong password.")
 		return
 	}
-	name = m.Current(ctx, name) // a merged account lives on under its survivor
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
-	_ = m.store.SetStr(ctx, linkKey(id), name)
-	_ = m.store.HSet(ctx, memKey(name), id, 1)
+	from, err := m.join(ctx, id, name)
+	if errors.Is(err, errMerged) {
+		m.reply(msg, "'"+name+"' was merged into another account, so its password doesn't work any more. Sign in on the web and get a code for !link <code>.")
+		return
+	}
+	if err != nil {
+		m.log.Error("password link failed", "identity", id, "account", name, "err", err)
+		m.reply(msg, "couldn't link this identity, try again.")
+		return
+	}
+	if from != "" {
+		m.departed(from)
+	}
 	m.reply(msg, "linked this identity to '"+name+"'. you're now one player across networks.")
+}
+
+var errMerged = errors.New("that account was merged into another")
+
+// join puts ident on a password account, and returns the account it left to do
+// that, if any. It doesn't follow a merge: the password was for that account, and
+// whoever set it may have been unlinked from the survivor since.
+func (m *Manager) join(ctx context.Context, ident, acct string) (from string, err error) {
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	from, err = m.store.GetStr(ctx, linkKey(ident))
+	if err != nil || from == acct {
+		return "", err
+	}
+	if merged, err := m.merged(ctx, acct); err != nil {
+		return "", err
+	} else if merged {
+		return "", errMerged
+	}
+	if from != "" {
+		if _, err := m.home(ctx, ident); err != nil { // the old account may be its home, with others on it
+			return "", err
+		}
+		if err := m.leaving(ctx, from); err != nil {
+			return "", err
+		}
+	}
+	if err := m.claim(ctx, acct, ident); err != nil || from == "" {
+		return "", err
+	}
+	if err := m.left(ctx, from, ident); err != nil { // only the list: the link has moved
+		m.log.Warn("an identity is still on its old account's list", "identity", ident, "account", from, "err", err)
+	}
+	return from, nil
 }
 
 func (m *Manager) whoami(msg chat.Message) {
@@ -203,27 +266,7 @@ func (m *Manager) whoami(msg chat.Message) {
 		m.reply(msg, "this identity isn't linked. !register <name> <password> to start, or !link <name> <password>.")
 		return
 	}
-	links, _ := m.store.HGetAll(ctx, memKey(name))
-	var ids []string
-	for k, v := range links {
-		if v == 1 {
-			ids = append(ids, k)
-		}
-	}
-	m.reply(msg, "account '"+name+"' — linked: "+strings.Join(ids, ", "))
-}
-
-func (m *Manager) unlink(msg chat.Message) {
-	ctx := context.Background()
-	id := m.identity(msg.Network, msg.Account, msg.Nick)
-	name, _ := m.store.GetStr(ctx, linkKey(id))
-	if name == "" {
-		m.reply(msg, "this identity isn't linked.")
-		return
-	}
-	_ = m.store.Del(ctx, linkKey(id))
-	_ = m.store.HSet(ctx, memKey(name), id, 0) // mark removed (HGetAll filters value==1)
-	m.reply(msg, "unlinked this identity from '"+name+"'.")
+	m.reply(msg, "account '"+name+"' — linked: "+strings.Join(m.Identities(ctx, name), ", "))
 }
 
 func (m *Manager) reply(msg chat.Message, text string) {

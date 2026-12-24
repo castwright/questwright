@@ -64,9 +64,9 @@ func CommandHelp() []HelpGroup {
 	}
 }
 
-// AdminHelp returns the privileged verbs (gated by the op flag / identity authz).
+// AdminHelp returns the privileged verbs (only for whoever SetAuthz says).
 func AdminHelp() HelpGroup {
-	return HelpGroup{"Admin — op flag", []HelpItem{
+	return HelpGroup{"Admin", []HelpItem{
 		{"!rpg pause / resume", "Freeze or resume the whole game."},
 		{"!rpg push <name> <secs>", "Move a player's clock (negative = toward the next level)."},
 		{"!rpg hog [name]", "Invoke the Hand of God on a named or random player."},

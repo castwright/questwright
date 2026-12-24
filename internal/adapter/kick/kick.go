@@ -197,12 +197,22 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 
 	var bot *api
 	var botID int64
-	if ts, err := hub.BotGrant(ctx); err == nil {
+	ts, err := hub.BotGrant(ctx)
+	if err == nil {
 		bot = a.newAPI(ts)
-		if botID, err = bot.me(ctx); err != nil {
-			a.log.Warn("bot account grant doesn't work; replying as each streamer instead", "err", err)
-			bot, botID = nil, 0
-		}
+		botID, err = bot.me(ctx)
+	}
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return nil
+	case !final(err):
+		return fmt.Errorf("bot account: %w", err) // the server runs us again soon
+	case ts == nil:
+		a.log.Info("no bot account connected; replying as each streamer", "err", err)
+	default:
+		a.log.Warn("bot account grant doesn't work; replying as each streamer instead", "err", err)
+		bot, botID = nil, 0
 	}
 	a.mu.Lock()
 	a.key, a.botID = key, botID

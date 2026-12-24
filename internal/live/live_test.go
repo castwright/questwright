@@ -539,3 +539,25 @@ func TestCloseEndsStreams(t *testing.T) {
 		t.Fatalf("a stream on a closed world = %d; want 404", resp.StatusCode)
 	}
 }
+
+// Drop cuts off one hero's streams and leaves everyone else's open.
+func TestDropEndsOneHerosStreams(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	r.enroll("bob")
+	_, alice := r.stream(t, map[string]string{"X-Test-Viewer": "net|alice"})
+	_, bob := r.stream(t, map[string]string{"X-Test-Viewer": "net|bob"})
+	r.subscribed(t, 2)
+	r.api.Drop("net|alice")
+	timeout := time.After(2 * time.Second)
+	for open := true; open; {
+		select {
+		case _, open = <-alice:
+		case <-timeout:
+			t.Fatal("alice's stream is still open")
+		}
+	}
+	r.subscribed(t, 1)
+	r.api.enqueue(game.Event{Kind: game.EventFeed, Text: "still here"})
+	waitForText(t, bob, "feed", "still here", 2*time.Second)
+}

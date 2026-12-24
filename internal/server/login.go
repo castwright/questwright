@@ -25,10 +25,23 @@ func (s *Server) newAccounts() *account.Manager {
 		m.SetNetworkType(a.Name, a.Type)
 	}
 	m.SetHeroes(worldHeroes{s})
+	m.SetOnLeave(s.leftAccount)
 	if len(s.cfg.Login.Providers) > 0 {
 		m.CloseRegistration("sign in at " + s.cfg.HTTP.PublicURL + "/login, then get a code there for !link <code>")
 	}
 	return m
+}
+
+// leftAccount is an identity having been unlinked from acct: whatever is open
+// for it in any world has to check again whose it is.
+func (s *Server) leftAccount(acct string) {
+	s.RefreshOwners(context.Background())
+	for _, w := range s.topo.Load().worlds {
+		w.calls.do(func() {
+			w.Game.Recheck(acct)
+			w.live.Drop(acct)
+		})
+	}
 }
 
 // setupLogin turns on viewer sign-in when it's configured.
