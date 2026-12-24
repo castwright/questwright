@@ -172,11 +172,13 @@ login:
 // flaky fails chosen writes, by how many have gone before.
 type flaky struct {
 	store.Store
-	mu     sync.Mutex
-	writes int
-	failAt int    // fail this write, counting from 1; 0 is none
-	stay   bool   // and every one after it
-	during func() // run in the next write of the studio's state
+	mu      sync.Mutex
+	writes  int
+	failAt  int    // fail this write, counting from 1; 0 is none
+	stay    bool   // and every one after it
+	during  func() // run in the next write of the studio's state
+	readAt  int    // run reading before this read, counting down to 1; 0 is none
+	reading func()
 }
 
 var errDisk = errors.New("disk on fire")
@@ -207,6 +209,35 @@ func (f *flaky) hold(during func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.during = during
+}
+
+func (f *flaky) GetStr(ctx context.Context, key string) (string, error) {
+	f.mu.Lock()
+	if f.readAt > 0 {
+		f.readAt--
+		if f.readAt == 0 {
+			reading := f.reading
+			f.mu.Unlock()
+			reading()
+			return f.Store.GetStr(ctx, key)
+		}
+	}
+	f.mu.Unlock()
+	return f.Store.GetStr(ctx, key)
+}
+
+// onRead runs reading before the nth read of a string, and reports whether that's still to come.
+func (f *flaky) onRead(n int, reading func()) (waiting func() bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readAt, f.reading = n, reading
+	return func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		waiting := f.readAt > 0
+		f.readAt = 0
+		return waiting
+	}
 }
 
 func (f *flaky) SetStr(ctx context.Context, key, value string) error {
@@ -863,6 +894,37 @@ func TestStudioTokenKnowsWhoWasThere(t *testing.T) {
 	must(t, quiet.Leave(t.Context(), p))
 	if code, _, _ := getOverlay(t, r.web, "everyone", token); code != http.StatusUnauthorized {
 		t.Errorf("the token = %d; want 401", code)
+	}
+}
+
+// The account can be merged away at any point while it's getting a token. That's
+// not a server error.
+func TestStudioTokenWhileTheAccountMoves(t *testing.T) {
+	sawIt := false
+	for n := 1; ; n++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+		r.browser().signIn("twitch", "2 Bob")
+		quiet := newPeople(r.base, quietLog())
+		waiting := r.st.onRead(n, func() {
+			p, err := quiet.PlanLink(t.Context(), "twitch|2", "twitch|1")
+			must(t, err)
+			must(t, quiet.Link(t.Context(), p))
+		})
+		p := ann.post("/studio/token", "world", "everyone")
+		if waiting() {
+			if n < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", n-1)
+			}
+			break
+		}
+		if p.code >= 500 {
+			t.Errorf("moved at read %d: %d %s", n, p.code, text(p.body))
+		}
+		sawIt = sawIt || strings.Contains(p.body, "signed in differently")
+	}
+	if !sawIt {
+		t.Error("nobody was told that they're signed in differently")
 	}
 }
 

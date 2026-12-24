@@ -284,6 +284,7 @@ type LeavePlan struct {
 	Account, Identity string
 	Home              string           // the key it plays under afterwards
 	Heroes            map[string]int64 // the heroes waiting for it there, world → level
+	Password          bool             // the account has one, so whoever knows it can link back
 
 	by   string // the identity whose session asked
 	left int64  // how many had left the account by then
@@ -330,8 +331,12 @@ func (m *Manager) next(ctx context.Context, acct, by, ident string) (LeavePlan, 
 	if err != nil {
 		return LeavePlan{}, err
 	}
+	hash, err := m.store.GetStr(ctx, pwKey(acct))
+	if err != nil {
+		return LeavePlan{}, err
+	}
 	left, err := m.store.Get(ctx, leftKey(acct))
-	return LeavePlan{Account: acct, Identity: ident, Home: h.key, by: by, left: left}, err
+	return LeavePlan{Account: acct, Identity: ident, Home: h.key, Password: hash != "", by: by, left: left}, err
 }
 
 // Leave carries out a plan from PlanLeave, or returns ErrStalePlan if links have
