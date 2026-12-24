@@ -1,0 +1,568 @@
+// Package studio is where streamers join a hosted network without anyone
+// editing a config file.
+//
+//	GET  /studio               what you have here, and the forms to change it
+//	POST /studio/connect       → the platform, to grant access to a channel
+//	GET  /studio/callback      ← the platform; the channel starts playing
+//	POST /studio/leave         take a channel out
+//	POST /studio/world         change your own world's settings
+//	POST /studio/world/remove  remove it, and everything playing in it
+//	POST /studio/token         a new stream token, shown once
+//	     /studio/invites       the operator's invite codes; see invites.go
+//
+// Nobody types which channel is theirs. It comes from the platform, asked with
+// the grant it just issued, and it's kept as the platform's own ID for whoever
+// owns it. A signed-in account runs a channel, or a world made for one, for as
+// long as that platform identity is linked to it. So a merge takes everything
+// along, and unlinking the identity leaves it for whoever signs in with it next.
+//
+// Everything is server-rendered and works without JavaScript.
+package studio
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/ratelimit"
+	"github.com/castwright/questwright/store"
+)
+
+// How streamers get in.
+const (
+	Off    = "off"
+	Invite = "invite"
+	Open   = "open"
+)
+
+// ErrWorldTaken is AddWorld refusing an ID.
+var ErrWorldTaken = errors.New("that world ID is taken")
+
+// Channel is one channel playing on the network.
+type Channel struct {
+	Adapter, Platform string // the adapter's name and type
+	Name              string // what the platform's URLs call it
+	ID                string // the platform's ID for whoever owns it; "" if they never proved it
+	Title             string
+	World             string
+	FromConfig        bool // the config's, so not ours to touch
+}
+
+func (c Channel) ident() string {
+	if c.ID == "" {
+		return ""
+	}
+	return c.Platform + "|" + c.ID
+}
+
+// World is one world on the network.
+type World struct {
+	ID                 string
+	Founder            string // the platform identity it was made for; "" if it's nobody's
+	FromConfig         bool
+	AlwaysLive, Strict bool
+	Channels           []Channel
+}
+
+// Network is the server, as far as the studio needs it.
+type Network interface {
+	// Holder is the account a platform identity is linked to right now, or "".
+	Holder(ctx context.Context, ident string) string
+	// Identities is every identity linked to an account.
+	Identities(ctx context.Context, acct string) []string
+
+	Worlds() []World
+	Channel(adapter, name string) (Channel, bool)
+	AddWorld(ctx context.Context, w World) error // ErrWorldTaken if the ID is
+	RemoveWorld(ctx context.Context, id string) error
+	SetWorldRules(ctx context.Context, id string, alwaysLive, strict bool) error
+	PastWorld(ctx context.Context, founder string) (id string, err error)
+	// MoveChannel binds c in world and unbinds it from wherever it was, along
+	// with was, all in one step.
+	MoveChannel(ctx context.Context, world string, c Channel, was ...Channel) error
+	Unbind(ctx context.Context, c Channel) error
+
+	PutGrant(ctx context.Context, adapter, name string, t connections.Token) error
+	Grant(ctx context.Context, adapter, name string) (connections.Token, error) // refreshed if need be
+	DeleteGrant(ctx context.Context, adapter, name string) error
+
+	NewStreamToken(ctx context.Context, world, acct string) (string, error)
+	DeleteStreamToken(ctx context.Context, world, acct string) error
+	HasStreamToken(ctx context.Context, world, acct string) (made time.Time, ok bool)
+}
+
+// Platform is one a streamer can connect a channel on.
+type Platform struct {
+	Type     string // twitch, youtube or kick
+	Adapter  string // the adapter that plays there
+	Provider connections.Provider
+}
+
+// Config is what New needs.
+type Config struct {
+	Net            Network
+	Login          *login.Service
+	Store          store.Store // unscoped
+	Key            []byte      // 32 bytes; seals cookies
+	AdminToken     string      // guards the invites page
+	PublicURL      string      // https://questwright.example
+	Enrollment     string      // Invite or Open
+	SharedWorld    string
+	MaxWorlds      int // how many worlds of their own streamers can have, between them
+	Platforms      []Platform
+	TrustForwarded bool
+	Log            *slog.Logger
+	Now            func() time.Time
+	Client         *http.Client // for calls to the platforms; nil is one with a 10s timeout
+}
+
+// Service serves /studio.
+type Service struct {
+	c      Config
+	sealer *connections.Sealer
+	csp    string
+
+	turn chan struct{} // held by the one change being made
+	st   state         // only touch it in a turn
+
+	signups, admins ratelimit.ByAddress
+}
+
+const (
+	signupRate = 10 // connects a minute per address. A guess at a code is one of them
+	adminRate  = 10 // tries at the admin token a minute per address
+	maxForm    = 8 << 10
+
+	exchangeTimeout = 20 * time.Second // the platform's part of coming back
+	changeTimeout   = time.Minute      // ours
+)
+
+// New builds the service and finishes, or undoes, whatever the last run was in
+// the middle of.
+func New(ctx context.Context, c Config) (*Service, error) {
+	sealer, err := connections.NewSealer(c.Key)
+	if err != nil {
+		return nil, fmt.Errorf("studio: %w", err)
+	}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	if c.Client == nil {
+		c.Client = &http.Client{Timeout: 10 * time.Second}
+	}
+	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
+	s := &Service{
+		c: c, sealer: sealer, csp: contentPolicy(c.Platforms), turn: make(chan struct{}, 1),
+		signups: ratelimit.ByAddress{Max: signupRate}, admins: ratelimit.ByAddress{Max: adminRate},
+	}
+	if err := s.load(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.settle(ctx); err != nil {
+		c.Log.Error("couldn't tidy up after the last run; trying again at the next change", "err", err)
+	}
+	return s, nil
+}
+
+// contentPolicy lets a page have its own stylesheet and forms, and nothing else.
+// Chrome holds a form's redirect to form-action too, so the platforms are in it.
+func contentPolicy(ps []Platform) string {
+	forms := []string{"'self'"}
+	for _, p := range ps {
+		if u, err := url.Parse(p.Provider.Endpoint.AuthURL); err == nil {
+			if origin := u.Scheme + "://" + u.Host; !slices.Contains(forms, origin) {
+				forms = append(forms, origin)
+			}
+		}
+	}
+	return "default-src 'none'; style-src '" + styleHash + "'; form-action " + strings.Join(forms, " ") + "; base-uri 'none'; frame-ancestors 'none'"
+}
+
+// Handler serves the routes in the package doc.
+func (s *Service) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /studio", s.home)
+	mux.HandleFunc("POST /studio/connect", s.signedIn(s.connect))
+	mux.HandleFunc("GET /studio/callback", s.callback)
+	mux.HandleFunc("POST /studio/leave", s.signedIn(s.leave))
+	mux.HandleFunc("POST /studio/world", s.signedIn(s.rules))
+	mux.HandleFunc("POST /studio/world/remove", s.signedIn(s.removeWorld))
+	mux.HandleFunc("POST /studio/token", s.signedIn(s.token))
+	if s.c.Enrollment == Invite {
+		mux.HandleFunc("GET /studio/invites", s.invites)
+		mux.HandleFunc("POST /studio/invites/enter", s.enterInvites)
+		mux.HandleFunc("POST /studio/invites", s.operator(s.newInvite))
+		mux.HandleFunc("POST /studio/invites/revoke", s.operator(s.revokeInvite))
+		mux.HandleFunc("POST /studio/invites/done", s.operator(s.leaveInvites))
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", s.csp)
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// problem is an error with something to tell whoever's asking.
+type problem struct {
+	status        int
+	title, detail string
+	link, label   string // where to go about it; back to /studio if empty
+}
+
+func (p *problem) Error() string { return p.title + ": " + p.detail }
+
+// notYours is the answer for anything that isn't the asker's, whether or not
+// there is such a thing.
+var notYours = &problem{status: http.StatusNotFound, title: "Nothing here", detail: "You don't have a channel or a world like that."}
+
+func (s *Service) fail(w http.ResponseWriter, err error) {
+	var p *problem
+	if !errors.As(err, &p) {
+		s.c.Log.Error("studio", "err", err)
+		p = &problem{status: http.StatusInternalServerError, title: "Something broke", detail: "That didn't work, and it's on our side. Try again in a minute."}
+	}
+	s.message(w, p)
+}
+
+// signedIn is a POST from someone signed in, with their CSRF token.
+func (s *Service) signedIn(do func(http.ResponseWriter, *http.Request, login.Session) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess, ok := s.c.Login.Session(r)
+		if !ok {
+			s.fail(w, signedOut)
+			return
+		}
+		if !login.CheckCSRF(r, sess) {
+			s.fail(w, stale)
+			return
+		}
+		if err := do(w, r, sess); err != nil {
+			s.fail(w, err)
+		}
+	}
+}
+
+var (
+	signedOut = &problem{status: http.StatusUnauthorized, title: "You're signed out", detail: "Sign in and try that again."}
+	stale     = &problem{status: http.StatusForbidden, title: "That page was out of date", detail: "Nothing changed. Go back and try again."}
+)
+
+// limited says no to an address that's asked too often.
+func (s *Service) limited(w http.ResponseWriter, r *http.Request, l *ratelimit.ByAddress) error {
+	if wait, ok := l.Take(ratelimit.ClientIP(r, s.c.TrustForwarded), s.c.Now()); !ok {
+		ratelimit.SetRetryAfter(w.Header(), wait)
+		return &problem{status: http.StatusTooManyRequests, title: "Slow down", detail: "That's a lot of tries. Give it a minute."}
+	}
+	return nil
+}
+
+// holdings is what one account runs here.
+type holdings struct {
+	idents   []string // the platform identities it holds
+	channels []Channel
+	worlds   []World // the ones made for it
+}
+
+// holds is what acct runs right now.
+func (s *Service) holds(ctx context.Context, acct string) holdings {
+	var h holdings
+	for _, id := range s.c.Net.Identities(ctx, acct) {
+		if s.c.Net.Holder(ctx, id) == acct {
+			h.idents = append(h.idents, id)
+		}
+	}
+	for _, w := range s.c.Net.Worlds() {
+		if w.FromConfig {
+			continue
+		}
+		if w.Founder != "" && slices.Contains(h.idents, w.Founder) {
+			h.worlds = append(h.worlds, w)
+		}
+		for _, c := range w.Channels {
+			if c.ID != "" && slices.Contains(h.idents, c.ident()) {
+				h.channels = append(h.channels, c)
+			}
+		}
+	}
+	return h
+}
+
+// member reports whether they're on the network already, so they don't need
+// another invite.
+func (h holdings) member() bool { return len(h.channels)+len(h.worlds) > 0 }
+
+func (h holdings) world(id string) (World, bool) {
+	i := slices.IndexFunc(h.worlds, func(w World) bool { return w.ID == id })
+	if i < 0 {
+		return World{}, false
+	}
+	return h.worlds[i], true
+}
+
+// in reports whether they have anything in a world.
+func (h holdings) in(world string) bool {
+	_, own := h.world(world)
+	return own || slices.ContainsFunc(h.channels, func(c Channel) bool { return c.World == world })
+}
+
+// linked is the account's identity on a platform, or "".
+func (h holdings) linked(platform string) string {
+	for _, id := range h.idents {
+		if strings.HasPrefix(id, platform+"|") {
+			return id
+		}
+	}
+	return ""
+}
+
+func (s *Service) platform(typ string) (Platform, bool) {
+	i := slices.IndexFunc(s.c.Platforms, func(p Platform) bool { return p.Type == typ })
+	if i < 0 {
+		return Platform{}, false
+	}
+	return s.c.Platforms[i], true
+}
+
+// inTurn makes one change at a time. Once it's begun, the browser going away
+// doesn't stop it half way.
+func (s *Service) inTurn(ctx context.Context, change func(ctx context.Context) error) error {
+	select {
+	case s.turn <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-s.turn }()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
+	defer cancel()
+	if err := s.settle(ctx); err != nil {
+		return fmt.Errorf("finishing an earlier change: %w", err)
+	}
+	return change(ctx)
+}
+
+func (s *Service) handshake() *connections.Handshake {
+	return &connections.Handshake{
+		Key: s.c.Key, Label: "questwright studio", Cookie: "qw_studio", Path: "/studio",
+		PublicURL: s.c.PublicURL, Callback: "/studio/callback", Now: s.c.Now,
+	}
+}
+
+// purpose is what a trip to the platform is for. It never says which channel:
+// that's for the platform to tell us.
+type purpose struct {
+	Account  string `json:"a"`
+	Platform string `json:"p"`
+	Own      bool   `json:"o"`           // in a world of their own
+	Invite   string `json:"i,omitempty"` // the code's hash
+}
+
+var noPlatform = &problem{status: http.StatusBadRequest, title: "Can't connect that", detail: "Pick a platform from the list."}
+
+func (s *Service) connect(w http.ResponseWriter, r *http.Request, sess login.Session) error {
+	if err := s.limited(w, r, &s.signups); err != nil {
+		return err
+	}
+	p, ok := s.platform(r.PostFormValue("platform"))
+	if !ok {
+		return noPlatform
+	}
+	h := s.holds(r.Context(), sess.Account)
+	if h.linked(p.Type) == "" {
+		return linkFirst(p.Type)
+	}
+	why := purpose{Account: sess.Account, Platform: p.Type, Own: r.PostFormValue("world") == "own"}
+	if s.c.Enrollment == Invite && !h.member() {
+		why.Invite = hashCode(r.PostFormValue("invite"))
+		// Checked again when they're back. This only saves a trip.
+		if err := s.inTurn(r.Context(), func(context.Context) error { return s.checkInvite(why.Invite) }); err != nil {
+			return err
+		}
+	}
+	return s.handshake().Begin(w, r, p.Provider, p.Provider.Endpoint.ChannelScopes, why)
+}
+
+func linkFirst(typ string) *problem {
+	name := login.Title(typ)
+	return &problem{
+		status: http.StatusForbidden, title: "Link your " + name + " account first",
+		detail: "The " + name + " account that owns the channel has to be the one you're signed in with here, or linked to it. " +
+			"If it's already on another questwright account, sign out and sign in with it instead.",
+		link: "/login/" + typ + "?next=/studio", label: "Link " + name,
+	}
+}
+
+func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
+	var why purpose
+	back, err := s.handshake().Open(w, r, &why)
+	var declined *connections.Declined
+	switch {
+	case errors.As(err, &declined):
+		s.fail(w, &problem{status: http.StatusBadRequest, title: "Nothing connected", detail: "The platform says you didn't allow it, so nothing changed."})
+		return
+	case errors.Is(err, connections.ErrHandshakeMismatch):
+		s.c.Log.Warn("studio: state mismatch", "remote", r.RemoteAddr)
+		fallthrough
+	case err != nil:
+		s.fail(w, &problem{status: http.StatusBadRequest, title: "That took too long", detail: "Or it started in another browser. Start again from here."})
+		return
+	}
+	sess, ok := s.c.Login.Session(r)
+	if !ok || sess.Account != why.Account {
+		s.fail(w, &problem{status: http.StatusForbidden, title: "You're signed in differently now", detail: "Nothing changed. Start again from here."})
+		return
+	}
+	p, ok := s.platform(why.Platform)
+	if !ok {
+		s.fail(w, noPlatform)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), exchangeTimeout)
+	defer cancel()
+	grant, err := back.Grant(ctx, p.Provider)
+	if err != nil {
+		s.c.Log.Warn("studio: code exchange failed", "platform", p.Type, "err", err)
+		s.fail(w, &problem{status: http.StatusBadGateway, title: "Nothing connected", detail: login.Title(p.Type) + " didn't accept the sign-in. Try again."})
+		return
+	}
+	who, err := s.channelOwner(ctx, p, grant)
+	if err != nil {
+		s.c.Log.Warn("studio: asking whose channel it is failed", "platform", p.Type, "err", err)
+		s.discard(ctx, p, "", grant)
+		s.fail(w, &problem{status: http.StatusBadGateway, title: "Nothing connected", detail: "Couldn't tell which " + login.Title(p.Type) + " channel is yours: " + err.Error() + "."})
+		return
+	}
+	c := Channel{Adapter: p.Adapter, Platform: p.Type, Name: who.Channel, ID: who.ID, Title: who.Display}
+	if c.Title == "" {
+		c.Title = c.Name
+	}
+	if err := s.enroll(r.Context(), why, c, grant); err != nil {
+		s.discard(r.Context(), p, c.ident(), grant)
+		s.fail(w, err)
+		return
+	}
+	s.c.Log.Info("streamer connected a channel", "platform", p.Type, "channel", c.Name)
+	http.Redirect(w, r, "/studio?done=connected", http.StatusSeeOther)
+}
+
+func (s *Service) channelOwner(ctx context.Context, p Platform, t connections.Token) (login.Person, error) {
+	asks := login.Provider{Type: p.Type, ClientID: p.Provider.ClientID, Platform: login.Platform{APIURL: p.Provider.Endpoint.APIURL}}
+	return asks.ChannelOwner(ctx, s.c.Client, t.OAuth2())
+}
+
+// discard gives back a grant we've no use for, if that's safe. On YouTube,
+// revoking one token ends every grant that person gave this app, and any channel
+// of theirs that's already playing could be using another.
+func (s *Service) discard(ctx context.Context, p Platform, ident string, t connections.Token) {
+	if p.Type == "youtube" {
+		return
+	}
+	for _, w := range s.c.Net.Worlds() {
+		if slices.ContainsFunc(w.Channels, func(c Channel) bool { return ident != "" && c.ident() == ident }) {
+			return
+		}
+	}
+	s.revoke(ctx, p, t)
+}
+
+// revoke tells the platform we're done with a grant, and reports whether it took
+// that in. Nothing depends on it.
+func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) bool {
+	if t.AccessToken == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := connections.Revoke(ctx, s.c.Client, p.Type, p.Provider, t); err != nil {
+		s.c.Log.Warn("studio: couldn't revoke a grant on the platform", "platform", p.Type, "err", err)
+		return false
+	}
+	return true
+}
+
+func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Session) error {
+	var gone []Channel
+	var revoked bool
+	err := s.inTurn(r.Context(), func(ctx context.Context) error {
+		h := s.holds(ctx, sess.Account)
+		i := slices.IndexFunc(h.channels, func(c Channel) bool {
+			return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel")
+		})
+		if i < 0 {
+			return notYours
+		}
+		gone = h.channels[i : i+1]
+		var err error
+		revoked, err = s.takeOut(ctx, sess.Account, h.channels[i].World, gone, false)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.left(w, gone, revoked)
+	return nil
+}
+
+func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
+	var gone []Channel
+	var revoked bool
+	err := s.inTurn(r.Context(), func(ctx context.Context) error {
+		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
+		if !ok {
+			return notYours
+		}
+		gone = world.Channels
+		var err error
+		revoked, err = s.takeOut(ctx, sess.Account, world.ID, gone, true)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.left(w, gone, revoked)
+	return nil
+}
+
+func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Session) error {
+	err := s.inTurn(r.Context(), func(ctx context.Context) error {
+		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
+		if !ok {
+			return notYours
+		}
+		return s.c.Net.SetWorldRules(ctx, world.ID, r.PostFormValue("always_live") != "", r.PostFormValue("strict") != "")
+	})
+	if err != nil {
+		return err
+	}
+	http.Redirect(w, r, "/studio?done=saved", http.StatusSeeOther)
+	return nil
+}
+
+func (s *Service) token(w http.ResponseWriter, r *http.Request, sess login.Session) error {
+	var token string
+	world := r.PostFormValue("world")
+	err := s.inTurn(r.Context(), func(ctx context.Context) (err error) {
+		if !s.holds(ctx, sess.Account).in(world) {
+			return notYours
+		}
+		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.render(w, http.StatusOK, tokenPage, map[string]string{"Token": token, "URL": s.c.PublicURL + "/w/" + world})
+	return nil
+}

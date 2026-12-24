@@ -1,0 +1,267 @@
+package studio
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"html/template"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/castwright/questwright/internal/login"
+)
+
+const style = login.Style + `
+*{box-sizing:border-box}
+h2{margin-top:2.2rem}fieldset{border:0;padding:0;margin:.8rem 0}
+label{display:block;margin:.5rem 0}input[type=text],input[type=password],select{display:block;font:inherit;padding:.45rem;width:100%;margin-top:.2rem;border:1px solid #888;border-radius:6px;background:none;color:inherit}
+code{overflow-wrap:anywhere}.once{border:1px solid #888;border-radius:6px;padding:.6rem .8rem;margin:1rem 0}.once code{font-size:1.2em}
+details{margin:.6rem 0}summary{cursor:pointer;padding:.3rem 0}.ok{border-left:4px solid #393;padding:.4rem .9rem;margin:1.2rem 0}
+.dim{opacity:.75}li form{display:inline}`
+
+// styleHash is what the Content-Security-Policy knows the stylesheet by.
+var styleHash = func() string {
+	h := sha256.Sum256([]byte(style))
+	return "sha256-" + base64.StdEncoding.EncodeToString(h[:])
+}()
+
+func page(name, body string) *template.Template {
+	return template.Must(template.New(name).Funcs(template.FuncMap{
+		"title": login.Title,
+		"day":   func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
+	}).Parse(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>questwright — {{block "name" .}}studio{{end}}</title><style>` + style + `</style>
+` + body))
+}
+
+// revokePages is where someone takes our access back on the platform itself.
+var revokePages = map[string]string{
+	"twitch":  "https://www.twitch.tv/settings/connections",
+	"youtube": "https://myaccount.google.com/permissions",
+	"kick":    "https://kick.com/settings/connections",
+}
+
+var messagePage = page("message", `{{define "name"}}{{.Title}}{{end}}<h1>{{.Title}}</h1><p>{{.Detail}}</p>
+<p>{{if .Link}}<a class="btn" href="{{.Link}}">{{.Label}}</a>{{end}}<a class="btn" href="/studio">Back to the studio</a></p>`)
+
+func (s *Service) message(w http.ResponseWriter, p *problem) {
+	s.render(w, p.status, messagePage, struct{ Title, Detail, Link, Label string }{p.title, p.detail, p.link, p.label})
+}
+
+func (s *Service) render(w http.ResponseWriter, status int, t *template.Template, v any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := t.Execute(w, v); err != nil {
+		s.c.Log.Warn("studio: a page didn't finish", "page", t.Name(), "err", err)
+	}
+}
+
+var leftPage = page("left", `{{define "name"}}you've left{{end}}<h1>{{if .Gone}}{{range $i, $c := .Gone}}{{if $i}}, {{end}}{{.Title}}{{end}} {{if eq (len .Gone) 1}}is{{else}}are{{end}} out{{else}}That world is gone{{end}}</h1>
+{{if .Gone}}<p>We've stopped playing there and deleted the access you gave us.</p>{{end}}
+<p>Heroes stay on the server. Come back and they'll be where they were.</p>
+{{if .Gone}}<p>{{if .Revoked}}We've told {{range $i, $p := .Platforms}}{{if $i}} and {{end}}{{title $p.Type}}{{end}} too. To check, or to remove anything that's left:{{else}}We couldn't cancel it on the platform's side as well, so do that yourself:{{end}}</p>
+<ul>{{range .Platforms}}<li><a href="{{.URL}}" rel="noreferrer">Apps connected to your {{title .Type}} account</a></li>{{end}}</ul>{{end}}
+<p><a class="btn" href="/studio">Back to the studio</a></p>`)
+
+type revokeAt struct{ Type, URL string }
+
+func (s *Service) left(w http.ResponseWriter, gone []Channel, revoked bool) {
+	v := struct {
+		Gone      []Channel
+		Revoked   bool
+		Platforms []revokeAt
+	}{Gone: gone, Revoked: revoked}
+	for _, c := range gone {
+		at := revokeAt{Type: c.Platform, URL: revokePages[c.Platform]}
+		if !slices.Contains(v.Platforms, at) {
+			v.Platforms = append(v.Platforms, at)
+		}
+	}
+	s.render(w, http.StatusOK, leftPage, v)
+}
+
+var tokenPage = page("token", `{{define "name"}}stream token{{end}}<h1>Your stream token</h1>
+<div class="once"><code>{{.Token}}</code></div>
+<p><strong>Copy it now.</strong> We only keep a fingerprint of it, so this is the one time you'll see it. If you had another, it's stopped working.</p>
+<p>Your overlay or tip tool sends it as <code>Authorization: Bearer …</code> to:</p>
+<ul><li>Heroes: <code>{{.URL}}/api/overlay</code></li><li>Tips: <code>{{.URL}}/api/tips</code></li></ul>
+<p>Treat it like a password, and keep it off screen.</p>
+<p><a class="btn" href="/studio">Back to the studio</a></p>`)
+
+// platformView is one platform's part of the page.
+type platformView struct {
+	Type    string
+	Linked  bool
+	Channel *Channel // nil if there's nothing connected
+	Join    joinView
+}
+
+// joinView is the form that connects a channel, or connects it again.
+type joinView struct {
+	CSRF, Platform, Button string
+	NeedsInvite            bool
+	Own                    bool   // it plays in their own world already
+	OwnWorld               string // the ID of the one they have
+	Room                   bool   // they have one, or could
+	Shared                 string
+}
+
+type worldView struct {
+	World
+	CSRF   string
+	Twitch bool // strict has something to check
+}
+
+type toolsView struct {
+	CSRF, World string
+	Made        time.Time
+	Has         bool
+}
+
+type homeView struct {
+	SignedIn  bool
+	Display   string
+	CSRF      string
+	Notice    string
+	Member    bool
+	Logins    []string
+	Platforms []platformView
+	Worlds    []worldView
+	Tools     []toolsView
+}
+
+var notices = map[string]string{
+	"connected": "Connected. It can take a minute before chat answers.",
+	"saved":     "Saved.",
+}
+
+var homePage = page("home", `{{define "join"}}<form method="post" action="/studio/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="platform" value="{{.Platform}}">
+<fieldset><legend>Where should it play?</legend>
+<label><input type="radio" name="world" value="shared"{{if not .Own}} checked{{end}}> The shared world. Your viewers keep one hero across every streamer in it.</label>
+{{if .Room}}<label><input type="radio" name="world" value="own"{{if .Own}} checked{{end}}> {{if .OwnWorld}}Your own world, <code>{{.OwnWorld}}</code>.{{else}}A world of your own. Your viewers' heroes only live there.{{end}}</label>
+{{else}}<p class="dim">There's no room for more separate worlds right now.</p>{{end}}</fieldset>
+{{if .NeedsInvite}}<label>Invite code <input type="text" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>{{end}}
+<button>{{.Button}}</button></form>{{end}}
+{{if not .SignedIn}}<h1>Bring your stream</h1>
+<p>questwright is an idle RPG your viewers play from your chat. Connect your channel and it starts there. There's nothing to install.</p>
+<p>Sign in with the account you stream on:</p>
+<p>{{range .Logins}}<a class="btn" href="/login/{{.}}?next=/studio">{{title .}}</a>{{end}}</p>
+{{else}}<h1>{{.Display}}'s studio</h1>
+{{with .Notice}}<p class="ok">{{.}}</p>{{end}}
+{{if not .Member}}<p>Connect a channel and the game starts in its chat. You'll allow it on the platform's own page.</p>{{end}}
+{{range .Platforms}}{{$type := .Type}}<h2>{{title .Type}}</h2>
+{{if .Channel}}{{with .Channel}}<p><strong>{{.Title}}</strong> plays in <a href="/w/{{.World}}/">{{.World}}</a>.</p>{{end}}
+<details><summary>Connect again, or switch worlds</summary>
+<p>Do this if the game stopped hearing your chat, or you've renamed your channel.</p>{{template "join" .Join}}</details>
+<details><summary>Take it out</summary>
+<p>The game leaves your chat, and we delete the access you gave us. Heroes stay.</p>
+<form method="post" action="/studio/leave"><input type="hidden" name="csrf" value="{{.Join.CSRF}}"><input type="hidden" name="platform" value="{{$type}}"><input type="hidden" name="channel" value="{{.Channel.Name}}"><button>Take {{.Channel.Title}} out</button></form></details>
+{{else if .Linked}}{{template "join" .Join}}
+{{else}}<p>Stream here too? <a class="btn" href="/login/{{.Type}}?next=/studio">Link your {{title .Type}} account</a></p>{{end}}{{end}}
+{{range .Worlds}}<h2>Your world: {{.ID}}</h2>
+<p><a href="/w/{{.ID}}/">Open its play page</a></p>
+<form method="post" action="/studio/world"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="world" value="{{.ID}}">
+<label><input type="checkbox" name="always_live" value="1"{{if .AlwaysLive}} checked{{end}}> <strong>Always live.</strong> Viewers with the game open gain levels even when you're not streaming.</label>
+<label><input type="checkbox" name="strict" value="1"{{if .Strict}} checked{{end}}> <strong>Strict.</strong> Twitch viewers need the game open and a spot in your chat.{{if not .Twitch}} It does nothing until there's a Twitch channel here.{{end}}</label>
+<button>Save</button></form>
+<details><summary>Remove this world</summary>
+<p>{{if .Channels}}This takes out {{range $i, $c := .Channels}}{{if $i}}, {{end}}{{.Title}}{{end}} too. {{end}}Its heroes stay on the server, so if you make a world of your own again, they're in it.</p>
+<form method="post" action="/studio/world/remove"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="world" value="{{.ID}}"><button>Remove {{.ID}}</button></form></details>{{end}}
+{{range .Tools}}<h2>Overlay and tips{{if gt (len $.Tools) 1}}: {{.World}}{{end}}</h2>
+<p>A stream token lets your overlay see which of your viewers' heroes are online, and lets your tip tool help one of them. It never reaches another streamer's viewers.</p>
+{{if .Has}}<p>You made one on {{day .Made}}.</p>{{end}}
+<form method="post" action="/studio/token"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="world" value="{{.World}}"><button>{{if .Has}}Replace the token{{else}}Make a token{{end}}</button></form>{{end}}
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><p><button>Sign out</button></p></form>
+{{end}}`)
+
+func (s *Service) home(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var v homeView
+	sess, ok := s.c.Login.Session(r)
+	if !ok {
+		for _, p := range s.c.Platforms {
+			v.Logins = append(v.Logins, p.Type)
+		}
+		s.render(w, http.StatusOK, homePage, v)
+		return
+	}
+	h := s.holds(ctx, sess.Account)
+	v = homeView{
+		SignedIn: true, Display: s.c.Login.Display(ctx, sess), CSRF: sess.CSRF,
+		Notice: notices[r.URL.Query().Get("done")], Member: h.member(),
+	}
+	join := joinView{
+		CSRF: sess.CSRF, NeedsInvite: s.c.Enrollment == Invite && !v.Member,
+		Room: len(h.worlds) > 0 || s.room() > 0, Shared: s.c.SharedWorld,
+	}
+	if len(h.worlds) > 0 {
+		join.OwnWorld = h.worlds[0].ID
+	}
+	for _, p := range s.c.Platforms {
+		pv := platformView{Type: p.Type, Linked: h.linked(p.Type) != "", Join: join}
+		pv.Join.Platform, pv.Join.Button = p.Type, "Connect your "+login.Title(p.Type)+" channel"
+		had := false
+		for _, c := range h.channels {
+			if c.Platform != p.Type {
+				continue
+			}
+			had = true
+			cv := pv
+			cv.Channel, cv.Join.Own, cv.Join.Button = &c, c.World == join.OwnWorld, "Connect again"
+			v.Platforms = append(v.Platforms, cv)
+		}
+		if !had {
+			v.Platforms = append(v.Platforms, pv)
+		}
+	}
+	var worlds []string // where they have anything
+	for _, world := range h.worlds {
+		worlds = append(worlds, world.ID)
+		v.Worlds = append(v.Worlds, worldView{
+			World: world, CSRF: sess.CSRF,
+			Twitch: slices.ContainsFunc(world.Channels, func(c Channel) bool { return c.Platform == "twitch" }),
+		})
+	}
+	for _, c := range h.channels {
+		if !slices.Contains(worlds, c.World) {
+			worlds = append(worlds, c.World)
+		}
+	}
+	for _, id := range worlds {
+		made, has := s.c.Net.HasStreamToken(ctx, id, sess.Account)
+		v.Tools = append(v.Tools, toolsView{CSRF: sess.CSRF, World: id, Made: made, Has: has})
+	}
+	// Linked platforms first: the rest are an offer, not a job.
+	slices.SortStableFunc(v.Platforms, func(a, b platformView) int {
+		return strings.Compare(rank(a), rank(b))
+	})
+	s.render(w, http.StatusOK, homePage, v)
+}
+
+func rank(p platformView) string {
+	switch {
+	case p.Channel != nil:
+		return "a"
+	case p.Linked:
+		return "b"
+	}
+	return "c"
+}
+
+var invitesPage = page("invites", `{{define "name"}}invites{{end}}<h1>Invite codes</h1>
+{{if not .In}}<p>Each one lets a streamer connect their channel at <code>{{.URL}}</code>, once.</p>
+<form method="post" action="/studio/invites/enter"><label>Admin token <input type="password" name="admin" autocomplete="off" required></label><button>Continue</button></form>
+{{else}}{{with .Code}}<div class="once"><code>{{.}}</code></div>
+<p><strong>Copy it now.</strong> It's stored hashed, so this is the one time you'll see it. Send it along with <code>{{$.URL}}</code>.</p>{{end}}
+<h2>New code</h2>
+<form method="post" action="/studio/invites"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Who's it for? <span class="dim">Only you see this.</span> <input type="text" name="note" maxlength="80" autocomplete="off"></label>
+<label>Works for <select name="days">{{range .Days}}<option value="{{.}}">{{.}} day{{if ne . 1}}s{{end}}</option>{{end}}</select></label>
+<button>Make a code</button></form>
+<h2>Codes so far</h2>
+{{if .Rows}}<ul>{{range .Rows}}<li>{{if .Note}}{{.Note}}{{else}}<span class="dim">no note</span>{{end}} — {{.Status}}<br><span class="dim">made {{day .Made}}, {{if .Open}}runs{{else}}ran{{end}} out {{day .Expires}}</span>
+{{if .Open}}<form method="post" action="/studio/invites/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</li>{{end}}</ul>
+{{else}}<p>None yet.</p>{{end}}
+<form method="post" action="/studio/invites/done"><input type="hidden" name="csrf" value="{{.CSRF}}"><p><button>Done</button></p></form>{{end}}`)

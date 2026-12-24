@@ -22,6 +22,7 @@ import (
 	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/internal/play"
 	"github.com/castwright/questwright/internal/publicapi"
+	"github.com/castwright/questwright/internal/studio"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 	"github.com/castwright/questwright/store/postgres"
@@ -100,6 +101,7 @@ type Server struct {
 	people   *account.Manager   // knows whose platform identities are whose; see owners.go
 	accounts []*account.Manager // every account front end, all over the one global store
 	login    *login.Service     // nil without login configured
+	studio   *studio.Service    // nil with enrollment off
 
 	heartbeat *presence.Heartbeat // open game tabs, across every world
 }
@@ -179,6 +181,9 @@ func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.St
 	s.publish(t, nil)
 	for _, w := range t.worlds {
 		s.retireMerged(w)
+	}
+	if err := s.setupStudio(context.Background()); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -352,6 +357,11 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/login", h)
 		mux.Handle("/login/", h)
 		mux.Handle("/logout", h)
+	}
+	if s.studio != nil {
+		h := s.studio.Handler()
+		mux.Handle("/studio", h)
+		mux.Handle("/studio/", h)
 	}
 	return mux
 }
