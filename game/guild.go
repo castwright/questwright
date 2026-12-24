@@ -89,6 +89,8 @@ func (m *Manager) saveGuilds(ctx context.Context) {
 		m.log.Error("guild book not saved: the stored one was never read", "err", m.loadErr)
 		return
 	}
+	m.bookMu.Lock()
+	defer m.bookMu.Unlock()
 	m.gmu.Lock()
 	blob, err := json.Marshal(m.guilds)
 	m.gmu.Unlock()
@@ -335,6 +337,10 @@ func (m *Manager) guildCreate(ctx context.Context, nick, key, name string) strin
 		m.gmu.Unlock()
 		return "a guild by that name already stands."
 	}
+	if m.guildWith(key) != nil { // joined one while we looked
+		m.gmu.Unlock()
+		return nick + " is already in a guild. !rpg guild leave first."
+	}
 	m.book().Guilds[slug] = &guild{Name: name, Founder: key, Members: []string{key}}
 	m.gmu.Unlock()
 	m.saveGuilds(ctx)
@@ -346,11 +352,12 @@ func (m *Manager) guildJoin(ctx context.Context, nick, key, name string) string 
 	if name == "" {
 		return "join which guild? !rpg guild join <name>"
 	}
-	if m.guildOf(key) != nil {
-		return nick + " is already in a guild. !rpg guild leave first."
-	}
 	slug := guildSlug(name)
 	m.gmu.Lock()
+	if m.guildWith(key) != nil {
+		m.gmu.Unlock()
+		return nick + " is already in a guild. !rpg guild leave first."
+	}
 	g, ok := m.book().Guilds[slug]
 	if !ok {
 		m.gmu.Unlock()

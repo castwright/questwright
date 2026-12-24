@@ -43,6 +43,8 @@ own hero.
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
 | `hero` | only that hero's own viewer | the full sheet, on connect and every tick while online |
 | `fight` | everyone | a hero just fought: see [Fights](#fights) |
+| `delve` | everyone | a hero found a dungeon or settled a room of one: see [Dungeons and towns](#dungeons-and-towns) |
+| `town` | everyone | a hero got something done in a town: same place |
 | `reset` | one stream | you resumed from too far back, or from before a restart: refetch the snapshots |
 
 ### Fights
@@ -63,6 +65,33 @@ out:
 - `boss` is a named boss or a dungeon's lord. `dungeon` is there underground.
 
 A fight isn't kept for resume. The feed line about it is.
+
+### Dungeons and towns
+
+One `delve` per room, once it's settled:
+
+```json
+{"key": "9f2c…", "name": "maplewick", "dungeon": "the Sunken Crypt", "room": "chest",
+ "left": 3, "gold": 41, "hp": 60, "max_hp": 96}
+```
+
+- `room` is `found` (they've just come across the dungeon), `foe`, `chest`, `trap` or `lord` — the last one.
+- `left` is how many rooms are still ahead.
+- `gold` is what was lying there, `damage` is what a trap did, `foe` is who they met. The `fight` itself comes just before.
+- `end` is there once it's over: `cleared` or `lost` (felled, and dragged out).
+
+And one `town` when someone gets something done — not for asking the price:
+
+```json
+{"key": "9f2c…", "name": "maplewick", "town": "Lurk Harbor", "service": "market",
+ "did": "buy", "item": "weapon", "paid": 80}
+```
+
+- `service` is `inn`, `market` or `temple`.
+- `did` is `rest`, `buy`, `enchant`, `bless` or `revive`.
+- `item` is a slot, `potion` or `mount`.
+
+Neither is kept for resume.
 
 **Resume.** Public events carry an `id`. A browser's `EventSource` sends
 `Last-Event-ID` on reconnect and gets what it missed from the last 256 public

@@ -41,6 +41,7 @@ connections:
       client_secret_env: QW_SECRET
       auth_url: %[4]s/authorize
       token_url: %[4]s/token
+      api_url: %[4]s
 `
 
 // Server is a running server with nothing connected yet.

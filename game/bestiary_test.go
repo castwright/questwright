@@ -161,6 +161,7 @@ func TestAHeroCalledRealmHasTheirOwnBestiary(t *testing.T) {
 	ctx := context.Background()
 	species := bestiary[0].Name
 	_ = st.HSet(ctx, "rpg:bt:realm", species, 40) // a world from before they were told apart
+	_ = st.HSet(ctx, sheetKey("realm"), "level", 1)
 	m.recordKill(ctx, "realm", species)
 	m.recordKill(ctx, "net|alice", species)
 

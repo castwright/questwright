@@ -71,6 +71,7 @@ func (m *Manager) maybeDiscoverDungeon(ctx context.Context, p player) {
 	_ = m.store.SetStr(ctx, dungeonKey(p.key), name)
 	m.drama(p.network, p.channel,
 		"🏚 %s stumbles on %s — %d rooms of darkness yawn ahead. they descend…", p, name, rooms)
+	m.delved(p.key, class, sheet, Delve{Dungeon: name, Room: RoomFound, Left: rooms})
 }
 
 // dungeonTick delves a single room. The last room is the dungeon lord.
@@ -96,6 +97,7 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 		m.drama(p.network, p.channel, "🕯 %s reaches the final chamber of %s — %s awaits!", p, name, lord.Name)
 		m.resolveFight(ctx, p, sheet, class, lord)
 		after, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+		room := Delve{Dungeon: name, Room: RoomLord, Foe: lord.Name, End: DelveLost}
 		if !isDowned(after, class) {
 			plunder := m.harvestGold(200 + lvl*12)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", plunder)
@@ -104,36 +106,44 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 			m.findItem(ctx, p, lvl+12) // guaranteed good spoils
 			m.bumpStat("delves", 1)
 			m.awardFeat(ctx, p, 1<<8) // Delver
-
+			room.Gold, room.End = plunder, DelveCleared
 		}
+		m.delved(p.key, class, after, room)
 		m.exitDungeon(ctx, p.key)
 		return
 	}
 
+	room := Delve{Dungeon: name, Left: rooms - 1}
 	switch m.roll(3) {
 	case 0: // something lurks
 		mon := m.pickMonster(lvl, biomeOf(sheet["mx"], sheet["my"]))
 		mon.HP += lvl // tougher in the dark
 		m.drama(p.network, p.channel, "🕯 deeper into %s, %s meets %s.", name, p, mon.Name)
 		m.resolveFight(ctx, p, sheet, class, mon)
+		room.Room, room.Foe = RoomFoe, mon.Name
 	case 1: // a chest
 		g := m.harvestGold(int64(20 + m.roll(int(lvl)*4+30)))
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", g)
 		m.bumpStat("gold", g)
 		m.drama(p.network, p.channel, "💰 %s prises open a chest in %s — +%dg.", p, name, g)
+		room.Room, room.Gold = RoomChest, g
 	default: // a trap
 		dmg := 2 + lvl/8
 		m.damage(ctx, p.key, dmg)
 		m.drama(p.network, p.channel, "🪤 a trap bites %s in %s — %d damage.", p, name, dmg)
+		room.Room, room.Damage = RoomTrap, dmg
 	}
 
 	after, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 	if isDowned(after, class) {
 		m.drama(p.network, p.channel, "💀 %s is dragged senseless from %s — the delve is lost.", p, name)
 		m.exitDungeon(ctx, p.key)
+		room.End = DelveLost
+		m.delved(p.key, class, after, room)
 		return
 	}
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "dgn", -1)
+	m.delved(p.key, class, after, room)
 }
 
 // dungeonStatus answers !rpg dungeon.

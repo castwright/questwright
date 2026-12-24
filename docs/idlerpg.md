@@ -293,7 +293,8 @@ climb the next time around.
 
 The realm is a 500×500 map. Every online player wanders a step each tick (it's
 cosmetic — movement doesn't affect leveling, but it *does* decide your
-[biome](#combat--the-wilds)). The [play page](#the-play-page)'s map draws
+[biome](#combat--the-wilds)). In a `stream` world they pick a direction and keep
+to it for a while; in `classic` it's a random step every time. The [play page](#the-play-page)'s map draws
 everyone as a dot, with the towns and their terrain marked.
 
 Every so often the gods draft a party of online idlers onto a **quest**
@@ -594,8 +595,12 @@ connections:
 
 1. Register an app with the platform and set its redirect URL to
    `<public_url>/connect/callback`.
-2. Open `<public_url>/connect`, pick what to connect — an adapter's bot
-   account, or one of a world's channels — enter the admin token, and sign in.
+2. Open `<public_url>/connect`. It lists everything there is to connect and which
+   account each one is on, and starts you on the first that isn't connected: an
+   adapter's bot account, or one of a world's channels. Enter the admin token and
+   sign in **as that account** — a private window helps, since the platform uses
+   whoever's already signed in. If one account ends up as both the bot and the
+   streamer, the page warns you, because the game would talk in chat as them.
 3. The grant is stored encrypted (AES-256-GCM, with the secrets key) under the
    channel it's for, refreshed five minutes before it expires, and saved
    again whenever it changes. If a refresh is refused (the grant was revoked),
@@ -679,6 +684,10 @@ What each grant does:
 - **The streamer's channel grant** lets the bot into their chat
   (`channel:bot`), reads subs, resubs, gift subs, cheers, raids and follows,
   and reads the chatters list. Lurkers who never type count as present.
+- **The Chat Bot badge** shows next to the bot's name in any channel with a grant,
+  or where the bot is a moderator. Nothing to set up. It never shows when the bot
+  and the streamer are the same account. In a shared chat, those lines stay in the
+  channel they're for.
 - A channel with no streamer grant still plays chat if the streamer made the
   bot a moderator, but gets no stream events and no lurker presence.
 
@@ -693,7 +702,7 @@ What each grant does:
 | Setting | Default | |
 |---|---|---|
 | `chatters_interval` | `1m` | how often the chatters list is read |
-| `rate` | `{burst: 15, per_second: 0.6}` | outbound pacing, under Twitch's 20-per-30s |
+| `rate` | `{burst: 5, per_second: 0.45}` | outbound pacing across every channel. Over 20 messages in 30 seconds and Twitch ignores the bot for an hour, so keep `burst` + 30 × `per_second` under 20. Lines in one channel are always a second apart as well |
 
 A player's identity is their Twitch user ID, so a rename keeps their hero.
 Grants are validated hourly, as Twitch requires, and the log says which to
