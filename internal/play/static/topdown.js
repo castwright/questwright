@@ -1,0 +1,247 @@
+// The top-down view: heroes walking the real map, with the camera on yours, or
+// on someone else's when you haven't got one. It takes the same calls as Scene,
+// plus moves() once a tick. The server decides where everyone is. This only
+// walks them there.
+import { Terrain, TILE, CHUNK_PX, hash } from './terrain.js';
+
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const JUMP = 60; // tiles: further than this in a tick isn't walking
+const STEP = [0, 1, 0, 2]; // the walk cycle, as sprite frames
+const SHADOW = '#0c161455';
+const FLAT = new Set(['prop/flower', 'prop/reeds']); // too low to throw a shadow
+
+export class TopDown {
+  constructor(canvas, sprites, map) {
+    this.canvas = canvas;
+    this.out = canvas.getContext('2d');
+    this.art = document.createElement('canvas');
+    this.g = this.art.getContext('2d');
+    this.sprites = sprites;
+    this.land = new Terrain(sprites, map);
+    this.state = { weather: 'clear', lead: null, party: [] };
+    this.people = new Map(); // by hero key
+    this.follow = null;
+    this.labels = [];
+    this.floats = [];
+    this.t = 0;
+    this.drops = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.7 + Math.random() * 0.6 }));
+    this.watcher = new ResizeObserver(() => { this.resize(); this.draw(); });
+    this.watcher.observe(canvas);
+    this.resize();
+    let prev = performance.now();
+    const loop = (now) => { // the browser stops calling this in a hidden tab
+      if (this.stopped) return;
+      const dt = Math.min(0.1, (now - prev) / 1000);
+      prev = now;
+      if (!still.matches || this.floats.length) this.step(dt);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  stop() { this.stopped = true; this.watcher.disconnect(); }
+
+  resize() {
+    const { clientWidth: cw, clientHeight: ch } = this.canvas;
+    this.scale = 2;
+    this.dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.max(1, Math.round(cw * this.dpr));
+    this.canvas.height = Math.max(1, Math.round(ch * this.dpr));
+    this.w = this.art.width = Math.max(1, Math.ceil(cw / this.scale));
+    this.h = this.art.height = Math.max(1, Math.ceil(ch / this.scale));
+  }
+
+  set({ weather, lead, party }) {
+    this.state = { weather, lead, party };
+    const here = new Set();
+    for (const p of lead ? [...party, lead] : party) {
+      if (!p.x || !p.y) continue; // not on the map until their first tick
+      here.add(p.key);
+      const known = this.people.get(p.key);
+      if (known) Object.assign(known, { name: p.name, cls: p.class, pet: p.pet, level: p.level });
+      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, pet: p.pet, level: p.level, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
+    }
+    for (const k of this.people.keys()) if (!here.has(k)) this.people.delete(k);
+    this.pick();
+    if (still.matches) this.draw();
+  }
+
+  // pick says who the camera follows: you, or whoever it was already on, or the
+  // highest level around.
+  pick() {
+    if (this.state.lead && this.people.has(this.state.lead.key)) this.follow = this.state.lead.key;
+    else if (!this.people.has(this.follow)) this.follow = [...this.people.values()].sort((a, b) => b.level - a.level)[0]?.key ?? null;
+  }
+
+  moves({ secs, heroes }) {
+    for (const m of heroes) {
+      const p = this.people.get(m.key);
+      if (!p) continue;
+      const now = this.where(p), dx = m.x - now[0], dy = m.y - now[1];
+      const walk = !still.matches && Math.hypot(dx, dy) < JUMP;
+      Object.assign(p, { from: walk ? now : [m.x, m.y], to: [m.x, m.y], at: this.t, secs });
+      if (dx || dy) p.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+      if (!walk) p.dog = null;
+    }
+    if (still.matches) this.draw();
+  }
+
+  float(text) { this.floats.push({ text, age: 0 }); }
+
+  // where is a hero's spot on the map right now, part way through their walk.
+  where(p) {
+    const f = p.secs ? Math.min(1, (this.t - p.at) / p.secs) : 1;
+    return [p.from[0] + (p.to[0] - p.from[0]) * f, p.from[1] + (p.to[1] - p.from[1]) * f];
+  }
+
+  walking(p) { return !still.matches && this.t - p.at < p.secs && (p.from[0] !== p.to[0] || p.from[1] !== p.to[1]); }
+
+  step(dt) {
+    this.dt = dt;
+    this.t += dt;
+    for (const f of this.floats) f.age += dt;
+    this.floats = this.floats.filter((f) => f.age < 3);
+    this.draw();
+  }
+
+  draw() {
+    this.labels.length = 0;
+    this.g.imageSmoothingEnabled = false;
+    this.map();
+    this.present();
+  }
+
+  map() {
+    const { g, w, h, land, sprites, t } = this, { lead } = this.state;
+    const eye = this.people.get(this.follow), town = land.towns[0] || { x: 250, y: 250 };
+    const [ex, ey] = eye ? this.where(eye) : [town.x, town.y];
+    const cx = Math.round(ex * TILE + 8 - w / 2), cy = Math.round(ey * TILE + 4 - h / 2);
+
+    const sea = still.matches ? 0 : Math.floor(t * 3) % 4;
+    for (let y = -(((cy % 32) + 32) % 32); y < h; y += 32) for (let x = -(((cx % 32) + 32) % 32); x < w; x += 32) sprites.draw(g, 'ground/water', x, y + 32, 0, sea);
+    const x0 = Math.floor(cx / CHUNK_PX), x1 = Math.floor((cx + w) / CHUNK_PX), y0 = Math.floor(cy / CHUNK_PX), y1 = Math.floor((cy + h) / CHUNK_PX);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g.drawImage(land.chunk(x, y), x * CHUNK_PX - cx, y * CHUNK_PX - cy);
+    ahead: for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) if (!land.has(x, y)) { land.chunk(x, y); break ahead; } // one a frame, before it's needed
+
+    // Whatever would hide the hero we're following goes see-through.
+    const hides = (px, py, s) => eye && py > h / 2 + 8 && py - s.h < h / 2 + 4 && Math.abs(px - w / 2) < s.w / 2 + 6;
+    const things = []; // drawn from the back forward: { y, draw }
+    for (let y = Math.floor(cy / TILE) - 1; y < (cy + h) / TILE + 4; y++) {
+      for (let x = Math.floor(cx / TILE) - 3; x < (cx + w) / TILE + 3; x++) {
+        const name = land.prop(x, y);
+        if (!name) continue;
+        const built = land.built.has(`${x},${y}`), s = sprites.get(name);
+        const px = x * TILE + 8 + (built ? 0 : (hash(x, y, 51) - 0.5) * 7) - cx, py = y * TILE + 14 + (built ? 0 : (hash(x, y, 52) - 0.5) * 5) - cy;
+        things.push({ y: py, draw: () => { if (!FLAT.has(name)) this.shadow(px, py, s.w); g.globalAlpha = hides(px, py, s) ? 0.45 : 1; sprites.draw(g, name, px - s.w / 2, py + 1); g.globalAlpha = 1; } });
+      }
+    }
+    for (const p of this.people.values()) this.person(p, cx, cy, things);
+    things.sort((a, b) => a.y - b.y);
+    for (const o of things) o.draw();
+
+    for (const o of land.towns) {
+      const x = o.x * TILE + 8 - cx, y = (o.y - 10) * TILE - cy;
+      if (x > -60 && x < w + 60 && y > 0 && y < h + 20) this.label(o.name, x, y, '#ffe890', 140, 15);
+    }
+    if (lead?.dungeon && this.follow === lead.key) { g.fillStyle = '#0a1218a0'; g.fillRect(0, 0, w, h); sprites.draw(g, 'cave', w / 2 - 23, h / 2 + 14); }
+    else this.sky(this.state.weather);
+    for (const f of this.floats) this.label(f.text, w / 2, h / 2 - 44 - f.age * 6, '#ffe28a', 160, 20);
+  }
+
+  person(p, cx, cy, things) {
+    const { g, w, h, sprites, t } = this, { lead } = this.state;
+    const [mx, my] = this.where(p), x = Math.round(mx * TILE + 8 - cx), y = Math.round(my * TILE + 12 - cy);
+    if (x < -40 || x > w + 40 || y < -10 || y > h + 50) { p.dog = null; return; }
+    const mine = p.key === lead?.key, down = mine && lead.hp === 0, away = mine && !lead.online;
+    if (mine && lead.dungeon) return this.label(p.name, w / 2, h / 2 - 28, '#ffd98a', 90, 15);
+    const wet = this.land.cell(Math.round(mx), Math.round(my)).ground === 'water', walk = this.walking(p);
+    if (p.pet && !down) {
+      const back = { left: [18, 0], right: [-18, 0], up: [-13, 6], down: [13, -6] }[p.dir];
+      const goal = [mx * TILE + back[0], my * TILE + back[1]], k = still.matches || !p.dog ? 1 : Math.min(1, (this.dt || 0) * 5);
+      p.dog = p.dog ? [p.dog[0] + (goal[0] - p.dog[0]) * k, p.dog[1] + (goal[1] - p.dog[1]) * k] : goal;
+      const dx = Math.round(p.dog[0] + 8 - cx), dy = Math.round(p.dog[1] + 12 - cy);
+      things.push({ y: dy, draw: () => { this.shadow(dx, dy, 18); this.figure(`pet/${p.pet}`, dx, dy, p.dir === 'right', walk ? Math.floor(t * 6) % 2 : 0, wet ? 4 : 0); } });
+    }
+    things.push({ y: y + 0.5, draw: () => {
+      g.globalAlpha = away ? 0.6 : 1;
+      if (!wet) this.shadow(x, y, 20);
+      if (down) this.figure('grave', x, y, false, 0, 0);
+      else this.figure(this.walker(p.cls, p.dir), x, y, p.dir === 'right', walk ? STEP[Math.floor(t * 6) % 4] : 0, wet ? 9 : 0);
+      g.globalAlpha = 1;
+    } });
+    this.label(p.name, x, y - 32, mine ? '#ffd98a' : '#ffffff', 80, mine ? 15 : 12, mine ? 0 : 1);
+    if (away) this.label('z', x + 12 + Math.sin(t * 2), y - 24 - (t * 3) % 6, '#ffffff', 20, 14);
+  }
+
+  walker(cls, dir) {
+    const d = dir === 'right' ? 'left' : dir, name = `walk/${cls}/${d}`;
+    return this.sprites.get(name) ? name : `walk/adventurer/${d}`;
+  }
+
+  // figure draws a sprite standing at (x, y), turned around if flip, and sunk
+  // that many pixels into water.
+  figure(name, x, y, flip, frame, sunk) {
+    const { g, sprites } = this, s = sprites.get(name);
+    if (!s) return;
+    g.save();
+    g.translate(x, y + sunk);
+    if (flip) g.scale(-1, 1);
+    if (sunk) { g.beginPath(); g.rect(-s.w, -s.h, s.w * 2, s.h - sunk); g.clip(); }
+    sprites.draw(g, name, -(s.w >> 1), 1, 0, frame);
+    g.restore();
+    if (sunk) { g.fillStyle = '#d4f0ec'; g.fillRect(x - (s.w >> 1), y, s.w, 1); }
+  }
+
+  shadow(x, y, wide) {
+    const { g } = this, half = Math.floor(wide * 0.42);
+    x = Math.round(x); y = Math.round(y);
+    g.fillStyle = SHADOW;
+    g.fillRect(x - half, y - 2, half * 2, 3);
+    g.fillRect(x - half + 2, y - 3, half * 2 - 4, 5);
+  }
+
+  sky(kind) {
+    const { g, w, h, t } = this;
+    if (kind === 'storm' || kind === 'rain') { g.fillStyle = kind === 'storm' ? '#1c243380' : '#1c2c4840'; g.fillRect(0, 0, w, h); }
+    if (kind === 'fog') { g.fillStyle = '#dfe6e24d'; g.fillRect(0, 0, w, h); for (let i = 0; i < 4; i++) g.fillRect(0, Math.round(h * (0.1 + i * 0.25) + Math.sin(t * 0.4 + i) * 4), w, 18); }
+    if (kind !== 'rain' && kind !== 'storm' && kind !== 'snow') return;
+    const snow = kind === 'snow';
+    g.fillStyle = snow ? '#ffffffdd' : '#bcd8ec99';
+    for (const d of this.drops) {
+      const y = (d.y + t * d.v * (snow ? 0.12 : 1.4)) % 1, x = (d.x + (snow ? Math.sin(t + d.y * 9) * 0.01 : -t * 0.12 * d.v)) % 1;
+      g.fillRect(Math.round((x < 0 ? x + 1 : x) * w), Math.round(y * h), 1, snow ? 1 : 4);
+    }
+  }
+
+  // label queues text for present: x, y and max width in art pixels, size in
+  // screen pixels. A yielding one is left out if it would cover another.
+  label(text, x, y, color, max, size, yields = 0, align = 'center') { this.labels.push({ text, x, y, color, max, size, yields, align }); }
+
+  // present blows the art up in whole pixels and writes the names over it at the
+  // screen's own resolution, so any alphabet stays readable.
+  present() {
+    const { out, canvas, art, dpr } = this, k = this.scale * dpr, taken = [];
+    out.imageSmoothingEnabled = false;
+    out.drawImage(art, 0, 0, art.width * k, art.height * k);
+    out.lineJoin = 'round';
+    for (const l of this.labels.sort((a, b) => a.yields - b.yields)) {
+      out.font = `600 ${l.size * dpr}px system-ui, sans-serif`;
+      let text = String(l.text ?? '');
+      if (out.measureText(text).width > l.max * k) {
+        while (text && out.measureText(`${text}…`).width > l.max * k) text = text.slice(0, -1);
+        text += '…';
+      }
+      const wide = out.measureText(text).width, edge = 4 * dpr;
+      const left = l.align === 'left' ? l.x * k : l.align === 'right' ? l.x * k - wide : Math.max(edge, Math.min(canvas.width - wide - edge, l.x * k - wide / 2));
+      const y = l.y * k, box = [left, y - l.size * dpr, left + wide, y + 3 * dpr];
+      if (l.yields && taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      taken.push(box);
+      out.textAlign = 'left';
+      out.lineWidth = 3 * dpr;
+      out.strokeStyle = '#0d1615cc';
+      out.strokeText(text, left, y);
+      out.fillStyle = l.color;
+      out.fillText(text, left, y);
+    }
+  }
+}

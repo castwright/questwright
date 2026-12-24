@@ -375,6 +375,8 @@ func TestBrowser(t *testing.T) {
 		{"pages open from the address", "Bob", browserPageAddresses},
 		{"the Hall of Fame opens hero sheets", "Bob", browserHallHero},
 		{"pages fit a phone", phoneViewer, browserPagesPhone},
+		{"the new look sticks", phoneViewer, browserLook},
+		{"heroes walk where the game says", "Bob", browserWalk},
 	}
 	// Built here because loginServer sets environment variables, which a
 	// parallel test can't.
@@ -738,5 +740,73 @@ func browserPagesPhone(t *testing.T, pw *playWorld, b *tab) {
 		b.fits(p.title)
 		b.click("page", "Close")
 		b.pageClosed("Close")
+	}
+}
+
+// switchLook presses the button that changes how the scene is drawn, and waits
+// for it to offer the way back.
+func (b *tab) switchLook(from, to string) {
+	b.t.Helper()
+	b.click("looks", from)
+	b.sees("looks", to)
+	// Drawn, and not one flat color.
+	b.until("a picture", `(() => {
+		const c = document.getElementById('scene'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
+		for (let i = 0; i < d.length; i += 404) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
+		return seen.size > 8;
+	})()`)
+}
+
+const (
+	tryNew  = "Try the new look"
+	backOld = "Back to the old look"
+)
+
+// The new look is off until you ask for it, and then it's remembered.
+func browserLook(_ *testing.T, pw *playWorld, b *tab) {
+	b.phone()
+	b.sees("looks", tryNew)
+	b.switchLook(tryNew, backOld)
+	b.fits("new look, signed out")
+	pw.live(true)
+	b.signIn(phoneViewer)
+	b.sees("looks", backOld)
+	b.click("hero", "Make my hero")
+	b.sees("presence", online)
+	b.fits("new look, with a hero")
+	b.switchLook(backOld, tryNew)
+	b.load("")
+	b.sees("looks", tryNew)
+}
+
+// A tick's moves walk heroes there over the tick. Someone who's suddenly far away
+// didn't walk, and someone who asked for less motion doesn't see it.
+func browserWalk(_ *testing.T, _ *playWorld, b *tab) {
+	b.sees("looks", tryNew)
+	const script = `(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js');
+		const c = document.createElement('canvas');
+		c.width = c.height = 200;
+		document.body.append(c);
+		const v = new TopDown(c, await loadSprites('topdown'), { towns: [{ name: 'Home', x: 250, y: 250, service: 'inn', terrain: 'plains' }], size: 500 });
+		v.stop();
+		v.set({ weather: 'clear', lead: null, party: [{ key: 'a', name: 'A', level: 2, x: 100, y: 100 }, { key: 'b', name: 'B', level: 9, x: 10, y: 10 }, { key: 'c', name: 'C', level: 1, x: 0, y: 0 }] });
+		const at = () => { const p = v.people.get('a'); return v.where(p).map(Math.round).join() + p.dir; }, seen = [v.follow, v.people.size, at()];
+		v.moves({ secs: 10, heroes: [{ key: 'a', x: 110, y: 100 }, { key: 'gone', x: 1, y: 1 }] });
+		seen.push(at());
+		v.step(5); seen.push(at());
+		v.step(6); seen.push(at());
+		v.moves({ secs: 10, heroes: [{ key: 'a', x: 300, y: 300 }] });
+		seen.push(at());
+		v.set({ weather: 'clear', lead: null, party: [{ key: 'a', name: 'A', level: 2, x: 300, y: 300 }] });
+		seen.push(v.follow);
+		c.remove();
+		window.walked = seen.join(' ');
+	})().catch((e) => { window.walked = String(e); })`
+	b.must(script + `, ''`)
+	b.until("the walk", `!!window.walked`)
+	const want = "b 2 100,100down 100,100right 105,100right 110,100right 300,300down a"
+	if got := b.must(`window.walked`); got != want {
+		b.t.Errorf("walked %q; want %q", got, want)
 	}
 }
