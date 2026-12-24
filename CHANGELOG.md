@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/castwright/questwright/compare/v0.22.0...v0.23.0) (2026-12-24)
+
+
+### Features
+
+* **server:** let streamers connect their own channels at /studio ([ba2957d](https://github.com/castwright/questwright/commit/ba2957ddf178989551911293129d5c5432712a98))
+
 ## [0.22.0](https://github.com/castwright/questwright/compare/v0.21.5...v0.22.0) (2026-12-24)
 
 
