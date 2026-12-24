@@ -1,12 +1,21 @@
 # IdleRPG
 
 The classic IRC idle game, reborn — and grown into a small D&D-flavored RPG that
-plays itself while you do nothing. You "play" by being present in a channel and
-**staying quiet**. Every tick you sit there in silence, you advance toward the
-next level. Talking sets you back; leaving sets you back more. It's the same dumb,
-compelling loop [idlerpg.net](http://idlerpg.net) ran for years — now cross-platform,
-persistent, and layered with monsters, bosses, loot, towns, quests, companions,
-duels, titles, and a page to watch it all from.
+plays itself while you do nothing. You "play" by being present. Every tick you're
+there, you advance toward the next level. It's the same dumb, compelling loop
+[idlerpg.net](http://idlerpg.net) ran for years — now cross-platform, persistent,
+and layered with monsters, bosses, loot, towns, quests, companions, duels, titles,
+and a page to watch it all from.
+
+What counts as present, and what it costs to talk, is up to the world's **ruleset**:
+
+- **`stream`** is for a streamer's chat. Talk as much as you like, leave when you
+  like. Chatting keeps your hero online, and so does having the
+  [play page](#the-play-page) open while the stream is live.
+- **`classic`** is IRC IdleRPG. Sit in the channel and **stay quiet**. Talking sets
+  you back; leaving sets you back more.
+
+The rest of this page covers both, unless it says otherwise.
 
 The whole thing is **opt-in and zero-effort**: type `!rpg` once and then forget
 about it. Everything below happens on its own.
@@ -37,9 +46,11 @@ that links the page.
 ## Quick start
 
 1. **`!rpg`** — enroll. You're level 0. Running it again shows your character.
-2. **Be present and quiet.** Idle the channel; your level's timer ticks down.
-3. *(optional, once)* pick a **`!rpg race`** and **`!rpg class`**, and set your
-   **`!rpg align`**ment. These shape your combat and HP.
+2. **Be present.** Your level's timer ticks down while you are. In a `classic`
+   world, be quiet too.
+3. *(optional)* pick a **`!rpg race`** — you only get to once — and a
+   **`!rpg class`**, and set your **`!rpg align`**ment. These shape your combat and
+   HP.
 4. Watch the drama unfold — monster fights, loot, level-ups — in channel and on
    the [play page](#the-play-page).
 
@@ -55,6 +66,12 @@ Run it with `cmd/questwright` — see [Running questwright](#running-questwright
 - **Fellowship.** Idling isn't lonely: when several heroes are online together,
   everyone levels a little faster (+5% per companion, up to +30%). Company is
   strictly better — `!rpg who` shows the current bonus.
+- **Restart-proof.** Your whole character lives in the store, so nothing's lost when
+  the server restarts. In IRC, idlers already sitting in the channel are picked back
+  up from the NAMES list — you don't have to rejoin or speak.
+
+In a `classic` world, two more things move the clock:
+
 - **Talking is punished — visibly.** Any message that isn't an `!rpg` command adds
   time to your level clock, *scaled to your level*: a few seconds for a newbie, but
   hours for a high-level legend (it's a slice of your current level's duration). The
@@ -65,9 +82,6 @@ Run it with `cmd/questwright` — see [Running questwright](#running-questwright
 - **Leaving** is worse: parting, quitting, getting kicked, or changing nick all
   add a penalty (a kick stings most). The bot follows your nick change but charges
   you for it.
-- **Restart-proof.** After a bot restart, idlers already sitting in the channel
-  are picked back up from the NAMES list — you don't have to rejoin or speak to
-  resume progress. Your whole character persists in the shared store.
 
 ## Your character
 
@@ -77,10 +91,10 @@ one-line summary (and your title).
 - **Abilities.** Six scores — STR, DEX, CON, INT, WIS, CHA — rolled at creation
   (4d6-drop-lowest) with the usual modifiers. They feed combat, HP, and class.
 - **Race** (`!rpg race <human|elf|dwarf|halfling|half-orc|gnome|tiefling>`).
-  Chosen once at creation; bakes small, permanent ability bonuses into your rolled
-  scores (half-orc +2 STR, elf +2 DEX, …).
-- **Class** (`!rpg class <fighter|ranger|rogue|cleric|bard|wizard>`). Mechanical:
-  each keys off a primary ability (fighter STR, wizard INT, rogue/ranger DEX,
+  Pick it whenever you like, but only once: it bakes small, permanent ability
+  bonuses into your rolled scores (half-orc +2 STR, elf +2 DEX, …).
+- **Class** (`!rpg class <fighter|ranger|rogue|cleric|bard|wizard>`). Change it any
+  time. Each keys off a primary ability (fighter STR, wizard INT, rogue/ranger DEX,
   cleric WIS, bard CHA) whose modifier sharpens your attacks and whose hit die
   feeds your HP — and each grants a **signature combat ability** in monster
   fights: fighter's Extra Attack, wizard's Arcane Bolt, rogue's Sneak Attack,
@@ -91,8 +105,8 @@ one-line summary (and your title).
   twice as often (PvP); lawful adds +AC and chaotic +attack in monster fights.
 - **HP.** Derived from CON, level, and your class hit die. Losing a fight deals
   damage; at 0 HP you're **downed** — no progress until you heal back (a little
-  each tick, or instantly with a [healing draught](#gold-towns--potions) or at a
-  temple). `!rpg sheet` shows `HP cur/max`.
+  each tick, or instantly with a [healing draught](#gold-towns--potions), at an inn
+  or at a temple). `!rpg sheet` shows `HP cur/max`.
 
 ## Combat & the wilds
 
@@ -111,8 +125,9 @@ one-line summary (and your title).
   the Lich-King, Tiamat, Asmodeus. They're level-gated and brutally tough (you'll
   often lose), and some are territorial (the Kraken only at the coast, Tiamat only
   in the peaks). But a kill is a windfall: a fortune in gold, several kills toward
-  your titles, a big jump toward the next level, **guaranteed top-tier loot**, and
-  sometimes a companion.
+  your titles, a big jump toward the next level, **two rolls for loot** as if you
+  were 30 levels higher, and sometimes a companion. As with any find, you only keep
+  what beats your own gear.
 - **Companions.** Slay a boss and a beast may take to you — a wolf, dire boar,
   hawk, imp, or owlbear. Your companion fights at your side in every monster
   encounter, adding a small passive bonus to your attack and damage. `!rpg pet`
@@ -126,8 +141,8 @@ one-line summary (and your title).
   Someone online by that name wins; if two heroes who are away share it, the bot
   lists an ID for each and you give to one of those.
   A straight transfer — help a friend or hand down gear.
-- **Duels.** `!rpg duel <name>` challenges a present player to a friendly
-  best-of-three spar — effective power (gear + alignment + class) plus luck. It's
+- **Duels.** `!rpg duel <name>` challenges a player who's online on your network to
+  a friendly three-round spar — effective power (gear + alignment + class) plus luck. It's
   bragging rights only: no clock changes, no HP, no rewards, just a career win
   tally. Can't be farmed, only enjoyed.
 - **Events.** At random the gods intervene — a **godsend** (time forward), a
@@ -164,8 +179,8 @@ one-line summary (and your title).
 - **Dungeons.** While roaming you may stumble on a way down — the Sunken Crypt,
   the Gloomforge, the Barrow of Kings. A delve is personal and runs over several
   ticks: each one clears a room (a lurking foe, a sprung trap, or a chest), and
-  the final chamber holds the **dungeon's lord**, worth a heavy purse and
-  guaranteed treasure — and the **Delver** feat. Get downed inside and you're dragged
+  the final chamber holds the **dungeon's lord**, worth a heavy purse, a loot roll
+  as if you were 12 levels higher, and the **Delver** feat. Get downed inside and you're dragged
   out, the delve lost.
   You stop wandering while underground. `!rpg dungeon` shows your progress, and it
   appears on your hero sheet.
@@ -185,12 +200,13 @@ one-line summary (and your title).
   Bahamut, the Kraken Sovereign, Acererak — rises with a vast shared HP pool and
   a time limit. **Every** online idler automatically strikes it each tick, and the
   play page shows a live HP bar. Bring it down before it departs and *all*
-  participants share the spoils (gold, a great leap toward the next level, a kill). The **top damage-dealer** also claims a champion's purse — so it pays to hit hard.
-  Admins can summon one on demand with `!rpg raid`.
+  participants share the spoils (gold, a great leap toward the next level, a kill).
+  The **top damage-dealer** also claims a champion's purse — so it pays to hit hard.
+  In a `stream` world, a raid on the stream brings one too.
 - **Poison.** Some foes are venomous — will-o'-wisps, green hags, bog zombies,
   sahuagin, wyverns, manticores. When one draws blood it leaves you **poisoned**,
   a damage-over-time that saps a little HP each tick until it wears off — or until
-  you heal to full (a quaffed draught, an inn rest, or a temple revive all purge
+  you heal at once (a quaffed draught, an inn rest, or a temple revive all purge
   it). It makes the swamp and forest genuinely dangerous. `!rpg sheet` flags it
   (`HP 40/40☠️`), as does your hero sheet on the play page.
 
@@ -207,7 +223,8 @@ one-line summary (and your title).
   slots never collide and the same name rarely repeats.
 - **Salvage.** When a better item replaces the one in a slot, the old gear is
   **salvaged into scrap gold** (scaled to its power) instead of being discarded —
-  so every drop is worth something, even the ones you don't keep.
+  so an upgrade pays twice. Only finds do this: buying over an item at a market
+  gives you nothing for the old one.
 - **Stash.** `!rpg stash <slot>` banks an equipped item and frees the slot; `!rpg
   stash` lists what you've banked; `!rpg equip <#>` puts a stashed item back on
   (swapping the current one into the stash). Hold a spare legendary, or swap gear
@@ -229,33 +246,40 @@ you are. While standing at a town you can use its service:
 - **Inn** (`!rpg rest`) — heal to full.
 - **Market** (`!rpg shop`, then `!rpg buy <slot>`) — buy a level-appropriate item.
   Also home to **`!rpg enchant <slot>`** and **`!rpg buy potion`**.
-- **Temple** (`!rpg revive`, `!rpg bless`) — clear the downed state and heal to
-  full, or buy a temporary combat blessing.
+  And **`!rpg buy mount`**: a mount doubles how fast you travel to a town.
+  `!rpg mount` shows yours.
+- **Temple** (`!rpg revive`, `!rpg bless`) — if you're downed, get back up at full
+  HP, or buy a temporary combat blessing.
 
 **Healing draughts** are portable: buy them at a market (`!rpg buy potion`), carry
-a stack, and `!rpg quaff` one **anywhere** to restore full HP — the only way to
-pick yourself up after being downed far from a temple. Your stock shows on
-`!rpg sheet`.
+a stack, and `!rpg quaff` one **anywhere** to restore full HP — the only quick way
+back up when you're downed far from a town. Your stock shows on `!rpg sheet`.
 
 ## Progression
 
-Two long-term tracks build alongside your level:
+Three long-term tracks build alongside your level:
 
 - **Titles.** As you rack up kills and levels you earn an honorific that rides next
-  to your name — combat renown (the Brave → Slayer → Bloodied → Dragonslayer →
-  Annihilator) and legend (the Seasoned → Veteran → Ascended → Mythic → Eternal).
+  to your name. Kills earn renown: the Brave (25) → Slayer (100) → Bloodied (250) →
+  Dragonslayer (500) → Annihilator (1000) → Worldbreaker (2500) → Godslayer (5000).
+  Levels earn legend: the Seasoned (15) → Veteran (30) → Ascended (50) → Mythic (75)
+  → Eternal (100) → Immortal (150).
   Your most prestigious earned title shows in your status, on the leaderboard, and
   on your hero sheet. It's derived from your sheet — nothing to opt into.
-- **Feats.** One-time achievements you cross exactly once — First Blood (first
-  kill), Centurion (100 kills), Warlord (1000), Giant-Slayer (a boss falls),
-  Treasure Hunter (a legendary), Deep Pockets (1000 gold). Each is announced the
-  moment you earn it; `!rpg feats` lists yours and they show on your hero sheet.
+- **Feats.** Eleven one-time achievements: First Blood (first kill), Centurion
+  (100 kills), Warlord (1000), Exterminator (5000), Giant-Slayer (a boss falls),
+  Treasure Hunter (a legendary), Deep Pockets (1000 gold), Dragon-Hoard (10,000),
+  Delver (a dungeon cleared), Guildmaster (a guild founded) and Naturalist (every
+  species slain). Each is announced the moment you earn it; `!rpg feats` lists yours
+  and they show on your hero sheet.
+- **Bestiary.** `!rpg bestiary` counts the species you've slain and what you hunt
+  most.
 
 ## Rebirth (prestige)
 
 Reached level 50? `!rpg rebirth` lets you **ascend**: your level and leaderboard
 rank reset to 0, but you **keep** your gold, gear, kills, feats, and titles — and
-gain a **permanent +5% leveling speed** per rebirth (up to +50%), plus prestige
+every level after that takes **5% less time** per rebirth (up to 50% less), plus prestige
 stars (★) that ride by your name in channel and on your hero sheet. It's a
 new-game-plus for the truly dedicated: give up your rank for a faster, stronger
 climb the next time around.
@@ -268,30 +292,29 @@ cosmetic — movement doesn't affect leveling, but it *does* decide your
 everyone as a dot, with the towns and their terrain marked.
 
 Every so often the gods draft a party of online idlers onto a **quest**
-(`!rpg quest` shows the active one). Two kinds, chosen at random:
+(`!rpg quest` shows the active one). Three kinds, chosen at random:
 
-- **Timed quest** — stay present and **silent** until the timer runs out, and the
-  whole party's clock jumps forward.
+- **Timed quest** — make it to the end of the timer, and the whole party's clock
+  jumps forward.
 - **Hunt quest** — the party must *collectively slay a target number of monsters*
   before the timer runs out. Every monster any member fells counts toward the
   shared total; `!rpg quest` and the play page show live progress. Reach it in
-  time to win; run out the clock and the hunt fails.
+  time to win; run out the clock and the hunt just ends, no harm done.
 - **Map quest** — the party *journeys* to two waypoints in sequence, moving a step
   each tick. Reaching the end wins; the play page's map draws the route from
   wherever the party is now.
 
-Either way it's a shared, fragile pact: if *any* quester talks, parts, quits, is
-kicked, or changes nick, the quest collapses and the **entire party** is shoved
-backward. Quests survive a restart, and the cadence is tunable per world (see
-[Running questwright](#running-questwright)). That's `classic`; in a `stream`
-world, chatting and leaving are free.
+In a `classic` world it's a shared, fragile pact: if *any* quester talks, parts,
+quits, is kicked, or changes nick, the quest collapses and the **entire party** is
+shoved backward. In a `stream` world, chatting and leaving are free. Quests survive a
+restart, and the cadence is tunable per world (see
+[Running questwright](#running-questwright)).
 
 ## Leaderboards
 
-`!rpg who` lists who's idling right now (highest level first) — handy for finding
-someone to duel, trade with, or party up.
-
-
+`!rpg who` lists who's idling on your network right now (highest level first) —
+handy for finding someone to duel or trade with. `!rpg info` sums up the realm: how
+many are online, who's on top, and any quest or event.
 
 `!rpg top` ranks by level. Add a category to rank differently:
 `!rpg top kills`, `!rpg top gold`, or `!rpg top duels`. The play page has
@@ -300,7 +323,8 @@ the level leaderboard with titles, and all five boards in its Hall of Fame.
 ## The play page
 
 Every world has a page at `/w/<id>/`: your hero walking through whatever terrain
-they're really in, under its real weather, with everyone else who's online.
+they're really in, under its real weather, next to as many of the others online as
+fit.
 Below that sit your sheet, gear and stash, plus the activity feed, the map and
 the leaderboard. It updates live.
 
@@ -332,14 +356,16 @@ never did. Unlinked, you get a per-platform character, which is fine too. See
 
 ## Admin / Dungeon-Master controls
 
-Bot admins (matched by the same verified identity as the admin console — the op
-flag) get Dungeon-Master controls. **These are typed in channel**, like all `!rpg`
-commands — "DM" here means Dungeon Master, not direct message — but only an admin
-is heeded; everyone else gets a brush-off.
+The game has Dungeon-Master commands, but **`cmd/questwright` has no way to name an
+admin yet**. Type one and the answer is "the gods do not heed you", whoever you are.
+They only work in a program of your own that embeds the `game` package and says who's
+an admin with `SetAuthz`. They're typed in channel, like all `!rpg` commands — "DM"
+here means Dungeon Master, not direct message.
 
 - `!rpg pause` / `!rpg resume` — freeze or resume the whole game.
 - `!rpg push <name> <secs>` — move a player's clock (negative = toward the next level).
 - `!rpg hog [name]` — invoke the Hand of God on a named or random player.
+- `!rpg raid` — summon a world boss.
 - `!rpg setlevel <name> <n>` — set a character's level.
 - `!rpg gold <name> <amt>` — grant or remove gold.
 - `!rpg reset <name>` — erase one character.
@@ -452,7 +478,8 @@ adapters:
 |---|---|---|
 | `server` | — | `host:port`, required |
 | `tls` | `false` | `insecure_skip_verify: true` for a self-signed test net |
-| `nick`, `user`, `real_name` | `questwright` | |
+| `nick`, `real_name` | `questwright` | |
+| `user` | same as `nick` | |
 | `password_env` | — | server password (`PASS`) |
 | `sasl_user`, `sasl_password_env` | — | SASL PLAIN login |
 | `nickserv_password_env` | — | `IDENTIFY` on connect, for networks without SASL |
@@ -644,6 +671,8 @@ How it plays:
 - A player's identity is their YouTube channel ID. The display name
   ("@Some Handle") becomes the nick `Some_Handle`.
 - Presence is chat activity: use `ruleset: stream`.
+- Without a bot account, the streamer can't play from their own chat: lines from the
+  channel that sends the replies are skipped, so the bot never answers itself.
 
 | YouTube event | In the game |
 |---|---|
@@ -715,7 +744,10 @@ adapter is running, webhooks get a 503 so Kick tries again later.
 | `rate` | `{burst: 10, per_second: 1}` | reply pacing |
 
 A player's identity is their Kick user ID. Presence is chat activity: use
-`ruleset: stream`.
+`ruleset: stream`. As on YouTube, a streamer without a bot account can't play from
+their own chat.
+
+### From your terminal
 
 To play a world from your terminal instead:
 
