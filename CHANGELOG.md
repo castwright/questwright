@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/castwright/questwright/compare/v0.43.0...v0.44.0) (2026-12-24)
+
+
+### Features
+
+* **play:** give dungeons a map you stay inside ([2fe0d8b](https://github.com/castwright/questwright/commit/2fe0d8b96057796a4c6988e23176ba0d0a3339d1))
+
 ## [0.43.0](https://github.com/castwright/questwright/compare/v0.42.0...v0.43.0) (2026-12-24)
 
 
