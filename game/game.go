@@ -130,7 +130,7 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 		resolve = func(network, _, nick string) string { return strings.ToLower(network) + "|" + strings.ToLower(nick) }
 	}
 	m := &Manager{
-		store: store, out: out, resolve: resolve, log: log,
+		store: &heroStore{Store: store}, out: out, resolve: resolve, log: log,
 		interval: interval, baseTTL: baseTTL,
 		questInterval: questInterval, questDuration: questDuration,
 		now:    time.Now,
@@ -552,18 +552,19 @@ func (m *Manager) questStatus() string {
 	if q == nil {
 		return "no quest underway. keep idling — the gods call the worthy when they please."
 	}
+	_, risk := m.rules.QuestRisk(q.Kind)
 	if q.Kind == "hunt" {
 		left := q.Deadline - m.now().Unix()
-		return fmt.Sprintf("🏹 hunt in progress: %s must slay %d foes — %d down, %s left. one peep or departure and it's ruined.",
-			strings.Join(questNicks(q), ", "), q.Target, q.Progress, dur(left))
+		return fmt.Sprintf("🏹 hunt in progress: %s must slay %d foes — %d down, %s left.%s",
+			strings.Join(questNicks(q), ", "), q.Target, q.Progress, dur(left), risk)
 	}
 	if q.Kind == "map" {
-		return fmt.Sprintf("🗺️ map quest in progress: %s journey to %s (leg %d of 2). one stray word or step and it's ruined.",
-			strings.Join(questNicks(q), ", "), q.Desc, q.Stage+1)
+		return fmt.Sprintf("🗺️ map quest in progress: %s journey to %s (leg %d of 2).%s",
+			strings.Join(questNicks(q), ", "), q.Desc, q.Stage+1, risk)
 	}
 	left := q.Deadline - m.now().Unix()
-	return fmt.Sprintf("⚔️ quest in progress: %s must %s. %s remaining — one peep or departure and it's ruined.",
-		strings.Join(questNicks(q), ", "), q.Desc, dur(left))
+	return fmt.Sprintf("⚔️ quest in progress: %s must %s. %s remaining%s",
+		strings.Join(questNicks(q), ", "), q.Desc, dur(left), risk)
 }
 
 // status reports a player's sheet — the sender's own, or a named other's.
@@ -1074,7 +1075,7 @@ func (m *Manager) Tick() {
 			reb = s["reb"]
 		}
 		_ = m.store.HSet(ctx, key, "ttl", m.ttlForReb(lvl, reb))
-		_, _ = m.store.ZIncr(ctx, boardKey(), p.key, 1)
+		m.rank(ctx, p.key, lvl)
 		m.drama(p.network, p.channel, "✨ %s has attained level %d! the idle is strong with this one.", p, lvl)
 		m.publish(Event{Kind: EventLevel, Hero: p.key, Level: lvl})
 		m.findItem(ctx, p, lvl)

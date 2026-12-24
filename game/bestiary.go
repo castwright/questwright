@@ -19,9 +19,15 @@ import (
 // Two hashes per character — species → kills, rarity → finds — plus a realm-wide
 // species tally the play page renders as a field guide.
 
-func bestiaryKey(player string) string   { return "rpg:bt:" + player }
 func realmBestiaryKey() string           { return "rpg:bt:realm" }
 func collectionKey(player string) string { return "rpg:coll:" + player }
+
+func bestiaryKey(player string) string {
+	if player == "realm" { // an account can be called that, and the realm's tally had the key first
+		return "rpg:bt-hero:realm"
+	}
+	return "rpg:bt:" + player
+}
 
 // speciesNames lists every foe in the bestiary table, sorted: the ones it takes to
 // complete the guide. Legends are recorded too, but nobody's guide waits on a
