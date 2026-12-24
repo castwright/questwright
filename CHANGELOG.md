@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.31.0](https://github.com/castwright/questwright/compare/v0.30.2...v0.31.0) (2026-12-24)
+
+
+### Features
+
+* **twitch:** send chat with the app's token, for the Chat Bot badge ([fd0041b](https://github.com/castwright/questwright/commit/fd0041b42cb0904b1fc51031ff2e5621d189edb9))
+
+## [0.30.2](https://github.com/castwright/questwright/compare/v0.30.1...v0.30.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **game:** stop guild saves, double joins and wipes from racing ([7462936](https://github.com/castwright/questwright/commit/746293628db988a03f226b8565eb3c9931329af7))
+
+## [0.30.1](https://github.com/castwright/questwright/compare/v0.30.0...v0.30.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **connect:** show which account is connected, and warn when the bot is the streamer ([50b3ecd](https://github.com/castwright/questwright/commit/50b3ecd58e1f4c8533eed24cadbffee2fc948171))
+
+## [0.30.0](https://github.com/castwright/questwright/compare/v0.29.0...v0.30.0) (2026-12-24)
+
+
+### Features
+
+* **game:** send dungeon rooms and town visits to the play page ([b7b971c](https://github.com/castwright/questwright/commit/b7b971ca44418572b8060db512337164f986c3a8))
+
 ## [0.29.0](https://github.com/castwright/questwright/compare/v0.28.0...v0.29.0) (2026-12-24)
 
 

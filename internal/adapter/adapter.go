@@ -59,6 +59,8 @@ type Hub interface {
 	BotGrant(ctx context.Context) (oauth2.TokenSource, error)
 	// ChannelGrant is the token source for what a streamer granted for channel.
 	ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSource, error)
+	// AppToken is a token source for the platform app itself, on nobody's behalf.
+	AppToken(ctx context.Context) (oauth2.TokenSource, error)
 }
 
 // Webhooks is an adapter a platform calls back over HTTP (Kick). The server

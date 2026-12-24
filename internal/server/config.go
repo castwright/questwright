@@ -86,7 +86,7 @@ type ProviderConfig struct {
 	AuthURL         string   `yaml:"auth_url"`
 	TokenURL        string   `yaml:"token_url"`
 	RevokeURL       string   `yaml:"revoke_url"`
-	APIURL          string   `yaml:"api_url"` // for asking whose grant it is, in /studio
+	APIURL          string   `yaml:"api_url"` // for asking whose grant it is
 	BotScopes       []string `yaml:"bot_scopes"`
 	ChannelScopes   []string `yaml:"channel_scopes"`
 }

@@ -16,13 +16,14 @@ func potionPrice(level int64) int64 { return 15 + level*2 }
 
 // buyPotion sells one healing draught at a market.
 func (m *Manager) buyPotion(msg chat.Message) {
-	m.townService(msg, "market", func(ctx context.Context, pkey string, sheet map[string]int64, _ *town) string {
+	m.townService(msg, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		price := potionPrice(sheet["level"])
 		if sheet["gold"] < price {
 			return fmt.Sprintf("a healing draught costs %dg (you have %dg).", price, sheet["gold"])
 		}
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
 		n, _ := m.store.HIncr(ctx, sheetKey(pkey), "pots", 1)
+		m.visited(pkey, t, DidBuy, "potion", price)
 		return fmt.Sprintf("%s buys a healing draught for %dg — %d in your pack.", msg.Nick, price, n)
 	})
 }
