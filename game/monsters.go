@@ -72,13 +72,13 @@ var bestiary = []monster{
 // bosses are rare, named legends — far above a normal foe in AC, HP, and damage,
 // but they pay out a fortune, several kills, and guaranteed top-tier loot. Each
 // gates on a minimum level so low-level idlers aren't fed to a god, and some haunt
-// a particular terrain (the Kraken at the coast, Tiamat in the peaks).
+// a particular terrain (the Kraken at the coast, Skarnveth in the peaks).
 var bosses = []monster{
-	{"the Tarrasque", 12, 18, 8, 12, 160, 200, true, ""},
+	{"the Unmoved Mountain", 12, 18, 8, 12, 160, 200, true, ""},
 	{"the Kraken of the Sunless Deep", 16, 18, 9, 12, 210, 280, true, "coast"},
-	{"the Lich-King Vol'kresh", 20, 19, 9, 10, 240, 360, true, "swamp"},
-	{"Tiamat, Queen of Dragons", 25, 20, 10, 12, 300, 480, true, "mountain"},
-	{"Asmodeus, Lord of the Nine Hells", 30, 20, 11, 12, 360, 640, true, ""},
+	{"Old Vathrek, the Grave Regent", 20, 19, 9, 10, 240, 360, true, "swamp"},
+	{"Skarnveth, Mother of Wyrms", 25, 20, 10, 12, 300, 480, true, "mountain"},
+	{"Malgrath, Keeper of the Pit", 30, 20, 11, 12, 360, 640, true, ""},
 	{"the Bog-Mother Grymalkin", 18, 19, 9, 12, 230, 320, true, "swamp"},
 	{"Ymir the Frost Titan", 22, 19, 10, 12, 280, 420, true, "mountain"},
 	{"Leviathan of the Tides", 28, 20, 11, 12, 340, 580, true, "coast"},

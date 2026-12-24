@@ -8,9 +8,10 @@
   "swamp": "back-swamp.png"
  },
  "foes": {
-  "Asmodeus, Lord of the Nine Hells": "foe/asmodeus-lord-of-the-nine-hells",
   "Leviathan of the Tides": "foe/leviathan-of-the-tides",
-  "Tiamat, Queen of Dragons": "foe/tiamat-queen-of-dragons",
+  "Malgrath, Keeper of the Pit": "foe/malgrath-keeper-of-the-pit",
+  "Old Vathrek, the Grave Regent": "foe/old-vathrek-the-grave-regent",
+  "Skarnveth, Mother of Wyrms": "foe/skarnveth-mother-of-wyrms",
   "Ymir the Frost Titan": "foe/ymir-the-frost-titan",
   "a bandit raider": "foe/bandit-raider",
   "a basilisk": "foe/basilisk",
@@ -42,8 +43,7 @@
   "lord": "foe/lord",
   "the Bog-Mother Grymalkin": "foe/bog-mother-grymalkin",
   "the Kraken of the Sunless Deep": "foe/kraken-of-the-sunless-deep",
-  "the Lich-King Vol'kresh": "foe/lich-king-vol-kresh",
-  "the Tarrasque": "foe/tarrasque"
+  "the Unmoved Mountain": "foe/unmoved-mountain"
  },
  "sprites": {
   "battle/adventurer": {
@@ -162,14 +162,6 @@
    "w": 17,
    "x": 480,
    "y": 463
-  },
-  "foe/asmodeus-lord-of-the-nine-hells": {
-   "frames": 1,
-   "h": 120,
-   "image": "sheet.png",
-   "w": 125,
-   "x": 0,
-   "y": 0
   },
   "foe/bandit-raider": {
    "frames": 1,
@@ -339,14 +331,6 @@
    "x": 426,
    "y": 0
   },
-  "foe/lich-king-vol-kresh": {
-   "frames": 1,
-   "h": 110,
-   "image": "sheet.png",
-   "w": 114,
-   "x": 721,
-   "y": 0
-  },
   "foe/lord": {
    "frames": 1,
    "h": 104,
@@ -354,6 +338,14 @@
    "w": 108,
    "x": 108,
    "y": 120
+  },
+  "foe/malgrath-keeper-of-the-pit": {
+   "frames": 1,
+   "h": 120,
+   "image": "sheet.png",
+   "w": 125,
+   "x": 0,
+   "y": 0
   },
   "foe/manticore": {
    "frames": 1,
@@ -371,6 +363,14 @@
    "x": 327,
    "y": 120
   },
+  "foe/old-vathrek-the-grave-regent": {
+   "frames": 1,
+   "h": 110,
+   "image": "sheet.png",
+   "w": 114,
+   "x": 721,
+   "y": 0
+  },
   "foe/orc": {
    "frames": 1,
    "h": 78,
@@ -386,6 +386,14 @@
    "w": 76,
    "x": 843,
    "y": 224
+  },
+  "foe/skarnveth-mother-of-wyrms": {
+   "frames": 1,
+   "h": 120,
+   "image": "sheet.png",
+   "w": 151,
+   "x": 125,
+   "y": 0
   },
   "foe/skeleton-warrior": {
    "frames": 1,
@@ -403,20 +411,12 @@
    "x": 873,
    "y": 120
   },
-  "foe/tarrasque": {
+  "foe/unmoved-mountain": {
    "frames": 1,
    "h": 115,
    "image": "sheet.png",
    "w": 145,
    "x": 576,
-   "y": 0
-  },
-  "foe/tiamat-queen-of-dragons": {
-   "frames": 1,
-   "h": 120,
-   "image": "sheet.png",
-   "w": 151,
-   "x": 125,
    "y": 0
   },
   "foe/will-o-wisp": {

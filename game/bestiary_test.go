@@ -13,7 +13,7 @@ func TestBestiaryRecordsOnlyCataloguedSpecies(t *testing.T) {
 	species := bestiary[0].Name
 	m.recordKill(ctx, "net|alice", species)
 	m.recordKill(ctx, "net|alice", "the lord of the Sunken Crypt") // a dungeon lord
-	m.recordKill(ctx, "net|alice", "Bahamut the World-Wyrm")       // a world boss
+	m.recordKill(ctx, "net|alice", "Aurendrax the World-Wyrm")     // a world boss
 
 	counts, _ := st.HGetAll(ctx, bestiaryKey("net|alice"))
 	if counts[species] != 1 {
@@ -94,7 +94,7 @@ func TestLegendsAreRecordedButNotRequired(t *testing.T) {
 	m, r, st := newMgr()
 	ctx := context.Background()
 	m.Handle(chanMsg("alice", "!rpg"))
-	m.recordKill(ctx, "net|alice", "the Tarrasque")
+	m.recordKill(ctx, "net|alice", "the Unmoved Mountain")
 
 	if seen, total := m.charBestiary(ctx, "net|alice"); seen != 0 || total != len(speciesNames()) {
 		t.Errorf("progress = %d/%d; a legend isn't one of the species", seen, total)
@@ -103,12 +103,47 @@ func TestLegendsAreRecordedButNotRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := entries[len(speciesNames())]; e.Name != "the Tarrasque" || e.Kills != 1 || !e.Boss {
-		t.Errorf("first legend = %+v; want one Tarrasque slain", e)
+	if e := entries[len(speciesNames())]; e.Name != "the Unmoved Mountain" || e.Kills != 1 || !e.Boss {
+		t.Errorf("first legend = %+v; want one slain", e)
 	}
 	m.Handle(chanMsg("alice", "!rpg bestiary"))
 	if !r.has("legends: 1/8") {
 		t.Errorf("!rpg bestiary = %q; want the legend counted", r.last())
+	}
+}
+
+// A legend's trophies follow it to a new name, along with any won since.
+func TestLegendsKeepTheirKillsWhenRenamed(t *testing.T) {
+	m, r, st := newMgr()
+	ctx := context.Background()
+	m.Handle(chanMsg("alice", "!rpg"))
+	for old, now := range renamed {
+		if isCatalogued(old) || !isLegend(now) {
+			t.Errorf("%q should be %q now", old, now)
+		}
+		for _, k := range []string{bestiaryKey("net|alice"), realmBestiaryKey()} {
+			if _, err := st.HIncr(ctx, k, old, 2); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m.recordKill(ctx, "net|alice", now)
+	}
+	entries, err := ReadBestiary(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, e := range entries {
+		if e.Kills == 3 && e.Boss {
+			found++
+		}
+	}
+	if found != len(renamed) {
+		t.Errorf("%d legends have all three kills; want %d: %+v", found, len(renamed), entries)
+	}
+	m.Handle(chanMsg("alice", "!rpg bestiary"))
+	if !r.has("legends: 4/8") {
+		t.Errorf("!rpg bestiary = %q", r.last())
 	}
 }
 
