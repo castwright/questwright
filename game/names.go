@@ -75,9 +75,7 @@ func (m *Manager) eraseHero(ctx context.Context, key string) {
 		shownKey(key), namedByKey(key), classKey(key), raceKey(key), stashKey(key), mountKey(key),
 		petKey(key), dungeonKey(key), bestiaryKey(key), collectionKey(key), sheetKey(key),
 	} {
-		if k != realmBestiaryKey() { // a hero called "realm" would share it
-			_ = m.store.Del(ctx, k)
-		}
+		_ = m.store.Del(ctx, k)
 	}
 }
 
