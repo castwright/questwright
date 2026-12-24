@@ -92,3 +92,14 @@ func TestLinesInAChannelAreSpaced(t *testing.T) {
 		t.Errorf("the second line came %s after the first", d)
 	}
 }
+
+// The default rate can't send more than Twitch's 20 messages in any 30 seconds.
+func TestDefaultRateIsUnderTheLimit(t *testing.T) {
+	var c Config
+	if err := c.defaults(); err != nil {
+		t.Fatal(err)
+	}
+	if most := float64(c.Rate.Burst) + 30*c.Rate.PerSecond; most >= 20 {
+		t.Errorf("up to %.1f messages in 30 seconds", most)
+	}
+}

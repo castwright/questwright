@@ -89,12 +89,13 @@ func (c *Config) defaults() error {
 	if c.ChattersInterval == 0 {
 		c.ChattersInterval = Duration(defaultChatters)
 	}
-	// A plain account may send 20 messages per 30 seconds; stay under it.
+	// A plain account that sends more than 20 messages in 30 seconds is ignored for
+	// an hour. The most this lets through in 30 is the burst and what refills: 18.5.
 	if c.Rate.Burst == 0 {
-		c.Rate.Burst = 15
+		c.Rate.Burst = 5
 	}
 	if c.Rate.PerSecond == 0 {
-		c.Rate.PerSecond = 0.6
+		c.Rate.PerSecond = 0.45
 	}
 	if c.APIURL == "" {
 		c.APIURL = defaultAPIURL
