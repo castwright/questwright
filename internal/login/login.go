@@ -8,6 +8,7 @@
 //	GET  /login/callback      ← the platform; signs in, or links when already signed in
 //	POST /login/confirm       carry out (or, with cancel, drop) a link that retires a hero
 //	POST /login/unlink        what unlinking an identity takes with it; with confirm, do it
+//	POST /login/password      what removing the account's password means; with confirm, do it
 //	POST /login/code          a one-time code for !link <code> on IRC
 //	POST /logout
 //
@@ -273,6 +274,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /login/{platform}", s.start)
 	mux.HandleFunc("POST /login/confirm", s.confirm)
 	mux.HandleFunc("POST /login/unlink", s.unlink)
+	mux.HandleFunc("POST /login/password", s.removePassword)
 	mux.HandleFunc("POST /login/code", s.code)
 	mux.HandleFunc("POST /logout", s.logout)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

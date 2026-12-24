@@ -25,7 +25,7 @@ var unlinkPage = template.Must(template.New("unlink").Funcs(template.FuncMap{"ti
 {{if .SignsIn}}{{if .Plan.EndsSessions}}<li>Browsers signed in with it are signed out{{if .Here}}, this one included{{end}}.</li>
 {{else}}<li>Browsers signed in with it stay signed in{{if .Here}}, this one included{{end}}, but on its own account and not this one.</li>{{end}}{{end}}
 {{if .Old}}<li>This browser is signed out: it signed in too long ago to tell which account it used.</li>{{end}}
-{{if .Plan.Password}}<li>This account has a password. Unlinking doesn't change it, and there's no way to: whoever knows it can come back from chat with <code>!link {{.Plan.Account}} &lt;password&gt;</code>.</li>{{end}}
+{{if .Plan.Password}}<li>This account has a password, and unlinking doesn't change it: whoever knows it can come back from chat with <code>!link {{.Plan.Account}} &lt;password&gt;</code>. To stop that, <a href="/login">remove the password</a> as well.</li>{{end}}
 </ul>
 {{if or .Runs.Channels .Runs.Worlds}}<div class="warn">
 <p><strong>What it runs here goes with it.</strong> Whoever signs in with it next runs these. You won't from this account.</p>
@@ -60,7 +60,7 @@ func (s *Service) unlink(w http.ResponseWriter, r *http.Request) {
 	if s.runs != nil {
 		runs = s.runs(ctx, sess.Account, id)
 	}
-	seen := unlinkSeen(plan, runs)
+	seen := digest(plan, runs)
 	confirmed := r.PostFormValue("confirm") != ""
 	if confirmed && r.PostFormValue("seen") == seen {
 		if err := s.accts.Leave(ctx, plan); err != nil {
@@ -88,9 +88,10 @@ func (s *Service) unlink(w http.ResponseWriter, r *http.Request) {
 	_ = unlinkPage.Execute(w, v)
 }
 
-// unlinkSeen sums up what the page says will happen.
-func unlinkSeen(p account.LeavePlan, runs Runs) string {
-	blob, _ := json.Marshal([]any{p, runs})
+// digest sums up what a page says will happen, so a confirm can't be for
+// anything else.
+func digest(said ...any) string {
+	blob, _ := json.Marshal(said)
 	h := sha256.Sum256(blob)
 	return hex.EncodeToString(h[:])
 }

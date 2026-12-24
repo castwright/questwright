@@ -168,8 +168,9 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		return
 	}
 	ctx := context.Background()
-	if h, _ := m.store.GetStr(ctx, pwKey(name)); h != "" {
-		m.reply(msg, "that account name is taken.")
+	const taken = "that account name is taken."
+	if is, err := m.nameTaken(ctx, name); err == nil && is { // open checks again; this saves the slow hash
+		m.reply(msg, taken)
 		return
 	}
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
@@ -183,8 +184,10 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		m.reply(msg, "couldn't create the account, try again.")
 		return
 	}
-	if err = m.store.SetStr(ctx, pwKey(name), string(hash)); err == nil {
-		_, err = m.join(ctx, id, name)
+	err = m.open(ctx, id, name, string(hash))
+	if errors.Is(err, errTaken) {
+		m.reply(msg, taken)
+		return
 	}
 	if err != nil {
 		m.log.Error("register failed part way", "identity", id, "account", name, "err", err)
@@ -192,6 +195,37 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		return
 	}
 	m.reply(msg, "registered '"+name+"' and linked this identity. From your other networks, DM me: !link "+name+" <password>")
+}
+
+var errTaken = errors.New("that account name is taken")
+
+// nameTaken reports whether there is, or ever was, an account with this name. One
+// that's lost its password still has whoever's on it.
+func (m *Manager) nameTaken(ctx context.Context, name string) (bool, error) {
+	if h, err := m.store.GetStr(ctx, pwKey(name)); err != nil || h != "" {
+		return h != "", err
+	}
+	links, err := m.store.HGetAll(ctx, memKey(name))
+	return len(links) > 0, err
+}
+
+// open makes a password account and puts ident on it.
+func (m *Manager) open(ctx context.Context, ident, name, hash string) error {
+	done, err := m.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if is, err := m.nameTaken(ctx, name); err != nil {
+		return err
+	} else if is {
+		return errTaken
+	}
+	if err := m.store.SetStr(ctx, pwKey(name), hash); err != nil {
+		return err
+	}
+	_, err = m.joinLocked(ctx, ident, name, hash)
+	return err
 }
 
 func (m *Manager) link(msg chat.Message, fields []string) {
@@ -210,8 +244,9 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 		m.reply(msg, "couldn't check that account just now, try again.")
 		return
 	}
+	const none = "no such account."
 	if hash == "" {
-		m.reply(msg, "no such account.")
+		m.reply(msg, none)
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(fields[2])) != nil {
@@ -219,7 +254,11 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 		return
 	}
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
-	from, err := m.join(ctx, id, name)
+	from, err := m.join(ctx, id, name, hash)
+	if errors.Is(err, ErrNoPassword) {
+		m.reply(msg, none)
+		return
+	}
 	if errors.Is(err, errMerged) {
 		m.reply(msg, "'"+name+"' was merged into another account, so its password doesn't work any more. Sign in on the web and get a code for !link <code>.")
 		return
@@ -240,12 +279,25 @@ var errMerged = errors.New("that account was merged into another")
 // join puts ident on a password account, and returns the account it left to do
 // that, if any. It doesn't follow a merge: the password was for that account, and
 // whoever set it may have been unlinked from the survivor since.
-func (m *Manager) join(ctx context.Context, ident, acct string) (from string, err error) {
+//
+// hash is the one their password matched. Checking that is too slow to do with
+// changing held, and it may have been removed since.
+func (m *Manager) join(ctx context.Context, ident, acct, hash string) (from string, err error) {
 	done, err := m.begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer done()
+	return m.joinLocked(ctx, ident, acct, hash)
+}
+
+// joinLocked is join for a caller that holds changing.
+func (m *Manager) joinLocked(ctx context.Context, ident, acct, hash string) (from string, err error) {
+	if now, err := m.store.GetStr(ctx, pwKey(acct)); err != nil {
+		return "", err
+	} else if now != hash {
+		return "", ErrNoPassword
+	}
 	from, err = m.store.GetStr(ctx, linkKey(ident))
 	if err != nil || from == acct {
 		return "", err
