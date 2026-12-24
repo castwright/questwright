@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.38.0](https://github.com/castwright/questwright/compare/v0.37.0...v0.38.0) (2026-12-24)
+
+
+### Features
+
+* **play:** dress heroes in fights with a Spritewright sprite pack ([e7a26aa](https://github.com/castwright/questwright/commit/e7a26aa3965a212b9c70539b7ef32a7915707358))
+* **play:** dress heroes in fights with a Spritewright sprite pack ([cb470a9](https://github.com/castwright/questwright/commit/cb470a908762c1daf8ecbe03dba896acf1560907))
+* **play:** make the view from above the default ([ea56ede](https://github.com/castwright/questwright/commit/ea56ede6a903a7ab04b7078de777af488265846e))
+* **play:** make the view from above the default ([e140890](https://github.com/castwright/questwright/commit/e1408907887209b7ab5834781e9750fb01aa95ee))
+
 ## [0.37.0](https://github.com/castwright/questwright/compare/v0.36.0...v0.37.0) (2026-12-24)
 
 
