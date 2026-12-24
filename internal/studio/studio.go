@@ -116,7 +116,7 @@ type Config struct {
 	Key            []byte      // 32 bytes; seals cookies
 	AdminToken     string      // guards the invites page
 	PublicURL      string      // https://questwright.example
-	Enrollment     string      // Invite or Open
+	Enrollment     string      // Invite or Open. With Off there's only Run to call
 	SharedWorld    string
 	MaxWorlds      int // how many worlds of their own streamers can have, between them
 	Platforms      []Platform
@@ -131,8 +131,12 @@ type Service struct {
 	c      Config
 	sealer *connections.Sealer
 
-	turn chan struct{} // held by the one change being made
-	st   state         // only touch it in a turn
+	turn  chan struct{}   // held by the one change being made
+	st    state           // only touch these in a turn
+	taken map[string]bool // owed.ID → someone's cancelling it right now
+	tried map[string]bool // owed.ID → the platform wouldn't, since we started
+
+	wake chan struct{} // there's something for Run to cancel
 
 	signups, returns, admins ratelimit.ByAddress
 
@@ -165,6 +169,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
 	s := &Service{
 		c: c, sealer: sealer, turn: make(chan struct{}, 1),
+		taken: map[string]bool{}, tried: map[string]bool{}, wake: make(chan struct{}, 1),
 		signups: ratelimit.ByAddress{Max: signupRate}, returns: ratelimit.ByAddress{Max: signupRate}, admins: ratelimit.ByAddress{Max: adminRate},
 	}
 	if err := s.load(ctx); err != nil {
@@ -174,19 +179,6 @@ func New(ctx context.Context, c Config) (*Service, error) {
 		c.Log.Error("couldn't tidy up after the last run; trying again at the next change", "err", err)
 	}
 	return s, nil
-}
-
-// Settle finishes, or undoes, whatever the last run was in the middle of, for a
-// server that isn't serving the studio. It only needs c's Net, Store and Log.
-func Settle(ctx context.Context, c Config) error {
-	if c.Now == nil {
-		c.Now = time.Now
-	}
-	s := &Service{c: c}
-	if err := s.load(ctx); err != nil {
-		return err
-	}
-	return s.settle(ctx)
 }
 
 // contentPolicy lets a page have its own stylesheet and forms, and nothing else.
@@ -345,21 +337,42 @@ func (s *Service) platform(typ string) (Platform, bool) {
 	return s.c.Platforms[i], true
 }
 
+// lock waits for a turn. Call free when it's over.
+func (s *Service) lock(ctx context.Context) (free func(), err error) {
+	select {
+	case s.turn <- struct{}{}:
+		return func() { <-s.turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // inTurn makes one change at a time. Once it's begun, the browser going away
 // doesn't stop it half way.
 func (s *Service) inTurn(ctx context.Context, change func(ctx context.Context) error) error {
-	select {
-	case s.turn <- struct{}{}:
-	case <-ctx.Done():
-		return ctx.Err()
+	free, err := s.lock(ctx)
+	if err != nil {
+		return err
 	}
-	defer func() { <-s.turn }()
+	defer free()
+	defer s.wakeRun()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
 	defer cancel()
 	if err := s.settle(ctx); err != nil {
 		return fmt.Errorf("finishing an earlier change: %w", err)
 	}
 	return change(ctx)
+}
+
+// wakeRun tells Run if there's a grant to cancel that nobody has seen to. Call it
+// in a turn.
+func (s *Service) wakeRun() {
+	if slices.ContainsFunc(s.st.Owed, func(w owed) bool { return !s.taken[w.ID] && !s.tried[w.ID] }) {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (s *Service) handshake() *connections.Handshake {
@@ -419,11 +432,6 @@ func linkFirst(typ string) *problem {
 }
 
 func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
-	// The cookie's good for one try, but only a browser that plays along drops it.
-	if err := s.limited(w, r, &s.returns); err != nil {
-		s.fail(w, err)
-		return
-	}
 	var why purpose
 	back, err := s.handshake().Open(w, r, &why)
 	var declined *connections.Declined
@@ -436,6 +444,13 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		fallthrough
 	case err != nil:
 		s.fail(w, &problem{status: http.StatusBadRequest, title: "That took too long", detail: "Or it started in another browser. Start again from here."})
+		return
+	}
+	// The cookie's good for one try, but only a browser that plays along drops it.
+	// Anything that got this far started here, so strangers can't use these up.
+	if err := s.limited(w, r, &s.returns); err != nil {
+		w.Header().Del("Set-Cookie") // they can try this one again in a minute
+		s.fail(w, err)
 		return
 	}
 	sess, ok := s.c.Login.Session(r)
@@ -494,7 +509,7 @@ func (s *Service) discard(ctx context.Context, p Platform, ident string, t conne
 			return
 		}
 	}
-	s.revoke(ctx, p, t)
+	s.revoke(context.WithoutCancel(ctx), p, t)
 }
 
 // revoke tells the platform we're done with a grant, and reports whether it took
@@ -503,7 +518,7 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) b
 	if t.AccessToken == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, revokeTimeout)
 	defer cancel()
 	t, err := p.Provider.Refreshed(ctx, t) // Twitch won't take back a token that's run out
 	if err == nil {
@@ -518,14 +533,23 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) b
 
 func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var gone []Channel
-	var grants []withdrawn
+	var grants []owed
 	err := s.inTurn(r.Context(), func(ctx context.Context) error {
 		h := s.holds(ctx, sess.Account)
 		i := slices.IndexFunc(h.channels, func(c Channel) bool {
 			return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel")
 		})
 		if i < 0 {
-			return notYours
+			// It may be out already, if the last try only got that far.
+			grants = s.owing(func(w owed) bool {
+				return w.Channel.Platform == r.PostFormValue("platform") && w.Channel.Name == r.PostFormValue("channel") &&
+					slices.Contains(h.idents, w.Channel.ident())
+			})
+			if len(grants) == 0 {
+				return notYours
+			}
+			gone = []Channel{grants[0].Channel}
+			return nil
 		}
 		gone = h.channels[i : i+1]
 		var err error
@@ -535,13 +559,13 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 	if err != nil {
 		return err
 	}
-	s.left(w, gone, s.cancel(r.Context(), grants))
+	s.left(w, gone, s.cancel(context.WithoutCancel(r.Context()), grants))
 	return nil
 }
 
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var gone []Channel
-	var grants []withdrawn
+	var grants []owed
 	err := s.inTurn(r.Context(), func(ctx context.Context) error {
 		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
 		if !ok {
@@ -555,7 +579,7 @@ func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login
 	if err != nil {
 		return err
 	}
-	s.left(w, gone, s.cancel(r.Context(), grants))
+	s.left(w, gone, s.cancel(context.WithoutCancel(r.Context()), grants))
 	return nil
 }
 

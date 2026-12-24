@@ -14,12 +14,22 @@ import (
 // theirs. Discord and IRC have no such sign-in.
 var studioPlatforms = []string{"twitch", "youtube", "kick"}
 
-// setupStudio makes the shared world if it isn't there, and turns on /studio.
+// setupStudio makes the shared world if it isn't there, and gets /studio ready.
+// With enrollment off that's only to finish what it was in the middle of: someone
+// may have been half way in or out when it was last on.
 func (s *Server) setupStudio(ctx context.Context) error {
 	nc := s.cfg.Network
+	if s.vault == nil {
+		return nil // enrollment needs one. A change that isn't finished waits: it has a grant to delete
+	}
+	c := studio.Config{
+		Net: studioNet{s}, Login: s.login, Store: s.base, Key: s.flow.Key, AdminToken: s.flow.AdminToken,
+		PublicURL: s.cfg.HTTP.PublicURL, Enrollment: studio.Off, SharedWorld: nc.SharedWorld,
+		Platforms: s.studioPlatforms(), TrustForwarded: s.cfg.HTTP.TrustForwarded, Log: s.log.With("component", "studio"),
+	}
+	var err error
 	if !nc.on() {
-		// Someone may have been half way in or out when it was last on.
-		if err := studio.Settle(ctx, studio.Config{Net: studioNet{s}, Store: s.base, Log: s.log.With("component", "studio")}); err != nil {
+		if s.studio, err = studio.New(ctx, c); err != nil {
 			s.log.Error("couldn't finish what /studio was in the middle of; trying again at the next start", "err", err)
 		}
 		return nil
@@ -27,21 +37,27 @@ func (s *Server) setupStudio(ctx context.Context) error {
 	if err := s.ensureShared(ctx, nc.SharedWorld); err != nil {
 		return fmt.Errorf("network: shared_world %s: %w", nc.SharedWorld, err)
 	}
-	var err error
-	s.studio, err = studio.New(ctx, studio.Config{
-		Net: studioNet{s}, Login: s.login, Store: s.base, Key: s.flow.Key, AdminToken: s.flow.AdminToken,
-		PublicURL: s.cfg.HTTP.PublicURL, Enrollment: nc.Enrollment, SharedWorld: nc.SharedWorld, MaxWorlds: *nc.MaxWorlds,
-		Platforms: s.studioPlatforms(), TrustForwarded: s.cfg.HTTP.TrustForwarded, Log: s.log.With("component", "studio"),
-	})
+	c.Enrollment, c.MaxWorlds = nc.Enrollment, *nc.MaxWorlds
+	s.studio, err = studio.New(ctx, c)
 	return err
 }
 
+// studioPlatforms are the ones a streamer can use, or could when enrollment was on.
 func (s *Server) studioPlatforms() []studio.Platform {
+	types := s.cfg.enrollable()
+	if !s.cfg.Network.on() {
+		types = studioPlatforms // giving a grant back takes no sign-in
+	}
 	var out []studio.Platform
-	for _, typ := range s.cfg.enrollable() {
+	for _, typ := range types {
 		i := slices.IndexFunc(s.cfg.Adapters, func(a AdapterConfig) bool { return a.Type == typ })
+		if i < 0 {
+			continue
+		}
 		name := s.cfg.Adapters[i].Name
-		out = append(out, studio.Platform{Type: typ, Adapter: name, Provider: s.providers[name]})
+		if p, ok := s.providers[name]; ok {
+			out = append(out, studio.Platform{Type: typ, Adapter: name, Provider: p})
+		}
 	}
 	return out
 }

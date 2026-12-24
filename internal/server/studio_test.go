@@ -1189,3 +1189,178 @@ func TestStudioFinishesWithEnrollmentOff(t *testing.T) {
 		}
 	}
 }
+
+// Whatever goes wrong while someone leaves, the platform's asked to cancel their
+// access in the end.
+func TestStudioStillRevokesAfterAFailure(t *testing.T) {
+	for path, form := range map[string][]string{
+		"/studio/leave":        {"platform", "twitch", "channel", "ann"},
+		"/studio/world/remove": {"world", "ann"},
+	} {
+		for _, then := range []string{"they try again", "somebody else changes something", "restart", "restart with enrollment off"} {
+			t.Run(path+", "+then, func(t *testing.T) {
+				for at := 1; ; at++ {
+					off := false
+					r := newStudio(t, func(c *Config) {
+						c.Network.Enrollment = "open"
+						if off {
+							c.Network.Enrollment = "off"
+						}
+					})
+					ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", "")
+					r.st.set(at, true)
+					ann.post(path, form...)
+					if r.st.count() < at {
+						if at < 4 {
+							t.Fatalf("only %d writes: the test isn't seeing them", at-1)
+						}
+						return
+					}
+					r.st.set(0, false)
+					switch then {
+					case "they try again":
+						p := ann.post(path, form...)
+						if path == "/studio/leave" && (p.code != http.StatusOK || !strings.Contains(p.body, "Ann is out")) {
+							t.Errorf("write %d failed, then trying again = %d %s", at, p.code, text(p.body))
+						}
+					case "somebody else changes something":
+						r.browser().signIn("twitch", "2 Bob").mustConnect("twitch", "2 Bob", "shared", "")
+					case "restart with enrollment off":
+						off = true
+						fallthrough
+					case "restart":
+						r.restart()
+					}
+					if r.worldOf("tw", "ann") != "" { // it never got going, so there's nothing to cancel
+						if len(r.at.revocations()) > 0 {
+							t.Errorf("write %d failed: cancelled a grant that's in use", at)
+						}
+						continue
+					}
+					ctx, stop := context.WithCancel(t.Context())
+					ran := make(chan struct{})
+					go func() { r.studio.Run(ctx); close(ran) }()
+					r.owes(0)
+					stop()
+					<-ran
+					// Twice is fine: we can't always tell that it worked.
+					if got := slices.Compact(r.at.revocations()); !slices.Equal(got, []string{"twitch 1"}) {
+						t.Errorf("write %d failed: the platform was asked to cancel %v", at, got)
+					}
+					r.consistent("left")
+				}
+			})
+		}
+	}
+}
+
+// owes waits until there are n grants still to cancel.
+func (r *studioRig) owes(n int) {
+	r.t.Helper()
+	var got []any
+	for range 200 {
+		blob, err := r.base.GetStr(r.t.Context(), "studio:state")
+		must(r.t, err)
+		var st struct{ Owed []any }
+		must(r.t, json.Unmarshal([]byte(blob), &st))
+		if got = st.Owed; len(got) == n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.t.Errorf("still to cancel: %v; want %d", got, n)
+}
+
+// A platform that's down gets asked again, but not once they're back on YouTube:
+// that would cancel the new grant too.
+func TestStudioRevokesOnceThePlatformIsBack(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("youtube", tube+" AnnTube").signIn("twitch", "1 Ann")
+	ann.mustConnect("youtube", tube+" AnnTube", "shared", "").mustConnect("twitch", "1 Ann", "shared", "")
+	r.at.set(func() { r.at.down = true })
+	for _, form := range [][]string{{"platform", "youtube", "channel", tube}, {"platform", "twitch", "channel", "ann"}} {
+		if p := ann.post("/studio/leave", form...); p.code != http.StatusOK || !strings.Contains(p.body, "do that yourself") {
+			t.Fatalf("leaving = %d %s", p.code, text(p.body))
+		}
+	}
+	r.owes(2)
+	if blob, _ := r.base.GetStr(t.Context(), "studio:state"); strings.Contains(blob, "twitch/1/Ann") {
+		t.Error("the grant's in the store for anyone to read")
+	}
+	ann.mustConnect("youtube", tube+" AnnTube", "shared", "")
+	r.owes(1)
+	r.at.set(func() { r.at.down = false })
+	r.restart()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go r.studio.Run(ctx)
+	r.owes(0)
+	if got := r.at.revocations(); !slices.Equal(got, []string{"twitch 1"}) {
+		t.Errorf("cancelled %v", got)
+	}
+}
+
+// Requests that didn't come from a platform don't use up anybody's tries.
+func TestStudioCallbackLimitIsForRealOnes(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann, stranger := r.browser().signIn("twitch", "1 Ann"), r.browser()
+	p := ann.post("/studio/connect", "platform", "twitch", "world", "shared")
+	for range 30 {
+		stranger.get("/studio/callback")
+		stranger.get("/studio/callback?code=1+Ann&state=" + stateOf(p))
+	}
+	if got := ann.get("/studio/callback?code=1+Ann&state=" + stateOf(p)); got.code != http.StatusSeeOther {
+		t.Errorf("ann, back from Twitch = %d %s", got.code, text(got.body))
+	}
+}
+
+// Without the secrets key and the vault there's no deleting a grant, so a change
+// that has to waits until they're back.
+func TestStudioWaitsForTheVault(t *testing.T) {
+	off := false
+	r := newStudio(t, func(c *Config) {
+		if off {
+			c.Network, c.Connections, c.Login = NetworkConfig{}, ConnectionsConfig{}, LoginConfig{}
+		}
+	})
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", r.invite())
+	r.st.set(2, true)
+	ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
+	r.st.set(0, false)
+	off = true
+	r.restart()
+	if len(r.pendingOps()) != 1 {
+		t.Errorf("open: %v; want the leave", r.pendingOps())
+	}
+	off = false
+	r.restart()
+	if left := r.pendingOps(); len(left) > 0 || r.worldOf("tw", "ann") != "" {
+		t.Errorf("back on, still open: %v", left)
+	}
+	if t2, _, _ := r.vault.Get(t.Context(), connections.ChannelKey("tw", "ann")); t2.AccessToken != "" {
+		t.Error("the grant's still there")
+	}
+	r.consistent("back on")
+}
+
+// A platform that never takes a grant back isn't asked for ever.
+func TestStudioGivesUpOnRevoking(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	r.at.set(func() { r.at.down = true })
+	ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
+	r.owes(1)
+	blob, err := r.base.GetStr(t.Context(), "studio:state")
+	must(t, err)
+	since := regexp.MustCompile(`"since":"\d{4}`)
+	if !since.MatchString(blob) {
+		t.Fatalf("no telling when it first failed: %s", blob)
+	}
+	must(t, r.base.SetStr(t.Context(), "studio:state", since.ReplaceAllString(blob, `"since":"2020`)))
+	r.restart()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go r.studio.Run(ctx)
+	r.owes(0)
+}

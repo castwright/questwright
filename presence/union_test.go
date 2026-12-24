@@ -161,3 +161,18 @@ func TestUnionRenameOntoAnother(t *testing.T) {
 	u.Rename("irc", "bob", "bobby", "chat")
 	eq(t, rec.take(), "present irc bobby  #c")
 }
+
+func TestUnionKnowsEveryChannelSomeoneIsIn(t *testing.T) {
+	u := NewUnion(&recSink{})
+	u.From("list:a").Present("tw", "Fan", "1", "ann")
+	u.From("list:b").Present("tw", "fan", "1", "bob")
+	u.From("chat").Present("tw", "fan", "1", "bob")
+	u.From("chat").Present("yt", "fan", "2", "tube")
+	if got := u.In("tw"); len(got) != 1 || !slices.Equal(got["tw|fan"], []string{"ann", "bob"}) {
+		t.Errorf("in %v", got)
+	}
+	u.From("list:a").Absent("tw", "fan", "1", Timeout)
+	if got := u.In("tw")["tw|fan"]; !slices.Equal(got, []string{"bob"}) {
+		t.Errorf("after leaving ann, in %v", got)
+	}
+}
