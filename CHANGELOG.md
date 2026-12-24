@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/castwright/questwright/compare/v0.19.1...v0.20.0) (2026-12-24)
+
+
+### Features
+
+* **server:** add and remove worlds and channels while running ([460f6f8](https://github.com/castwright/questwright/commit/460f6f841038808d43c4521c81237656c7570f6d))
+
 ## [0.19.1](https://github.com/castwright/questwright/compare/v0.19.0...v0.19.1) (2026-12-24)
 
 
