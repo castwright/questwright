@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/castwright/questwright/compare/v0.30.2...v0.31.0) (2026-12-24)
+
+
+### Features
+
+* **twitch:** send chat with the app's token, for the Chat Bot badge ([fd0041b](https://github.com/castwright/questwright/commit/fd0041b42cb0904b1fc51031ff2e5621d189edb9))
+
 ## [0.30.2](https://github.com/castwright/questwright/compare/v0.30.1...v0.30.2) (2026-12-24)
 
 
