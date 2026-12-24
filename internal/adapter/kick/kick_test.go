@@ -200,6 +200,10 @@ func (h *fakeHub) setGrant(ch, token string) {
 	h.grants[ch] = token
 }
 
+func (h *fakeHub) AppToken(context.Context) (oauth2.TokenSource, error) {
+	return nil, fmt.Errorf("not used here")
+}
+
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 	if h.botErr != nil {
 		return nil, h.botErr

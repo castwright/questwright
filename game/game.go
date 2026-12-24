@@ -92,6 +92,7 @@ type Manager struct {
 
 	gmu    sync.Mutex
 	guilds *guildBook // every guild in the realm
+	bookMu sync.Mutex // held to save them, so saves land in order. Take it before gmu
 
 	// smu is held to spend a hero's gold or potions, change their items or level,
 	// or wipe them, from looking at what they have until it's all written. Two
@@ -916,10 +917,12 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	_ = m.store.Del(ctx, retiredKey())
 	_ = m.store.Del(ctx, boardKey())
 	_ = m.store.Del(ctx, questKey())
-	_ = m.store.Del(ctx, guildsKey())
+	m.bookMu.Lock()
 	m.gmu.Lock()
 	m.guilds = nil
 	m.gmu.Unlock()
+	_ = m.store.Del(ctx, guildsKey())
+	m.bookMu.Unlock()
 	m.smu.Unlock()
 	m.qmu.Lock()
 	m.quest = nil
