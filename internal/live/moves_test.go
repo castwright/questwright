@@ -1,12 +1,14 @@
 package live
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/game"
 )
 
 // Every tick says where everyone online is, by public ID, and isn't kept.
@@ -54,7 +56,14 @@ func TestOnlineHasFigures(t *testing.T) {
 	r := newRig(t, nil)
 	r.enroll("alice")
 	r.g.Handle(chat.Message{Network: "net", Channel: "#chan", Nick: "alice", Text: "!rpg class wizard"})
-	r.g.Tick()
+	r.g.Tick() // onto the map
+	// A monster can down a hero, who then can't level that tick.
+	for range 100 {
+		if c, _ := game.ReadFigure(context.Background(), r.api.c.Store, "net|alice"); c.Level > 0 {
+			break
+		}
+		r.g.Tick()
+	}
 	var w struct {
 		Online []struct {
 			Key, Class string
