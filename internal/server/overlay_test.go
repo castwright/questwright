@@ -136,7 +136,7 @@ func TestOverlayKeepsOtherLinksPrivate(t *testing.T) {
 	srv, web := overlayServer(t)
 	w := srv.World("default")
 	const acct = "secret-account"
-	for _, id := range []string{"twitch|1234", "youtube|UCbob", "discord|777"} {
+	for _, id := range []string{"twitch|1234", "youtube|UCbob", "discord|not-for-overlays"} {
 		if err := linkForTest(srv, acct, id); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,8 @@ func TestOverlayKeepsOtherLinksPrivate(t *testing.T) {
 	if len(heroes) != 1 || len(heroes[0].Chat) != 2 {
 		t.Fatalf("%s; want one hero with a Twitch and a YouTube chatter", body)
 	}
-	for _, private := range []string{acct, "discord", "777"} {
+	// Hero IDs are random hex, so nothing here can turn up in one by chance.
+	for _, private := range []string{acct, "discord", "not-for-overlays"} {
 		if strings.Contains(body, private) {
 			t.Errorf("%q got out: %s", private, body)
 		}

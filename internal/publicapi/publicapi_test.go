@@ -383,11 +383,12 @@ func TestPaging(t *testing.T) {
 // platform: a user ID, which isn't ours to give out.
 func TestNamelessHeroStaysNameless(t *testing.T) {
 	r := newRig(t)
-	r.addHero(r.addWorld("default"), "twitch|7654321", "", 3)
-	id := r.heroID("default", "twitch|7654321")
+	// Longer than a hero ID, so one can't contain it by chance.
+	r.addHero(r.addWorld("default"), "twitch|7654321765432176543217654321", "", 3)
+	id := r.heroID("default", "twitch|7654321765432176543217654321")
 	for _, path := range []string{"leaderboard", "heroes/" + id} {
 		w := r.do(http.MethodGet, "/api/v1/worlds/default/"+path)
-		if body := w.Body.String(); w.Code != http.StatusOK || strings.Contains(body, "7654321") || !strings.Contains(body, `"name":"Hero"`) {
+		if body := w.Body.String(); w.Code != http.StatusOK || strings.Contains(body, "7654321765432176543217654321") || !strings.Contains(body, `"name":"Hero"`) {
 			t.Errorf("%s: %d %s", path, w.Code, body)
 		}
 	}
