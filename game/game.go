@@ -93,6 +93,12 @@ type Manager struct {
 	gmu    sync.Mutex
 	guilds *guildBook // every guild in the realm
 
+	// smu is held to spend a hero's gold or potions, or change their items, from
+	// looking at what they have until it's all written. Two linked chats can send
+	// one hero's commands at once, and a tick hands out loot meanwhile. Take it
+	// before gmu, and don't say anything while holding it.
+	smu sync.Mutex
+
 	rmu sync.Mutex
 	rng *rand.Rand
 
@@ -761,13 +767,21 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 		if !ok {
 			return
 		}
-		now, _ := m.store.HIncr(ctx, sheetKey(pkey), "gold", amt)
-		if now < 0 { // never let an adjustment drive gold negative
-			_ = m.store.HSet(ctx, sheetKey(pkey), "gold", 0)
-			now = 0
-		}
+		now := m.adjustGold(ctx, pkey, amt)
 		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("💰 %s now has %dg.", fields[2], now))
 	}
+}
+
+// adjustGold adds amt to a hero's gold, or takes what there is of it, and
+// returns what they have now.
+func (m *Manager) adjustGold(ctx context.Context, key string, amt int64) int64 {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	now, _ := m.store.HIncr(ctx, sheetKey(key), "gold", amt)
+	if now < 0 { // back up to nothing, on top of whatever a tick is adding
+		now, _ = m.store.HIncr(ctx, sheetKey(key), "gold", -now)
+	}
+	return max(now, 0)
 }
 
 // wipeChar erases a single character: everything kept under its key, its place
@@ -1229,17 +1243,7 @@ func (m *Manager) godsend(ctx context.Context, p player) {
 func (m *Manager) calamity(ctx context.Context, p player) {
 	// half the time it's lost time, half the time an item loses its luster.
 	if m.roll(2) == 0 {
-		sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
-		var owned []string
-		for _, s := range itemSlots {
-			if sheet[itemField(s)] > 0 {
-				owned = append(owned, s)
-			}
-		}
-		if len(owned) > 0 {
-			slot := owned[m.roll(len(owned))]
-			nl := sheet[itemField(slot)] * 9 / 10
-			_ = m.store.HSet(ctx, sheetKey(p.key), itemField(slot), nl)
+		if slot, nl, ok := m.dullItem(ctx, p.key); ok {
 			m.drama(p.network, p.channel, "💀 calamity! %s's %s loses its luster — now level %d.", p, slot, nl)
 			return
 		}
@@ -1247,6 +1251,27 @@ func (m *Manager) calamity(ctx context.Context, p player) {
 	amt := m.pctOfTTL(ctx, p.key, 5, 12)
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", amt)
 	m.drama(p.network, p.channel, "💀 calamity! disaster befalls %s — %ds further from the next level.", p, amt)
+}
+
+// dullItem takes a tenth off the level of one of key's items, and returns which
+// and what's left. It's false when they have none.
+func (m *Manager) dullItem(ctx context.Context, key string) (slot string, level int64, ok bool) {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	var owned []string
+	for _, s := range itemSlots {
+		if sheet[itemField(s)] > 0 {
+			owned = append(owned, s)
+		}
+	}
+	if len(owned) == 0 {
+		return "", 0, false
+	}
+	slot = owned[m.roll(len(owned))]
+	level = sheet[itemField(slot)] * 9 / 10
+	_ = m.store.HSet(ctx, sheetKey(key), itemField(slot), level)
+	return slot, level, true
 }
 
 func (m *Manager) handOfGod(ctx context.Context, p player) {
@@ -1293,32 +1318,9 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 	slot := itemSlots[m.roll(len(itemSlots))]
 	found := int64(m.roll(int(level)+1) + 1) // 1..level+1
 	rIdx := int64(m.pickRarity(level))
-	newPow := found * rarityMult(rIdx) / 100
-
-	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
-	curPow := sheet[itemField(slot)] * rarityMult(sheet[rarityField(slot)]) / 100
-	if newPow <= curPow {
+	afx, name, scrap, ok := m.equipFind(ctx, p.key, slot, found, rIdx)
+	if !ok {
 		return false // the find isn't an upgrade
-	}
-	// Salvage the old gear instead of discarding it — scrap gold for any item the
-	// new find replaces, so every drop is worth something.
-	scrap := int64(0)
-	if curPow > 0 {
-		scrap = curPow/3 + 1
-		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", scrap)
-		m.bumpStat("gold", scrap)
-	}
-	_ = m.store.HSet(ctx, sheetKey(p.key), itemField(slot), found)
-	_ = m.store.HSet(ctx, sheetKey(p.key), rarityField(slot), rIdx)
-	afx := m.rollAffixes(rIdx) // magical properties, scaled by rarity
-	_ = m.store.HSet(ctx, sheetKey(p.key), affixField(slot), afx)
-
-	name := ""
-	if rarities[rIdx].named {
-		name = m.magicName(slot, rarities[rIdx].name == "legendary")
-		_ = m.store.SetStr(ctx, nameKey(p.key, slot), name)
-	} else {
-		_ = m.store.Del(ctx, nameKey(p.key, slot)) // clear any prior name on replace
 	}
 
 	m.recordFind(ctx, p.key, rarityName(rIdx))
@@ -1340,6 +1342,39 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 		m.bumpStat("legendaries", 1)
 	}
 	return true
+}
+
+// equipFind puts a find in slot if it beats what's there, and returns its
+// affixes and name, and the gold the old one was scrapped for.
+func (m *Manager) equipFind(ctx context.Context, key, slot string, found, rIdx int64) (afx int64, name string, scrap int64, ok bool) {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	newPow := found * rarityMult(rIdx) / 100
+
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	curPow := sheet[itemField(slot)] * rarityMult(sheet[rarityField(slot)]) / 100
+	if newPow <= curPow {
+		return 0, "", 0, false
+	}
+	// Salvage the old gear instead of discarding it — scrap gold for any item the
+	// new find replaces, so every drop is worth something.
+	if curPow > 0 {
+		scrap = curPow/3 + 1
+		_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", scrap)
+		m.bumpStat("gold", scrap)
+	}
+	_ = m.store.HSet(ctx, sheetKey(key), itemField(slot), found)
+	_ = m.store.HSet(ctx, sheetKey(key), rarityField(slot), rIdx)
+	afx = m.rollAffixes(rIdx) // magical properties, scaled by rarity
+	_ = m.store.HSet(ctx, sheetKey(key), affixField(slot), afx)
+
+	if rarities[rIdx].named {
+		name = m.magicName(slot, rarities[rIdx].name == "legendary")
+		_ = m.store.SetStr(ctx, nameKey(key, slot), name)
+	} else {
+		_ = m.store.Del(ctx, nameKey(key, slot)) // clear any prior name on replace
+	}
+	return afx, name, scrap, true
 }
 
 // itemSum is the character's total equipment power.

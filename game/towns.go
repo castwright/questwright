@@ -196,12 +196,17 @@ func (m *Manager) revive(msg chat.Message) {
 // townService is the shared gate for a service command: it loads the character,
 // checks they're standing at a town offering `service`, and runs `do`.
 func (m *Manager) townService(msg chat.Message, service string, do func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string) {
-	ctx := context.Background()
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
+	m.out.Say(msg.Network, msg.Channel, m.serve(pkey, service, do))
+}
+
+func (m *Manager) serve(pkey, service string, do func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string) string {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	ctx := context.Background()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
 	if _, ok := sheet["level"]; !ok {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+		return "you're not playing. !rpg to start the grind."
 	}
 	x, y, placed := playerPos(sheet)
 	t := (*town)(nil)
@@ -209,10 +214,9 @@ func (m *Manager) townService(msg chat.Message, service string, do func(ctx cont
 		t = atTown(x, y)
 	}
 	if t == nil || t.Service != service {
-		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("there's no %s here. (!rpg town to find one)", service))
-		return
+		return fmt.Sprintf("there's no %s here. (!rpg town to find one)", service)
 	}
-	m.out.Say(msg.Network, msg.Channel, do(ctx, pkey, sheet, t))
+	return do(ctx, pkey, sheet, t)
 }
 
 func shopPrice(level int64) int64 { return (level + 1) * 8 }

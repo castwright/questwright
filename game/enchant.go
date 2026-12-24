@@ -27,7 +27,10 @@ func (m *Manager) enchant(msg chat.Message, fields []string) {
 		return
 	}
 	slot := strings.ToLower(fields[2])
-	m.townService(msg, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
+	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
+	var line string // what they did, "" if nothing
+	var legendary bool
+	reply := m.serve(pkey, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		lvl := sheet[itemField(slot)]
 		if lvl <= 0 {
 			return "you have no " + slot + " to enchant — find or buy one first."
@@ -47,23 +50,27 @@ func (m *Manager) enchant(msg chat.Message, fields []string) {
 		afx := m.awakenAffix(sheet[affixField(slot)])
 		_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), afx)
 
-		p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
 		newName := ""
 		if rarities[cur+1].named {
-			newName = m.magicName(slot, rarities[cur+1].name == "legendary")
+			legendary = rarities[cur+1].name == "legendary"
+			newName = m.magicName(slot, legendary)
 			_ = m.store.SetStr(ctx, nameKey(pkey, slot), newName)
 		}
-		if rarities[cur+1].name == "legendary" {
-			m.awardFeat(ctx, p, 1<<4) // Treasure Hunter
-			m.bumpStat("legendaries", 1)
-		}
 
-		line := fmt.Sprintf(" enchants their %s to %s", slot, rarityName(cur+1))
+		line = fmt.Sprintf(" enchants their %s to %s", slot, rarityName(cur+1))
 		if newName != "" {
 			line += " — “" + newName + "”"
 		}
 		line += affixSuffix(afx)
-		m.record("✨ " + m.publicName(p) + line + "!") // feed-worthy; the town service Says the return value
 		return "✨ " + msg.Nick + line + fmt.Sprintf(" for %dg.", cost)
 	})
+	p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
+	if legendary {
+		m.awardFeat(context.Background(), p, 1<<4) // Treasure Hunter
+		m.bumpStat("legendaries", 1)
+	}
+	if line != "" {
+		m.record("✨ " + m.publicName(p) + line + "!") // feed-worthy
+	}
+	m.out.Say(msg.Network, msg.Channel, reply)
 }
