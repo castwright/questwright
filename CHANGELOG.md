@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.0](https://github.com/castwright/questwright/compare/v0.40.1...v0.41.0) (2026-12-24)
+
+
+### Features
+
+* **play:** bring a midwinter holiday round every year ([2bcc28e](https://github.com/castwright/questwright/commit/2bcc28e4f495c3e41665abaaa0f2517298f73d29))
+
 ## [0.40.1](https://github.com/castwright/questwright/compare/v0.40.0...v0.40.1) (2026-12-24)
 
 
