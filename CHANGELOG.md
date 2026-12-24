@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.1](https://github.com/castwright/questwright/compare/v0.23.0...v0.23.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **connections:** limit guesses at the admin token on /connect ([6814b71](https://github.com/castwright/questwright/commit/6814b71e170888a82195389ecc88dfc45e22e68d))
+* **game:** spend gold, items and guild vaults only once ([937b6af](https://github.com/castwright/questwright/commit/937b6af92f2431f9a013fcb8ec9c36167337b752))
+
 ## [0.23.0](https://github.com/castwright/questwright/compare/v0.22.0...v0.23.0) (2026-12-24)
 
 
