@@ -128,7 +128,7 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 		resolve = func(network, _, nick string) string { return strings.ToLower(network) + "|" + strings.ToLower(nick) }
 	}
 	m := &Manager{
-		store: store, out: out, resolve: resolve, log: log,
+		store: &heroStore{Store: store}, out: out, resolve: resolve, log: log,
 		interval: interval, baseTTL: baseTTL,
 		questInterval: questInterval, questDuration: questDuration,
 		now:    time.Now,
