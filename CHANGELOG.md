@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/castwright/questwright/compare/v0.29.0...v0.30.0) (2026-12-24)
+
+
+### Features
+
+* **game:** send dungeon rooms and town visits to the play page ([b7b971c](https://github.com/castwright/questwright/commit/b7b971ca44418572b8060db512337164f986c3a8))
+
 ## [0.29.0](https://github.com/castwright/questwright/compare/v0.28.0...v0.29.0) (2026-12-24)
 
 
