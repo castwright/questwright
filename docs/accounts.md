@@ -76,6 +76,22 @@ Before web sign-in, accounts were made in chat with a password. With `login:`
 configured, `!register` no longer makes new accounts — it points people at
 `/login`. Existing password accounts keep working.
 
+### Removing the password
+
+Whoever knows an account's password can link themselves to it, however often you
+unlink them. Once you can sign in on the web you don't need it: press **Remove the
+password** at `/login`. The page lists who's on the account and asks first.
+
+- **It doesn't unlink anybody.** To get someone out for good, unlink them and remove
+  the password.
+- **You have to be signed in with something on the account.** That's what proves
+  there's still a way in. An account nobody has signed in to on the web — IRC nicks
+  only, say — keeps its password until somebody links a platform that can.
+- **IRC nicks stay linked and keep playing,** but they can't sign in on the web. If
+  one's unlinked later, it needs a [link code](#irc-link-by-code) to come back.
+- **It's gone for good.** You can't set another one, and nobody else can register the
+  name.
+
 | Command (DM the bot) | What it does |
 |---|---|
 | `!link <code> [confirm]` | Link this identity to the account that made the code on the web. |
@@ -109,8 +125,9 @@ copy. That goes for `!unlink` too. If you still stream there, make a new token.
   account again. If it has a password somebody could, so there `!unlink` works, but
   the web page still won't.
 - **A password is still a way in.** Whoever knows a password account's password can
-  `!link` back to it, even after unlinking. That stops once the account is merged
-  into another one: the password doesn't come along, so get a code on the web.
+  `!link` back to it, even after unlinking. To stop that,
+  [remove the password](#removing-the-password). It also stops once the account is
+  merged into another one: the password doesn't come along, so get a code on the web.
 - **Linking again** works like the first time, from either side.
 
 ## Where it's stored

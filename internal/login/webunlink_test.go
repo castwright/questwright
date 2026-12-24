@@ -274,6 +274,10 @@ func TestWebUnlinkMentionsThePassword(t *testing.T) {
 		t.Errorf("the page doesn't say %q: %s", says, body)
 	}
 
+	if body := ask(); !strings.Contains(body, "remove the password") {
+		t.Errorf("the page doesn't say what to do about it: %s", body)
+	}
+
 	form := h.asked(c, "discord|99")
 	if err := h.svc.store.Del(t.Context(), "acct:pw:bobby"); err != nil {
 		t.Fatal(err)

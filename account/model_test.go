@@ -148,7 +148,7 @@ func (w *model) step() (moved []string, err error) {
 		if err := w.m.store.SetStr(ctx, pwKey(name), w.pw); err != nil {
 			return nil, err
 		}
-		if _, err := w.m.join(ctx, x, name); err != nil { // !register, without its slow hash
+		if _, err := w.m.join(ctx, x, name, w.pw); err != nil { // !register, without its slow hash
 			return nil, err
 		}
 		w.logf("%s registers %s", x, name)

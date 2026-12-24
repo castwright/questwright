@@ -36,6 +36,10 @@ var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"titl
 <form class="in" method="post" action="/login/unlink"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.}}">
 <button aria-label="Unlink {{.}}">Unlink</button></form>{{end}}</li>{{end}}</ul>
 {{with .Unlinked}}<p>Link another: {{range .}}<a class="btn" href="/login/{{.}}">{{title .}}</a>{{end}}</p>{{end}}
+{{if .Password}}<h2>Password</h2>
+<p>Whoever knows this account's password can link themselves to it from chat. You don't need it to sign in here.</p>
+<form method="post" action="/login/password"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<button>Remove the password</button></form>{{end}}
 <h2>Play on IRC</h2>
 <form method="post" action="/login/code"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <button>Get a link code</button></form>
@@ -60,6 +64,7 @@ func Title(typ string) string {
 type pageView struct {
 	meView
 	Unlinked []string
+	Password bool // the account has one
 }
 
 func (s *Service) page(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +74,7 @@ func (s *Service) page(w http.ResponseWriter, r *http.Request) {
 			v.Unlinked = append(v.Unlinked, p)
 		}
 	}
+	v.Password = v.SignedIn && s.accts.HasPassword(r.Context(), v.Account)
 	sort.Strings(v.Identities)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = loginPage.Execute(w, v)
