@@ -1,6 +1,7 @@
 // Package twitch is questwright's Twitch adapter. Chat comes in over EventSub
 // (WebSocket, so no public endpoint is needed) and goes out through Helix as
-// the bot account; subs, gifts, cheers, raids and follows reach the game as
+// the bot account, with the app's own token where the channel allows it, for the
+// Chat Bot badge; subs, gifts, cheers, raids and follows reach the game as
 // stream events; and the chatters list counts lurkers as present.
 //
 // Two kinds of grant, both made at /connect: the bot account's (it chats),
@@ -29,7 +30,6 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
-	"github.com/castwright/questwright/internal/adapter/pace"
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/presence"
 )
@@ -89,12 +89,13 @@ func (c *Config) defaults() error {
 	if c.ChattersInterval == 0 {
 		c.ChattersInterval = Duration(defaultChatters)
 	}
-	// A plain account may send 20 messages per 30 seconds; stay under it.
+	// A plain account that sends more than 20 messages in 30 seconds is ignored for
+	// an hour. The most this lets through in 30 is the burst and what refills: 18.5.
 	if c.Rate.Burst == 0 {
-		c.Rate.Burst = 15
+		c.Rate.Burst = 5
 	}
 	if c.Rate.PerSecond == 0 {
-		c.Rate.PerSecond = 0.6
+		c.Rate.PerSecond = 0.45
 	}
 	if c.APIURL == "" {
 		c.APIURL = defaultAPIURL
@@ -147,8 +148,11 @@ type channel struct {
 	inChat  bool               // subscribed on the chat session
 	chatSub map[string]string  // event type → that subscription's ID
 
-	mu      sync.Mutex
-	liveSet time.Time // when an event last said whether it's live
+	mu         sync.Mutex
+	liveSet    time.Time // when an event last said whether it's live
+	asBotUntil time.Time // Twitch wouldn't take the app's token here; use the bot's till then
+
+	free time.Time // when the next line may go; only sendLoop uses it
 }
 
 var (
@@ -232,7 +236,13 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 		return err
 	}
 	var wg sync.WaitGroup
-	wg.Go(func() { a.sendLoop(ctx, r.botAPI, bot.UserID) })
+	wg.Go(func() {
+		app, ts := r.appAPI(ctx)
+		if app != nil {
+			wg.Go(func() { r.fail(a.revalidate(ctx, ts)) })
+		}
+		a.sendLoop(ctx, app, r.botAPI, bot.UserID)
+	})
 	wg.Go(func() { r.checkLive(ctx) })
 	wg.Go(func() { r.fail(a.revalidate(ctx, botTS)) })
 
@@ -359,6 +369,9 @@ func (r *connection) startEvents(ctx context.Context, c *channel) {
 func (r *connection) startOver(ctx context.Context, c *channel) {
 	c.stop()
 	c.events.Wait()
+	c.mu.Lock()
+	c.asBotUntil = time.Time{} // the new grant may let the app in
+	c.mu.Unlock()
 	if r.chatID.Load() != nil {
 		c.inChat = false
 		r.joinChat(ctx, c)
@@ -752,29 +765,6 @@ func (a *Adapter) pollChatters(ctx context.Context, api *helix, hub adapter.Hub,
 			return
 		case <-t.C:
 			poll()
-		}
-	}
-}
-
-// sendLoop sends queued lines as the bot, paced under Twitch's chat limit.
-func (a *Adapter) sendLoop(ctx context.Context, api *helix, botID string) {
-	lim := pace.New(a.cfg.Rate.Burst, a.cfg.Rate.PerSecond, time.Now)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case m := <-a.out:
-			c := a.channel(m.channel)
-			if c == nil {
-				a.log.Warn("send to a channel this adapter isn't in", "channel", m.channel)
-				continue
-			}
-			if !lim.Wait(ctx) {
-				return
-			}
-			if err := api.send(ctx, c.id, botID, clip(m.text)); err != nil && ctx.Err() == nil {
-				a.log.Warn("send failed", "channel", m.channel, "err", err)
-			}
 		}
 	}
 }

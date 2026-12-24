@@ -67,6 +67,7 @@ func (m *Manager) bless(msg chat.Message) {
 		}
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
 		_ = m.store.HSet(ctx, sheetKey(pkey), "bless", blessTicks)
+		m.visited(pkey, t, DidBless, "", price)
 		return fmt.Sprintf("🕊️ the temple of %s blesses %s — +%d attack, +%d damage in the wilds for a while. -%dg.",
 			t.Name, msg.Nick, blessAtk, blessDmg, price)
 	})

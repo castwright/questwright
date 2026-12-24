@@ -73,7 +73,7 @@ func (m *Manager) eraseHero(ctx context.Context, key string) {
 	}
 	for _, k := range []string{
 		shownKey(key), namedByKey(key), classKey(key), raceKey(key), stashKey(key), mountKey(key),
-		petKey(key), dungeonKey(key), bestiaryKey(key), collectionKey(key), sheetKey(key),
+		sheetKey(key), // and wonBy
 	} {
 		_ = m.store.Del(ctx, k)
 	}

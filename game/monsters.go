@@ -185,6 +185,16 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 	cm := classCombat(class, sheet)
 	usedAbility := false
 	monHP := mon.HP
+	fight := &Fight{
+		Foe: mon.Name, Boss: mon.Boss, Biome: biomeOf(sheet["mx"], sheet["my"]),
+		HP: startHP, MaxHP: maxHP(sheet, class), FoeHP: mon.HP, Rounds: []Round{},
+	}
+	if sheet["dgn"] > 0 {
+		fight.Dungeon = m.dungeonOf(ctx, p.key)
+		fight.Boss = fight.Boss || sheet["dgn"] == 1 // its lord keeps the last room
+	}
+	defer func() { m.publish(Event{Kind: EventFight, Hero: p.key, Fight: fight}) }()
+	crit := false
 
 	swing := func() bool { // one weapon attack; returns whether it landed
 		face := int64(m.roll(20) + 1)
@@ -194,6 +204,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		dmg := int64(m.roll(8)+1) + pDmgBonus
 		if face >= 20-am.keen { // keen gear widens the critical range
 			dmg *= 2
+			crit = true
 		}
 		monHP -= dmg
 		if am.lifesteal > 0 && pHP < startHP { // vampiric gear drinks the wound
@@ -205,6 +216,13 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 	}
 
 	for round := 0; round < 30 && pHP > 0 && monHP > 0; round++ {
+		before, taken := monHP, int64(0)
+		crit = false
+		keep := func() {
+			fight.Rounds = append(fight.Rounds, Round{
+				Dealt: before - monHP, Taken: taken, Crit: crit, HP: max(pHP, 0), FoeHP: max(monHP, 0),
+			})
+		}
 		hit := swing()
 		for k := 0; k < cm.extraAttacks; k++ { // fighter: Extra Attack
 			if swing() {
@@ -220,6 +238,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			usedAbility = true
 		}
 		if monHP <= 0 {
+			keep()
 			break
 		}
 		// bard: Cutting Words may spoil the monster's swing.
@@ -231,6 +250,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 				hurt = 1 // even the best armor lets something through
 			}
 			pHP -= hurt
+			taken = hurt
 			monHP -= am.thorns // thorned gear bites back
 		}
 		if cm.selfHeal > 0 && pHP < startHP { // cleric: Healing Word
@@ -240,6 +260,16 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			}
 			usedAbility = true
 		}
+		keep()
+	}
+
+	switch {
+	case monHP <= 0:
+		fight.Result = FightWon
+	case pHP <= 0:
+		fight.Result = FightLost
+	default:
+		fight.Result = FightFled
 	}
 
 	if taken := startHP - pHP; taken > 0 {
@@ -257,6 +287,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		gold := m.guildFortune(p.key, m.harvestGold(mon.Gold)) // festival + guild fortune
 		if mon.Boss {
 			reward := m.pctOfTTL(ctx, p.key, 22, 35)
+			fight.Gold, fight.Closer = gold, reward
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -reward)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", bossKills)
@@ -279,6 +310,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			return
 		}
 		reward := m.pctOfTTL(ctx, p.key, 8, 14)
+		fight.Gold, fight.Closer = gold, reward
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -reward)
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", 1)

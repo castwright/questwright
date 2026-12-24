@@ -128,6 +128,7 @@ func (m *Manager) rest(msg chat.Message) {
 		}
 		_ = m.store.HSet(ctx, sheetKey(pkey), "dmg", 0)
 		m.curePoison(ctx, pkey)
+		m.visited(pkey, t, DidRest, "", 0)
 		return fmt.Sprintf("%s rests at %s and recovers to full HP.", msg.Nick, t.Name)
 	})
 }
@@ -171,6 +172,7 @@ func (m *Manager) buy(msg chat.Message, fields []string) {
 		_ = m.store.HSet(ctx, sheetKey(pkey), rarityField(slot), 0) // common
 		_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), 0)
 		_ = m.store.Del(ctx, nameKey(pkey, slot))
+		m.visited(pkey, t, DidBuy, slot, price)
 		return fmt.Sprintf("%s buys a level-%d %s for %dg.", msg.Nick, newLvl, slot, price)
 	})
 }
@@ -189,6 +191,7 @@ func (m *Manager) revive(msg chat.Message) {
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
 		_ = m.store.HSet(ctx, sheetKey(pkey), "dmg", 0)
 		m.curePoison(ctx, pkey)
+		m.visited(pkey, t, DidRevive, "", price)
 		return fmt.Sprintf("the temple of %s revives %s — full HP, -%dg.", t.Name, msg.Nick, price)
 	})
 }

@@ -22,6 +22,28 @@ type heroStore struct {
 	mu sync.RWMutex // held to write while a sheet is deleted, so no write lands just after
 }
 
+// wonBy is what a hero picks up in a fight, kept outside the sheet. A fight can
+// end after its hero was wiped, so these need a hero to be there too.
+func wonBy(hero string) []string {
+	return []string{petKey(hero), bestiaryKey(hero), collectionKey(hero), dungeonKey(hero)}
+}
+
+// winner is the hero whose fights write to key, if it's one of wonBy's.
+func winner(key string) (hero string, ok bool) {
+	if key == realmBestiaryKey() {
+		return "", false
+	}
+	if key == bestiaryKey("realm") { // the one hero whose key isn't the prefix and their name
+		return "realm", true
+	}
+	for _, prefix := range wonBy("") {
+		if hero, ok = strings.CutPrefix(key, prefix); ok {
+			return hero, true
+		}
+	}
+	return "", false
+}
+
 func isSheet(key string) bool { return strings.HasPrefix(key, sheetKey("")) }
 
 // exists is errNoHero if there's no hero on the sheet at key.
@@ -44,6 +66,13 @@ func (s *heroStore) HIncr(ctx context.Context, key, field string, delta int64) (
 			return 0, err
 		}
 	}
+	if hero, ok := winner(key); ok {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if err := s.exists(ctx, sheetKey(hero)); err != nil {
+			return 0, err
+		}
+	}
 	return s.Store.HIncr(ctx, key, field, delta)
 }
 
@@ -58,10 +87,28 @@ func (s *heroStore) HSet(ctx context.Context, key, field string, value int64) er
 	return s.Store.HSet(ctx, key, field, value)
 }
 
+func (s *heroStore) SetStr(ctx context.Context, key, value string) error {
+	if hero, ok := winner(key); ok {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if err := s.exists(ctx, sheetKey(hero)); err != nil {
+			return err
+		}
+	}
+	return s.Store.SetStr(ctx, key, value)
+}
+
+// Del on a sheet takes what its hero won with it, in one go: a fight that ends
+// before is erased, and one that ends after finds nobody there.
 func (s *heroStore) Del(ctx context.Context, key string) error {
 	if isSheet(key) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		for _, k := range wonBy(strings.TrimPrefix(key, sheetKey(""))) {
+			if err := s.Store.Del(ctx, k); err != nil {
+				return err
+			}
+		}
 	}
 	return s.Store.Del(ctx, key)
 }

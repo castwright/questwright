@@ -561,3 +561,67 @@ func TestDropEndsOneHerosStreams(t *testing.T) {
 	r.api.enqueue(game.Event{Kind: game.EventFeed, Text: "still here"})
 	waitForText(t, bob, "feed", "still here", 2*time.Second)
 }
+
+// Everyone hears about a fight as it happens, under the hero's public name, and
+// nobody gets an old one on resume.
+func TestStreamFight(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	r.api.mu.Lock()
+	before := r.api.seq
+	r.api.mu.Unlock()
+	r.api.enqueue(game.Event{Kind: game.EventFight, Hero: "net|alice", Fight: &game.Fight{
+		Foe: "a goblin", HP: 10, MaxHP: 10, FoeHP: 7, Result: game.FightWon,
+		Rounds: []game.Round{{Dealt: 7, HP: 10}},
+	}})
+	f := waitFor(t, frames, "fight", 2*time.Second)
+	var got struct {
+		Key, Name, Foe, Result string
+		Rounds                 []game.Round
+	}
+	if err := json.Unmarshal([]byte(f.data), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Key != r.id("net|alice") || got.Name != "alice" || got.Foe != "a goblin" || got.Result != "won" || len(got.Rounds) != 1 {
+		t.Errorf("fight = %s", f.data)
+	}
+	if strings.Contains(f.data, "net|alice") {
+		t.Error("the hero's key is private")
+	}
+	r.api.mu.Lock()
+	defer r.api.mu.Unlock()
+	if r.api.seq != before || f.id != before {
+		t.Errorf("a fight took number %d; it should pass at %d", f.id, before)
+	}
+	for _, k := range r.api.ring {
+		if k.event == "fight" {
+			t.Error("a fight was kept for resume")
+		}
+	}
+}
+
+// Rooms and town visits go to everyone too, under the hero's public name.
+func TestStreamPlaces(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	for _, c := range []struct {
+		e    game.Event
+		want string
+	}{
+		{game.Event{Kind: game.EventDelve, Delve: &game.Delve{Dungeon: "the Test Cellar", Room: game.RoomChest, Left: 2, Gold: 40, HP: 9, MaxHP: 10}},
+			`"dungeon":"the Test Cellar","room":"chest","left":2,"gold":40,"hp":9,"max_hp":10}`},
+		{game.Event{Kind: game.EventTown, Visit: &game.Visit{Town: "Idlecrest", Service: "inn", Did: game.DidRest}},
+			`"town":"Idlecrest","service":"inn","did":"rest"}`},
+	} {
+		c.e.Hero = "net|alice"
+		r.api.enqueue(c.e)
+		got := waitFor(t, frames, c.e.Kind, 2*time.Second).data
+		if want := `{"key":"` + r.id("net|alice") + `","name":"alice",` + c.want; got != want {
+			t.Errorf("%s = %s\nwant %s", c.e.Kind, got, want)
+		}
+	}
+}

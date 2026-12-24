@@ -21,7 +21,7 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 | `GET /api/help` | The command reference `!rpg help` lists, in groups, plus classes, races, alignments, companions and item affixes. `admin` is the admin commands, left out in a world with no admins. |
 | `GET /api/hall` | The Hall of Fame: the top 10 by level, kills, gold, duel wins and rebirths (`boards`), then every guild by its members' summed levels (`guilds`). Heroes on zero only show on the level board. |
 | `GET /api/bestiary` | Every species, how many have fallen realm-wide, and `seen` of `total`. A species nobody has slain has an empty `name`. |
-| `GET /api/world` | The map, who's online, the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
+| `GET /api/world` | The map, who's online (as the `online` event has them), the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
 
 A hero is the sheet the play page shows (`level`, `ttl`, `hp`, `items`, `location`, …) plus `online`.
 `key` is an opaque ID: it stays the same across restarts, and it doesn't say which
@@ -38,10 +38,60 @@ own hero.
 |---|---|---|
 | `feed` | everyone | `{ts, text}` — a feed line. Heroes go by their `name`. Some never reach chat, depending on the world's [`announce`](idlerpg.md#running-questwright) |
 | `level` | everyone | `{key, name, level}` — the boards moved: a hero levelled up, or left the boards (refetch `/api/boards`) |
-| `online` | everyone | `{key, name, online}` — a hero came online or went offline |
+| `online` | everyone | `{key, name, online, class, pet, level, x, y}` — a hero came online or went offline |
+| `moves` | everyone | `{secs, heroes: [{key, x, y}]}` — where everyone online is after a tick, 200 at most, and how long until the next one. It isn't kept for resume |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
 | `hero` | only that hero's own viewer | the full sheet, on connect and every tick while online |
+| `fight` | everyone | a hero just fought: see [Fights](#fights) |
+| `delve` | everyone | a hero found a dungeon or settled a room of one: see [Dungeons and towns](#dungeons-and-towns) |
+| `town` | everyone | a hero got something done in a town: same place |
 | `reset` | one stream | you resumed from too far back, or from before a restart: refetch the snapshots |
+
+### Fights
+
+The game settles a fight in one go, then says how it went, so a client can act it
+out:
+
+```json
+{"key": "9f2c…", "name": "maplewick", "foe": "a dire wolf", "boss": false, "biome": "forest",
+ "hp": 84, "max_hp": 96, "foe_hp": 14, "result": "won", "gold": 6, "closer": 122,
+ "rounds": [{"dealt": 9, "taken": 4, "hp": 80, "foe_hp": 5},
+            {"dealt": 12, "taken": 0, "crit": true, "hp": 80, "foe_hp": 0}]}
+```
+
+- `hp` and `foe_hp` are where each side started; each round says where it left them.
+- `result` is `won`, `fled` (neither fell) or `lost` (the hero was felled).
+- `closer` is how many seconds came off the next level.
+- `boss` is a named boss or a dungeon's lord. `dungeon` is there underground.
+
+A fight isn't kept for resume. The feed line about it is.
+
+### Dungeons and towns
+
+One `delve` per room, once it's settled:
+
+```json
+{"key": "9f2c…", "name": "maplewick", "dungeon": "the Sunken Crypt", "room": "chest",
+ "left": 3, "gold": 41, "hp": 60, "max_hp": 96}
+```
+
+- `room` is `found` (they've just come across the dungeon), `foe`, `chest`, `trap` or `lord` — the last one.
+- `left` is how many rooms are still ahead.
+- `gold` is what was lying there, `damage` is what a trap did, `foe` is who they met. The `fight` itself comes just before.
+- `end` is there once it's over: `cleared` or `lost` (felled, and dragged out).
+
+And one `town` when someone gets something done — not for asking the price:
+
+```json
+{"key": "9f2c…", "name": "maplewick", "town": "Lurk Harbor", "service": "market",
+ "did": "buy", "item": "weapon", "paid": 80}
+```
+
+- `service` is `inn`, `market` or `temple`.
+- `did` is `rest`, `buy`, `enchant`, `bless` or `revive`.
+- `item` is a slot, `potion` or `mount`.
+
+Neither is kept for resume.
 
 **Resume.** Public events carry an `id`. A browser's `EventSource` sends
 `Last-Event-ID` on reconnect and gets what it missed from the last 256 public

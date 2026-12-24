@@ -129,6 +129,9 @@ type Flow struct {
 	// Connected hears about a grant once it's stored, so whatever uses it can
 	// start. The page doesn't wait for it. nil means nothing needs telling.
 	Connected func(Target)
+	// WhoIs asks the platform whose sign-in tok is. nil, or an error from it,
+	// leaves the page without a name to show.
+	WhoIs func(ctx context.Context, adapter string, tok *oauth2.Token) (Account, error)
 	// TrustForwarded counts addresses by the proxy's X-Forwarded-For.
 	TrustForwarded bool
 }
@@ -162,12 +165,14 @@ func noStore(h http.Handler) http.Handler {
 
 var formPage = template.Must(template.New("form").Parse(`<!doctype html>
 <meta charset="utf-8"><title>questwright — connect</title>
-<style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem}label{display:block;margin:1rem 0 .3rem}input,select,button{font:inherit;padding:.4rem;width:100%}</style>
+<style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem}label{display:block;margin:1rem 0 .3rem}.warn{border-left:4px solid #c60;padding-left:.7rem}input,select,button{font:inherit;padding:.4rem;width:100%}</style>
 <h1>Connect an account</h1>
 <p>Sign in once per platform. questwright stores the grant encrypted and refreshes it on its own.</p>
+<ul>{{range .Lines}}<li>{{.Label}}: <strong>{{.Status}}</strong></li>{{end}}</ul>
+{{range .Warnings}}<p class="warn">{{.}}</p>{{end}}
 <form method="post" action="connect/start">
 <label for="target">Connect</label>
-<select id="target" name="target">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+<select id="target" name="target" required>{{if .AllDone}}<option value="" selected disabled>Everything's connected. Pick one to redo it</option>{{end}}{{range .Lines}}<option value="{{.Value}}"{{if .Next}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 <label for="admin">Admin token</label>
 <input id="admin" name="admin" type="password" autocomplete="off" required>
 <p><button>Continue to sign-in</button></p>
@@ -175,23 +180,87 @@ var formPage = template.Must(template.New("form").Parse(`<!doctype html>
 
 var donePage = template.Must(template.New("done").Parse(`<!doctype html>
 <meta charset="utf-8"><title>questwright — connected</title>
-<style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem}</style>
-<h1>{{.Title}}</h1><p>{{.Detail}}</p>`))
+<style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem}.warn{border-left:4px solid #c60;padding-left:.7rem}</style>
+<h1>{{.Title}}</h1><p>{{.Detail}}</p>{{with .Warning}}<p class="warn">{{.}}</p>{{end}}`))
 
-func (f *Flow) form(w http.ResponseWriter, _ *http.Request) {
-	type opt struct{ Value, Label string }
-	opts := make([]opt, 0, len(f.Targets))
+// line is one target on the form.
+type line struct {
+	Value, Label, Status string
+	Next                 bool // the one to start on
+}
+
+func (f *Flow) form(w http.ResponseWriter, r *http.Request) {
+	var page struct {
+		Lines    []line
+		Warnings []string
+		AllDone  bool
+	}
+	page.AllDone = len(f.Targets) > 0
 	for _, t := range f.Targets {
-		opts = append(opts, opt{Value: t.value(), Label: t.String()})
+		l := line{Value: t.value(), Label: t.String()}
+		tok, ok, err := f.grant(r.Context(), t)
+		switch {
+		case err != nil:
+			f.Log.Warn("connect: reading a grant failed", "adapter", t.Adapter, "world", t.World, "channel", t.Channel, "err", err)
+			l.Status = "can't be read; the log says why"
+		case !ok:
+			l.Status = "not connected"
+		case tok.Account.Name == "":
+			l.Status = "connected"
+		default:
+			l.Status = "connected as " + tok.Account.Name
+		}
+		if page.AllDone && (!ok || err != nil) {
+			l.Next, page.AllDone = true, false
+		}
+		page.Lines = append(page.Lines, l)
+		if t.World == "" && ok {
+			if warning := f.sharedBot(r.Context(), t.Adapter); warning != "" {
+				page.Warnings = append(page.Warnings, warning)
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = formPage.Execute(w, opts)
+	_ = formPage.Execute(w, page)
+}
+
+// grant is what's stored for t. A channel may still be on the grant its world
+// has for the whole adapter, unless its own was taken back.
+func (f *Flow) grant(ctx context.Context, t Target) (Token, bool, error) {
+	tok, ok, err := f.Vault.Get(ctx, t.Key())
+	if ok || err != nil || t.Channel == "" {
+		return tok, ok, err
+	}
+	if gone, err := f.Vault.Withdrawn(ctx, t.Key()); gone || err != nil {
+		return Token{}, false, err
+	}
+	return f.Vault.Get(ctx, WorldKey(t.World, t.Adapter))
+}
+
+// sharedBot is a warning when an adapter's bot is also the account one of its
+// channels is connected with, or "" when it isn't. Somebody may want that, so
+// it's only ever a warning.
+func (f *Flow) sharedBot(ctx context.Context, adapter string) string {
+	bot, ok, err := f.Vault.Get(ctx, BotKey(adapter))
+	if !ok || err != nil || bot.Account.ID == "" {
+		return ""
+	}
+	for _, t := range f.Targets {
+		if t.Adapter != adapter || t.World == "" {
+			continue
+		}
+		if c, ok, err := f.grant(ctx, t); ok && err == nil && c.Account.ID == bot.Account.ID {
+			return "On " + adapter + ", " + bot.Account.Name + " is both the bot and the channel, so the game posts in chat as " +
+				bot.Account.Name + ". To give the bot its own name, connect the bot account again, signed in as the bot."
+		}
+	}
+	return ""
 }
 
 func (f *Flow) page(w http.ResponseWriter, status int, title, detail string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = donePage.Execute(w, struct{ Title, Detail string }{title, detail})
+	_ = donePage.Execute(w, struct{ Title, Detail, Warning string }{title, detail, ""})
 }
 
 // target finds the target a form value names. "adapter|world" will do for a
@@ -279,18 +348,28 @@ func (f *Flow) callback(w http.ResponseWriter, r *http.Request) {
 		f.page(w, http.StatusBadGateway, "Sign-in failed", "The platform didn't accept the code. Try again.")
 		return
 	}
+	if f.WhoIs != nil {
+		if tok.Account, err = f.WhoIs(ctx, t.Adapter, tok.OAuth2()); err != nil {
+			f.Log.Warn("connect: can't tell whose sign-in that was", "adapter", t.Adapter, "err", err)
+			tok.Account = Account{}
+		}
+	}
 	if err := f.Vault.Put(ctx, t.Key(), tok); err != nil {
 		f.Log.Error("connect: storing grant failed", "adapter", t.Adapter, "err", err)
 		f.page(w, http.StatusInternalServerError, "Couldn't save it", "The sign-in worked, but saving the grant failed.")
 		return
 	}
-	f.Log.Info("connected", "adapter", t.Adapter, "world", t.World, "channel", t.Channel)
-	detail := t.String() + ". You can close this tab."
+	f.Log.Info("connected", "adapter", t.Adapter, "world", t.World, "channel", t.Channel, "as", tok.Account.Name)
+	detail := t.String()
+	if tok.Account.Name != "" {
+		detail += ", signed in as " + tok.Account.Name
+	}
 	if f.Connected != nil {
 		go f.tell(t)
-		detail = t.String() + ". It's picked up within a few seconds, with no restart. You can close this tab."
+		detail += ". It's picked up within a few seconds, with no restart"
 	}
-	f.page(w, http.StatusOK, "Connected", detail)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = donePage.Execute(w, struct{ Title, Detail, Warning string }{"Connected", detail + ". You can close this tab.", f.sharedBot(ctx, t.Adapter)})
 }
 
 func (f *Flow) tell(t Target) {

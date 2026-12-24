@@ -60,7 +60,9 @@ func (m *Manager) maybeTamePet(ctx context.Context, key string) string {
 		return ""
 	}
 	pet := petKinds[m.roll(len(petKinds))]
-	_ = m.store.SetStr(ctx, petKey(key), pet.Name)
+	if m.store.SetStr(ctx, petKey(key), pet.Name) != nil {
+		return "" // wiped mid-fight: there's nobody to follow
+	}
 	return pet.Name
 }
 

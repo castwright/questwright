@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"math"
 	"slices"
 )
 
@@ -91,10 +92,40 @@ func (m *Manager) moveOnMap(ctx context.Context, p player) {
 		return
 	}
 	// Otherwise wander.
+	if m.rules.Roams() {
+		m.roam(ctx, p.key, sheet)
+		return
+	}
 	x = clampWorld(x + int64(m.roll(2*worldStep+1)-worldStep))
 	y = clampWorld(y + int64(m.roll(2*worldStep+1)-worldStep))
 	_ = m.store.HSet(ctx, sheetKey(p.key), "mx", x)
 	_ = m.store.HSet(ctx, sheetKey(p.key), "my", y)
+}
+
+const (
+	roamStep = 11 // how far a roaming hero walks per tick: what a random drift averages
+	roamMin  = 6  // ticks they keep to one direction, at least
+	roamMore = 12 // and at most this many less one on top
+)
+
+// roam walks a hero on in the direction they've picked, and picks another when
+// they've had enough of it or reached the edge of the world. The sheet keeps both:
+// "head" is a compass heading in degrees, "legs" the ticks left on it.
+func (m *Manager) roam(ctx context.Context, key string, sheet map[string]int64) {
+	head, legs := sheet["head"], sheet["legs"]
+	if legs <= 0 {
+		head, legs = int64(m.roll(360)), int64(roamMin+m.roll(roamMore))
+		_ = m.store.HSet(ctx, sheetKey(key), "head", head)
+	}
+	sin, cos := math.Sincos(float64(head) * math.Pi / 180)
+	x, y := sheet["mx"]+int64(math.Round(sin*roamStep)), sheet["my"]-int64(math.Round(cos*roamStep))
+	legs--
+	if x != clampWorld(x) || y != clampWorld(y) {
+		legs = 0
+	}
+	_ = m.store.HSet(ctx, sheetKey(key), "legs", legs)
+	_ = m.store.HSet(ctx, sheetKey(key), "mx", clampWorld(x))
+	_ = m.store.HSet(ctx, sheetKey(key), "my", clampWorld(y))
 }
 
 func clampWorld(v int64) int64 {
