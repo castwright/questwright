@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	streamRate    = 60  // overlay requests a minute per world
+	streamRate    = 60  // overlay requests a minute per streamer
 	overlayHeroes = 300 // the most heroes one answer lists
 )
 
@@ -43,33 +43,76 @@ type overlayView struct {
 	Heroes []OverlayHero `json:"heroes"`
 }
 
-// streamer checks the world's stream token and then the rate limit, so
-// strangers can't use up the overlay's share. When it's false, it has already
-// answered.
-func (a *API) streamer(w http.ResponseWriter, r *http.Request, l *ratelimit.Limit) bool {
-	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+// Streamer is what one streamer's tools may see and do in a world.
+type Streamer struct {
+	Key      string                                          // the streamer: their tools share a rate limit
+	Online   func() []string                                 // the heroes they may see, sorted by key
+	Chatters func(ctx context.Context, key string) []Chatter // as Config.Chatters
+	Tip      func(cents int64) bool                          // as Config.Tip
+}
+
+// tools is what one streamer's tools have used up.
+type tools struct {
+	overlay, tip ratelimit.Limit
+	tips         tipLog
+}
+
+// toolsOf is the tools of the streamer with this key.
+func (a *API) toolsOf(key string) *tools {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t := a.tools[key]
+	if t == nil {
+		t = &tools{overlay: ratelimit.Limit{Max: streamRate}, tip: ratelimit.Limit{Max: tipRate}}
+		a.tools[key] = t
+	}
+	return t
+}
+
+// whose finds the streamer a token is for.
+func (a *API) whose(ctx context.Context, token string) (Streamer, bool) {
 	got, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(a.c.StreamToken))
-	if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+	if a.c.StreamToken != "" && subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
+		return Streamer{Online: a.c.Game.Online, Chatters: a.c.Chatters, Tip: a.c.Tip}, true
+	}
+	if token == "" || a.c.Streamer == nil {
+		return Streamer{}, false
+	}
+	return a.c.Streamer(ctx, token)
+}
+
+// streamer checks the stream token and then the rate limit, so strangers can't
+// use up the overlay's share. When it's false, it has already answered.
+func (a *API) streamer(w http.ResponseWriter, r *http.Request, limit func(*tools) *ratelimit.Limit) (Streamer, *tools, bool) {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	var who Streamer
+	ok := strings.EqualFold(scheme, "Bearer")
+	if ok {
+		who, ok = a.whose(r.Context(), token)
+	}
+	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeErr(w, http.StatusUnauthorized, "missing or wrong stream token")
-		return false
+		return who, nil, false
 	}
-	if wait, ok := l.Take(a.c.Now()); !ok {
+	t := a.toolsOf(who.Key)
+	if wait, ok := limit(t).Take(a.c.Now()); !ok {
 		ratelimit.SetRetryAfter(w.Header(), wait)
 		writeErr(w, http.StatusTooManyRequests, "too many requests")
-		return false
+		return who, nil, false
 	}
-	return true
+	return who, t, true
 }
 
 // overlay lists who's online and which chatters they are, for a trusted
 // overlay to draw. It's behind the stream token because no public endpoint may
 // say which accounts belong together.
 func (a *API) overlay(w http.ResponseWriter, r *http.Request) {
-	if !a.streamer(w, r, &a.overlayLimit) {
+	who, _, ok := a.streamer(w, r, func(t *tools) *ratelimit.Limit { return &t.overlay })
+	if !ok {
 		return
 	}
-	body, err := json.Marshal(overlayView{Heroes: a.overlayHeroes(r.Context())})
+	body, err := json.Marshal(overlayView{Heroes: a.overlayHeroes(r.Context(), who)})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "can't list heroes")
 		return
@@ -86,13 +129,13 @@ func (a *API) overlay(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-func (a *API) overlayHeroes(ctx context.Context) []OverlayHero {
+func (a *API) overlayHeroes(ctx context.Context, who Streamer) []OverlayHero {
 	type entry struct {
 		key string
 		game.Brief
 	}
 	var online []entry
-	for _, key := range a.c.Game.Online() {
+	for _, key := range who.Online() {
 		if b, ok := game.ReadBrief(ctx, a.c.Store, key); ok {
 			online = append(online, entry{key, b})
 		}
@@ -111,8 +154,8 @@ func (a *API) overlayHeroes(ctx context.Context) []OverlayHero {
 		if h.Name == "" {
 			h.Name = "Hero" // the key is the only other name there is, and it's private
 		}
-		if a.c.Chatters != nil {
-			h.Chat = append(h.Chat, a.c.Chatters(ctx, e.key)...)
+		if who.Chatters != nil {
+			h.Chat = append(h.Chat, who.Chatters(ctx, e.key)...)
 		}
 		out = append(out, h)
 	}

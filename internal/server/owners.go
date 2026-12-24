@@ -1,0 +1,213 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/castwright/questwright/account"
+	"github.com/castwright/questwright/internal/live"
+	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/store"
+)
+
+// Who owns what
+//
+// A streamer proves a channel is theirs by signing in to the platform, so what's
+// stored with it is the platform's ID for them, not a questwright account. Whose
+// it is gets looked up when it matters: the account that identity is linked to at
+// that moment. Linking two accounts, or unlinking an identity, moves the channel
+// along with it and there's nothing to update. A world made for a streamer works
+// the same way, through its founder.
+//
+// The game asks whose stream a channel is far too often to look it up each time,
+// so a binding remembers the last answer. followOwners keeps those fresh, and
+// anything that decides what someone may see or do looks it up itself.
+
+// ownersEvery is how often remembered owners are looked up again.
+const ownersEvery = time.Minute
+
+// newPeople is an account front end that only looks people up. It takes a
+// platform for a network, so it knows identities whatever the adapters are called.
+func newPeople(base store.Store, log *slog.Logger) *account.Manager {
+	m := account.New(base, nil, log)
+	for typ := range login.Platforms {
+		m.SetNetworkType(typ, typ)
+	}
+	return m
+}
+
+// Holder is the account a platform identity ("twitch|1234") is linked to, or ""
+// if there's none, or no telling. Both sides have to agree: an account can be
+// named after an identity that has since left it.
+func (s *Server) Holder(ctx context.Context, ident string) string {
+	platform, id, ok := strings.Cut(ident, "|")
+	if !ok || id == "" || !account.IsPlatform(platform) {
+		return ""
+	}
+	acct := s.people.Current(ctx, s.people.Resolve(platform, id, id))
+	if !slices.Contains(s.people.Identities(ctx, acct), ident) {
+		return ""
+	}
+	return acct
+}
+
+// lookUpOwner brings what b remembers up to date and returns it.
+func (s *Server) lookUpOwner(ctx context.Context, b *binding) string {
+	if ident := b.ident(); ident != "" {
+		if now := s.Holder(ctx, ident); now != b.ownedBy() {
+			b.owner.Store(&now)
+		}
+	}
+	return b.ownedBy()
+}
+
+// RefreshOwners looks up every channel's owner again.
+func (s *Server) RefreshOwners(ctx context.Context) {
+	for _, b := range s.topo.Load().bindings {
+		s.lookUpOwner(ctx, b)
+	}
+}
+
+func (s *Server) followOwners(ctx context.Context) {
+	t := time.NewTicker(ownersEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.RefreshOwners(ctx)
+		}
+	}
+}
+
+// StreamToken is what's kept of a token one streamer's tools use in a world.
+type StreamToken struct {
+	Account string    `json:"account"` // whoever made it. Links are followed from here, as they are for a session
+	Hash    string    `json:"hash"`    // hex SHA-256. The token is 130 random bits, so there's nothing to slow down
+	Made    time.Time `json:"made"`
+}
+
+func hashToken(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+func (w *World) setTokens(ts []StreamToken) { w.tokens.Store(&ts) }
+
+func (w *World) streamTokens() []StreamToken {
+	if ts := w.tokens.Load(); ts != nil {
+		return *ts
+	}
+	return nil
+}
+
+// NewStreamToken makes a token for acct's own tools in a world, in place of any
+// they had. This is the only time anyone sees it. It reaches whatever acct has in
+// the world when it's used, which may by then be nothing.
+func (s *Server) NewStreamToken(ctx context.Context, world, acct string) (string, error) {
+	if acct == "" {
+		return "", errors.New("a stream token needs an account")
+	}
+	token := "qws_" + rand.Text()
+	err := s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken {
+		return append(s.tokensWithout(ctx, ts, acct), StreamToken{Account: acct, Hash: hashToken(token), Made: time.Now().UTC().Truncate(time.Second)})
+	})
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// DeleteStreamToken forgets acct's token in a world, if they have one.
+func (s *Server) DeleteStreamToken(ctx context.Context, world, acct string) error {
+	if w := s.World(world); w == nil || len(s.tokensWithout(ctx, w.streamTokens(), acct)) == len(w.streamTokens()) {
+		return nil
+	}
+	return s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken { return s.tokensWithout(ctx, ts, acct) })
+}
+
+// HasStreamToken says when acct's token in a world was made, if they have one.
+func (s *Server) HasStreamToken(ctx context.Context, world, acct string) (made time.Time, ok bool) {
+	if w := s.World(world); w != nil {
+		for _, t := range w.streamTokens() {
+			if s.people.Current(ctx, t.Account) == acct {
+				return t.Made, true
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+func (s *Server) tokensWithout(ctx context.Context, ts []StreamToken, acct string) []StreamToken {
+	return slices.DeleteFunc(slices.Clone(ts), func(t StreamToken) bool { return s.people.Current(ctx, t.Account) == acct })
+}
+
+func (s *Server) changeTokens(ctx context.Context, world string, change func([]StreamToken) []StreamToken) error {
+	return s.inTurn(ctx, func() error {
+		w, err := s.topo.Load().changeable(world)
+		if err != nil {
+			return err
+		}
+		next := forget(s.stored, nil)
+		i := slices.IndexFunc(next, func(o WorldSpec) bool { return o.ID == world })
+		if i < 0 {
+			return fmt.Errorf("world %s: %w", world, ErrNoWorld)
+		}
+		next[i].Tokens = change(next[i].Tokens)
+		if err := s.saveWorlds(ctx, next); err != nil {
+			return err
+		}
+		w.setTokens(next[i].Tokens)
+		return nil
+	})
+}
+
+// streamer is what a token's tools may see and do in w: everything, in a world
+// of the streamer's own, and otherwise their own channels, the viewers in them
+// and nothing about anyone else.
+func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Streamer, bool) {
+	hash, acct := hashToken(token), ""
+	for _, t := range w.streamTokens() {
+		if subtle.ConstantTimeCompare([]byte(t.Hash), []byte(hash)) == 1 {
+			acct = s.people.Current(ctx, t.Account)
+		}
+	}
+	if acct == "" {
+		return live.Streamer{}, false
+	}
+	if w.founder != "" && s.Holder(ctx, w.founder) == acct {
+		return live.Streamer{Key: acct, Online: w.Game.Online, Chatters: w.chatters, Tip: w.tip}, true
+	}
+	var mine []worldChannel
+	for _, c := range w.channels() {
+		// Look up the ones we think are theirs. That's also what stops the game
+		// counting one that isn't any more as part of their stream.
+		if c.b.ownedBy() == acct && s.lookUpOwner(ctx, c.b) == acct {
+			mine = append(mine, c)
+		}
+	}
+	if len(mine) == 0 {
+		return live.Streamer{}, false
+	}
+	return live.Streamer{
+		Key: acct,
+		Online: func() []string {
+			return w.Game.OnlineIn(func(network, channel string) bool {
+				key := bindingKey(network, channel)
+				return slices.ContainsFunc(mine, func(c worldChannel) bool { return c.key == key })
+			})
+		},
+		Chatters: func(ctx context.Context, key string) []live.Chatter { return w.chattersOn(ctx, key, mine) },
+		Tip:      func(cents int64) bool { return w.tipIn(mine, cents) },
+	}, true
+}

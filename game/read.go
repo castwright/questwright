@@ -469,3 +469,9 @@ func ReadCharFeed(ctx context.Context, store store.Store, name string, n int) ([
 	}
 	return out, nil
 }
+
+// HasHeroes reports whether anyone has ever played in this world-scoped store.
+func HasHeroes(ctx context.Context, st store.Store) (bool, error) {
+	top, err := st.ZTop(ctx, boardKey(), 1)
+	return len(top) > 0, err
+}

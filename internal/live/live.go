@@ -74,7 +74,11 @@ type Config struct {
 	// Tip hands the game a tip in cents, 0 if nobody knows, and reports whether
 	// it helped a hero. nil turns the endpoint off.
 	Tip func(cents int64) bool
-	Now func() time.Time // for rate limits; nil is time.Now
+	// Streamer says whose tools a token is for, in a world where each streamer
+	// has their own. StreamToken, Chatters and Tip are for the world's one token;
+	// this is beside them, and nil when there's only that.
+	Streamer func(ctx context.Context, token string) (Streamer, bool)
+	Now      func() time.Time // for rate limits; nil is time.Now
 
 	MaxPerSession int           // SSE streams per signed-in session
 	MaxPerIP      int           // SSE streams per client address
@@ -128,8 +132,7 @@ type API struct {
 
 	closed bool // the world is gone
 
-	overlayLimit, tipLimit ratelimit.Limit
-	tips                   tipLog
+	tools map[string]*tools // Streamer.Key → what their tools have used up; under mu
 }
 
 // New builds the API and installs it as g's publisher. Call Run to start
@@ -158,7 +161,7 @@ func New(c Config) *API {
 	}
 	a := &API{
 		c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{},
-		overlayLimit: ratelimit.Limit{Max: streamRate}, tipLimit: ratelimit.Limit{Max: tipRate},
+		tools: map[string]*tools{},
 	}
 	// Start from the clock, not 0, so ids keep rising across restarts and one
 	// from the last run is never taken for one of ours. In milliseconds: no
@@ -323,9 +326,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hall", a.hall)
 	mux.HandleFunc("GET /api/bestiary", a.bestiary)
 	mux.HandleFunc("GET /api/stream", a.stream)
-	if a.c.StreamToken != "" {
+	if a.c.StreamToken != "" || a.c.Streamer != nil {
 		mux.HandleFunc("GET /api/overlay", a.overlay)
-		if a.c.Tip != nil {
+		if a.c.Tip != nil || a.c.Streamer != nil {
 			mux.HandleFunc("POST /api/tips", a.tip)
 		}
 	}

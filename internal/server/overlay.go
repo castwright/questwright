@@ -42,7 +42,7 @@ func (w *World) setupOverlay(wc WorldConfig, taken map[string]string) error {
 // sawLogin remembers the login a Twitch user chats under. It comes from chat
 // and nowhere else: the name a viewer signs in with on the web isn't one.
 func (w *World) sawLogin(msg chat.Message) {
-	if w.streamToken == "" || msg.Account == "" || msg.Nick == "" || w.netPlatform[msg.Network] != "twitch" {
+	if w.streamToken == "" && w.fixed || msg.Account == "" || msg.Nick == "" || w.netPlatform[msg.Network] != "twitch" {
 		return
 	}
 	ctx, login := context.Background(), strings.ToLower(msg.Nick)
@@ -58,11 +58,15 @@ func (w *World) sawLogin(msg chat.Message) {
 // the world isn't bound to are left out: they're none of the streamer's
 // business.
 func (w *World) chatters(ctx context.Context, key string) []live.Chatter {
+	return w.chattersOn(ctx, key, w.channels())
+}
+
+// chattersOn is chatters for someone who may only know about these channels.
+func (w *World) chattersOn(ctx context.Context, key string, bound []worldChannel) []live.Chatter {
 	ids := w.accounts.Identities(ctx, key)
 	if len(ids) == 0 && w.accounts.Current(ctx, key) == key {
 		ids = []string{key} // never linked: the key is the identity
 	}
-	bound := w.channels()
 	var out []live.Chatter
 	for _, id := range ids {
 		platform, user, ok := strings.Cut(id, "|")
@@ -84,9 +88,12 @@ func (w *World) chatters(ctx context.Context, key string) []live.Chatter {
 
 // tip gives one online hero a hand. Nobody picks which: a tip only carries a
 // name its donor typed.
-func (w *World) tip(cents int64) bool {
-	var home worldChannel // the world's first channel: that's where the news goes
-	if cs := w.channels(); len(cs) > 0 {
+func (w *World) tip(cents int64) bool { return w.tipIn(w.channels(), cents) }
+
+// tipIn is tip for the streamer with these channels. The news goes to the first.
+func (w *World) tipIn(cs []worldChannel, cents int64) bool {
+	var home worldChannel
+	if len(cs) > 0 {
 		home = cs[0]
 	}
 	return w.Game.StreamEvent(game.StreamEvent{

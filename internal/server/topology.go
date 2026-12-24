@@ -3,6 +3,9 @@ package server
 import (
 	"slices"
 	"sync"
+	"sync/atomic"
+
+	"github.com/castwright/questwright/account"
 )
 
 // How worlds change while the server runs
@@ -42,22 +45,42 @@ type binding struct {
 	key              string // bindingKey(network, channel)
 	network, channel string
 	platform         string // the adapter's type
-	owner            string // whose channel it is; "" when nobody said
+	id, title        string // the platform's own ID for it, and what people call it; "" when nobody proved it
 	w                *World
 	calls            inflight
+
+	// owner is whose channel it is; nil or "" when nobody is known to own it. For
+	// a channel with an id it's only what we last looked up: see owners.go.
+	owner atomic.Pointer[string]
+}
+
+func (b *binding) ownedBy() string {
+	if o := b.owner.Load(); o != nil {
+		return *o
+	}
+	return ""
+}
+
+// ident is the platform identity that owns the channel, or "" if nobody proved
+// one.
+func (b *binding) ident() string {
+	if b.id == "" {
+		return ""
+	}
+	return account.PlatformIdentity(b.platform, b.id)
 }
 
 // stream names whose stream this is: the same for all of one owner's channels,
 // and the channel's own when it has no owner.
 func (b *binding) stream() string {
-	if b.owner != "" {
-		return "owner:" + b.owner
+	if o := b.ownedBy(); o != "" {
+		return "owner:" + o
 	}
 	return "channel:" + b.key
 }
 
 func (b *binding) info() ChannelInfo {
-	return ChannelInfo{World: b.w.ID, Network: b.network, Channel: b.channel, Owner: b.owner, FromConfig: b.w.fixed}
+	return ChannelInfo{World: b.w.ID, Network: b.network, Channel: b.channel, ID: b.id, Title: b.title, Owner: b.ownedBy(), FromConfig: b.w.fixed}
 }
 
 func newTopology(worlds []*World, bound map[*World][]*binding) *topology {
@@ -79,7 +102,7 @@ func newTopology(worlds []*World, bound map[*World][]*binding) *topology {
 			}
 			t.channels[b.network] = append(t.channels[b.network], b.channel)
 			t.played[w] = append(t.played[w], worldChannel{
-				key: b.key, network: b.network, channel: b.channel, platform: b.platform, stream: b.stream(),
+				key: b.key, network: b.network, channel: b.channel, platform: b.platform, b: b,
 			})
 		}
 	}

@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"sort"
 	"sync"
 )
@@ -69,6 +70,19 @@ func (m *Manager) Online() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// OnlineIn is Online for the heroes who are online in one of the channels in
+// picks, as far as the game knows where they are.
+func (m *Manager) OnlineIn(in func(network, channel string) bool) []string {
+	var out []string
+	for _, p := range m.entries() {
+		if in(p.network, p.channel) {
+			out = append(out, p.key)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // IsOnline reports whether the hero with key is online through any nick.
