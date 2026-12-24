@@ -47,8 +47,10 @@ type World struct {
 	streamToken string            // for stream overlays and tips; empty turns them off
 	netPlatform map[string]string // network → adapter type
 
-	fixed    bool                  // the config's: it never changes while we run
-	owner    string                // whoever added it, if it isn't
+	fixed    bool   // the config's: it never changes while we run
+	owner    string // whoever added it, if it isn't
+	founder  string // the platform identity whose holder runs it, if anyone's; see owners.go
+	tokens   atomic.Pointer[[]StreamToken]
 	channels func() []worldChannel // where it plays right now
 
 	calls   inflight           // calls inside that no one channel's binding counts
@@ -76,10 +78,11 @@ type Server struct {
 
 	topo atomic.Pointer[topology]
 
-	turn    chan struct{}              // held by the one change being made
-	stored  []WorldSpec                // the worlds under worldsKey; only touch it in a turn
-	past    []string                   // the IDs under worldsKey of worlds that were removed; likewise
-	leaving map[string]<-chan struct{} // removed worlds still finishing, by ID; likewise
+	turn     chan struct{}              // held by the one change being made
+	stored   []WorldSpec                // the worlds under worldsKey; only touch it in a turn
+	past     []string                   // the IDs under worldsKey of worlds that were removed; likewise
+	founders map[string]string          // removed world → who it was made for; likewise
+	leaving  map[string]<-chan struct{} // removed worlds still finishing, by ID; likewise
 
 	mu     sync.Mutex
 	runCtx context.Context // set while Run is; new worlds start under it
@@ -94,6 +97,7 @@ type Server struct {
 	providers map[string]connections.Provider // adapter name → its OAuth app
 	flow      *connections.Flow
 
+	people   *account.Manager   // knows whose platform identities are whose; see owners.go
 	accounts []*account.Manager // every account front end, all over the one global store
 	login    *login.Service     // nil without login configured
 
@@ -130,6 +134,7 @@ func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.St
 		restartBase: defaultRestartBase, restartMax: defaultRestartMax,
 		heartbeat: presence.NewHeartbeat(time.Now),
 	}
+	s.people = newPeople(base, log)
 	t := newTopology(nil, nil)
 	s.topo.Store(t)
 	if err := s.setupConnections(); err != nil {
@@ -220,7 +225,7 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		w.activity.Shared, w.activity.Follow = shared, !fixed
 		w.watch = newWatch(wc, s.platforms)
 		w.watch.channels, w.watch.shared = w.channels, !fixed
-		if w.watch.strict {
+		if w.watch.strict.Load() || !fixed { // the others can turn strict on later
 			g.RequireTab(w.watch.needsChatters)
 		}
 	}
@@ -240,6 +245,9 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		Stream: w.streamInfo, TrustForwarded: s.cfg.HTTP.TrustForwarded, Log: log,
 		StreamToken: w.streamToken, Chatters: w.chatters, Tip: w.tip,
 		NoAdmins: len(wc.Admins) == 0,
+	}
+	if !fixed {
+		lc.Streamer = func(ctx context.Context, token string) (live.Streamer, bool) { return s.streamer(ctx, w, token) }
 	}
 	if w.watch != nil {
 		lc.Enlist = w.enlist
@@ -374,6 +382,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 	wg.Go(func() { _ = s.heartbeat.Run(ctx) })
+	wg.Go(func() { s.followOwners(ctx) })
 	for _, na := range s.adapters {
 		wg.Go(func() { s.supervise(ctx, na) })
 	}

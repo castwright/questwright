@@ -68,6 +68,8 @@ type ProviderConfig struct {
 	ClientSecretEnv string   `yaml:"client_secret_env"`
 	AuthURL         string   `yaml:"auth_url"`
 	TokenURL        string   `yaml:"token_url"`
+	RevokeURL       string   `yaml:"revoke_url"`
+	APIURL          string   `yaml:"api_url"` // for asking whose grant it is, in /studio
 	BotScopes       []string `yaml:"bot_scopes"`
 	ChannelScopes   []string `yaml:"channel_scopes"`
 }
@@ -490,6 +492,12 @@ func (c *Config) validateConnections() error {
 		}
 		if p.TokenURL == "" {
 			p.TokenURL = ep.TokenURL
+		}
+		if p.RevokeURL == "" {
+			p.RevokeURL = ep.RevokeURL
+		}
+		if p.APIURL == "" {
+			p.APIURL = ep.APIURL
 		}
 		if p.BotScopes == nil {
 			p.BotScopes = ep.BotScopes

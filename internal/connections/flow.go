@@ -2,16 +2,12 @@ package connections
 
 import (
 	"context"
-	"crypto/cipher"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -22,6 +18,8 @@ import (
 // what a streamer grants for their channel.
 type Endpoint struct {
 	AuthURL, TokenURL string
+	RevokeURL         string // where a grant is taken back
+	APIURL            string // base for the "who am I" call
 	BotScopes         []string
 	ChannelScopes     []string
 	AuthParams        map[string]string // extra authorize-URL parameters
@@ -32,12 +30,16 @@ var Endpoints = map[string]Endpoint{
 	"twitch": {
 		AuthURL:       "https://id.twitch.tv/oauth2/authorize",
 		TokenURL:      "https://id.twitch.tv/oauth2/token",
+		RevokeURL:     "https://id.twitch.tv/oauth2/revoke",
+		APIURL:        "https://api.twitch.tv",
 		BotScopes:     []string{"user:read:chat", "user:write:chat", "user:bot"},
 		ChannelScopes: []string{"channel:bot", "channel:read:subscriptions", "bits:read", "moderator:read:followers", "moderator:read:chatters"},
 	},
 	"youtube": {
 		AuthURL:       "https://accounts.google.com/o/oauth2/v2/auth",
 		TokenURL:      "https://oauth2.googleapis.com/token",
+		RevokeURL:     "https://oauth2.googleapis.com/revoke",
+		APIURL:        "https://www.googleapis.com",
 		BotScopes:     []string{"https://www.googleapis.com/auth/youtube.force-ssl"},
 		ChannelScopes: []string{"https://www.googleapis.com/auth/youtube.force-ssl"},
 		// Google only issues a refresh token with offline access, and only on
@@ -47,6 +49,8 @@ var Endpoints = map[string]Endpoint{
 	"kick": {
 		AuthURL:       "https://id.kick.com/oauth/authorize",
 		TokenURL:      "https://id.kick.com/oauth/token",
+		RevokeURL:     "https://id.kick.com/oauth/revoke",
+		APIURL:        "https://api.kick.com",
 		BotScopes:     []string{"user:read", "chat:write"},
 		ChannelScopes: []string{"user:read", "channel:read", "events:subscribe", "chat:write"},
 	},
@@ -109,12 +113,11 @@ func (t Target) Key() string {
 //	POST /connect/start     → the provider's sign-in, with PKCE
 //	GET  /connect/callback  ← the provider; stores the grant
 //
-// The admin token guards the start; the callback is tied to the browser that
-// started it by a short-lived encrypted cookie carrying the state and PKCE
-// verifier.
+// The admin token guards the start; the Handshake ties the callback to the
+// browser that started it.
 type Flow struct {
 	Vault      *Vault
-	Key        []byte // seals the flow cookie; the vault's key is fine
+	Key        []byte // seals the Handshake's cookie; the vault's key is fine
 	AdminToken string
 	PublicURL  string              // https://questwright.example, no trailing slash
 	Providers  map[string]Provider // by adapter name
@@ -126,18 +129,11 @@ type Flow struct {
 	Connected func(Target)
 }
 
-const (
-	flowCookie = "qw_connect"
-	flowTTL    = 10 * time.Minute
-)
-
-type flowState struct {
-	State    string    `json:"s"`
-	Verifier string    `json:"v"`
-	Adapter  string    `json:"a"`
-	World    string    `json:"w"`
-	Channel  string    `json:"c,omitempty"`
-	Expires  time.Time `json:"e"`
+func (f *Flow) handshake() *Handshake {
+	return &Handshake{
+		Key: f.Key, Label: "questwright connect flow", Cookie: "qw_connect", Path: "/connect",
+		PublicURL: f.PublicURL, Callback: "/connect/callback", Now: f.Now,
+	}
 }
 
 // Handler serves the three routes.
@@ -157,15 +153,6 @@ func noStore(h http.Handler) http.Handler {
 		h.ServeHTTP(w, r)
 	})
 }
-
-func (f *Flow) now() time.Time {
-	if f.Now != nil {
-		return f.Now()
-	}
-	return time.Now()
-}
-
-func (f *Flow) redirectURL() string { return strings.TrimRight(f.PublicURL, "/") + "/connect/callback" }
 
 var formPage = template.Must(template.New("form").Parse(`<!doctype html>
 <meta charset="utf-8"><title>questwright — connect</title>
@@ -239,51 +226,27 @@ func (f *Flow) start(w http.ResponseWriter, r *http.Request) {
 	if t.World == "" {
 		scopes = p.Endpoint.BotScopes
 	}
-	st := flowState{
-		State: randomString(), Verifier: oauth2.GenerateVerifier(),
-		Adapter: t.Adapter, World: t.World, Channel: t.Channel, Expires: f.now().Add(flowTTL),
-	}
-	sealed, err := f.sealFlow(st)
-	if err != nil {
+	if err := f.handshake().Begin(w, r, p, scopes, t); err != nil {
 		f.page(w, http.StatusInternalServerError, "Something broke", "Couldn't start the sign-in.")
-		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: flowCookie, Value: sealed, Path: "/connect",
-		MaxAge: int(flowTTL.Seconds()), HttpOnly: true,
-		Secure:   strings.HasPrefix(f.PublicURL, "https://"),
-		SameSite: http.SameSiteLaxMode, // the provider's redirect back is a top-level GET
-	})
-	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(st.Verifier)}
-	for k, v := range p.Endpoint.AuthParams {
-		opts = append(opts, oauth2.SetAuthURLParam(k, v))
-	}
-	http.Redirect(w, r, p.config(f.redirectURL(), scopes).AuthCodeURL(st.State, opts...), http.StatusSeeOther)
 }
 
 func (f *Flow) callback(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie(flowCookie)
-	if err != nil {
-		f.page(w, http.StatusBadRequest, "Sign-in expired", "Start again from /connect in this browser.")
+	var t Target
+	back, err := f.handshake().Open(w, r, &t)
+	var declined *Declined
+	switch {
+	case errors.As(err, &declined):
+		f.page(w, http.StatusBadRequest, "Sign-in declined", declined.Code+": "+declined.Description)
 		return
-	}
-	http.SetCookie(w, &http.Cookie{Name: flowCookie, Path: "/connect", MaxAge: -1})
-	st, err := f.openFlow(c.Value)
-	if err != nil || f.now().After(st.Expires) {
-		f.page(w, http.StatusBadRequest, "Sign-in expired", "Start again from /connect.")
-		return
-	}
-	q := r.URL.Query()
-	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(st.State)) != 1 {
+	case errors.Is(err, ErrHandshakeMismatch):
 		f.Log.Warn("connect: state mismatch", "remote", r.RemoteAddr)
 		f.page(w, http.StatusBadRequest, "Sign-in didn't match", "Start again from /connect.")
 		return
-	}
-	if e := q.Get("error"); e != "" {
-		f.page(w, http.StatusBadRequest, "Sign-in declined", e+": "+q.Get("error_description"))
+	case err != nil:
+		f.page(w, http.StatusBadRequest, "Sign-in expired", "Start again from /connect in this browser.")
 		return
 	}
-	t := Target{Adapter: st.Adapter, World: st.World, Channel: st.Channel}
 	p, ok := f.Providers[t.Adapter]
 	if !ok || !slices.Contains(f.Targets, t) {
 		f.page(w, http.StatusBadRequest, "Unknown target", "That adapter isn't configured any more.")
@@ -291,13 +254,13 @@ func (f *Flow) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	tok, err := p.config(f.redirectURL(), nil).Exchange(ctx, q.Get("code"), oauth2.VerifierOption(st.Verifier))
+	tok, err := back.Grant(ctx, p)
 	if err != nil {
 		f.Log.Warn("connect: code exchange failed", "adapter", t.Adapter, "err", err)
 		f.page(w, http.StatusBadGateway, "Sign-in failed", "The platform didn't accept the code. Try again.")
 		return
 	}
-	if err := f.Vault.Put(ctx, t.Key(), fromOAuth2(tok, scopesOf(tok))); err != nil {
+	if err := f.Vault.Put(ctx, t.Key(), tok); err != nil {
 		f.Log.Error("connect: storing grant failed", "adapter", t.Adapter, "err", err)
 		f.page(w, http.StatusInternalServerError, "Couldn't save it", "The sign-in worked, but saving the grant failed.")
 		return
@@ -318,42 +281,4 @@ func (f *Flow) tell(t Target) {
 		}
 	}()
 	f.Connected(t)
-}
-
-func (f *Flow) aead() (cipher.AEAD, error) { return newAEAD(f.Key) }
-
-var flowAD = []byte("questwright connect flow")
-
-func (f *Flow) sealFlow(st flowState) (string, error) {
-	aead, err := f.aead()
-	if err != nil {
-		return "", err
-	}
-	plain, err := json.Marshal(st)
-	if err != nil {
-		return "", err
-	}
-	return seal(aead, plain, flowAD), nil
-}
-
-func (f *Flow) openFlow(s string) (flowState, error) {
-	var st flowState
-	aead, err := f.aead()
-	if err != nil {
-		return st, err
-	}
-	plain, err := open(aead, s, flowAD)
-	if err != nil {
-		return st, err
-	}
-	err = json.Unmarshal(plain, &st)
-	return st, err
-}
-
-func randomString() string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b)
 }
