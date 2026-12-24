@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.27.0](https://github.com/castwright/questwright/compare/v0.26.0...v0.27.0) (2026-12-24)
+
+
+### Features
+
+* **game:** say in chat when heroes come online ([0a9bf9d](https://github.com/castwright/questwright/commit/0a9bf9df350e0928e9ad0c56fce7ecdd3c4d18e7))
+* **game:** say in chat when heroes come online ([e31eef8](https://github.com/castwright/questwright/commit/e31eef81ed5c587c1af7dfe22eaf56cb74977928))
+
 ## [0.26.0](https://github.com/castwright/questwright/compare/v0.25.0...v0.26.0) (2026-12-24)
 
 
