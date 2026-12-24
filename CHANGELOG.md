@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.5](https://github.com/castwright/questwright/compare/v0.21.4...v0.21.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **account:** stop a link when heroes can't be read, and lock guild raids ([85e3bf6](https://github.com/castwright/questwright/commit/85e3bf63ab3dac1e0497da26deeb8ccf0a26b725))
+
+## [0.21.4](https://github.com/castwright/questwright/compare/v0.21.3...v0.21.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **account:** follow-ups from the unlink review ([d5ee192](https://github.com/castwright/questwright/commit/d5ee1926cbb25a41999b8943ddd95cfd6ddcba3d))
+
 ## [0.21.3](https://github.com/castwright/questwright/compare/v0.21.2...v0.21.3) (2026-12-24)
 
 
