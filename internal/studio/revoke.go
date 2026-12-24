@@ -33,11 +33,22 @@ type owed struct {
 }
 
 func (s *Service) owe(c Channel, t connections.Token) (owed, error) {
+	w := owed{ID: rand.Text(), Channel: c}
+	return w, s.seal(&w, t)
+}
+
+func (s *Service) seal(w *owed, t connections.Token) error {
 	plain, err := json.Marshal(t)
-	if err != nil {
-		return owed{}, err
+	if err == nil {
+		w.Grant = s.sealer.Seal(plain, owedLabel)
 	}
-	return owed{ID: rand.Text(), Channel: c, Grant: s.sealer.Seal(plain, owedLabel)}, nil
+	return err
+}
+
+// goner is a channel that's out, and what came of cancelling its grant.
+type goner struct {
+	Channel
+	went outcome
 }
 
 // take marks these as being cancelled, so nobody else tries as well. Pass them to
@@ -45,6 +56,7 @@ func (s *Service) owe(c Channel, t connections.Token) (owed, error) {
 func (s *Service) take(ws []owed) {
 	for _, w := range ws {
 		s.taken[w.ID] = true
+		s.gone[w.Channel.ident()] = goner{Channel: w.Channel}
 		s.cancels.begin(w.Channel.ident())
 	}
 }
@@ -73,9 +85,10 @@ func (s *Service) cancel(ctx context.Context, ws []owed) map[string]outcome {
 	if len(ws) == 0 {
 		return went
 	}
-	for _, w := range ws {
-		went[w.ID] = s.cancelOne(ctx, w)
-		s.cancels.end(w.Channel.ident())
+	ws = slices.Clone(ws) // cancelOne changes them
+	for i := range ws {
+		went[ws[i].ID] = s.cancelOne(ctx, &ws[i])
+		s.cancels.end(ws[i].Channel.ident())
 	}
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
 	defer stop()
@@ -85,7 +98,7 @@ func (s *Service) cancel(ctx context.Context, ws []owed) map[string]outcome {
 	return went
 }
 
-func (s *Service) cancelOne(ctx context.Context, w owed) outcome {
+func (s *Service) cancelOne(ctx context.Context, w *owed) outcome {
 	log := s.c.Log.With("platform", w.Channel.Platform, "channel", w.Channel.Name)
 	var t connections.Token
 	plain, err := s.sealer.Open(w.Grant, owedLabel)
@@ -114,10 +127,40 @@ func (s *Service) cancelOne(ctx context.Context, w owed) outcome {
 			return spared
 		}
 	}
-	if !s.revoke(ctx, p, t) {
+	if !s.revoke(ctx, p, t, func(fresh connections.Token) { s.renew(ctx, w, fresh) }) {
 		return refused
 	}
 	return cancelled
+}
+
+// renew swaps the grant in w for a fresh one, here and in the store. The old one
+// may have stopped working when we got this. If the store won't have it, crossOff
+// tries again.
+func (s *Service) renew(ctx context.Context, w *owed, fresh connections.Token) {
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
+	defer stop()
+	err := s.seal(w, fresh)
+	if err == nil {
+		err = s.saveGrant(ctx, *w)
+	}
+	if err != nil {
+		s.c.Log.Warn("studio: couldn't save the new token for a grant that's to be cancelled", "platform", w.Channel.Platform, "channel", w.Channel.Name, "err", err)
+	}
+}
+
+func (s *Service) saveGrant(ctx context.Context, w owed) error {
+	free, err := s.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer free()
+	next := s.st.clone()
+	for i := range next.Owed {
+		if next.Owed[i].ID == w.ID {
+			next.Owed[i].Grant = w.Grant
+		}
+	}
+	return s.save(ctx, next)
 }
 
 // crossOff forgets the ones that are done, and the ones that never will be.
@@ -131,11 +174,14 @@ func (s *Service) crossOff(ctx context.Context, ws []owed, went map[string]outco
 	next := s.st.clone()
 	next.Owed = next.Owed[:0:0]
 	for _, w := range s.st.Owed {
-		if !slices.ContainsFunc(ws, func(tried owed) bool { return tried.ID == w.ID }) {
+		i := slices.IndexFunc(ws, func(tried owed) bool { return tried.ID == w.ID })
+		if i < 0 {
 			next.Owed = append(next.Owed, w)
 			continue
 		}
+		w.Grant = ws[i].Grant // it may be a newer one
 		delete(s.taken, w.ID)
+		s.gone[w.Channel.ident()] = goner{Channel: w.Channel, went: went[w.ID]}
 		if went[w.ID] != refused {
 			continue
 		}

@@ -30,21 +30,24 @@ func (m *Manager) buyPotion(msg chat.Message) {
 // quaff drinks a healing draught to restore full HP. Works anywhere, which is the
 // whole point: it rescues you when you're downed away from a temple.
 func (m *Manager) quaff(msg chat.Message) {
-	ctx := context.Background()
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
+	m.out.Say(msg.Network, msg.Channel, m.drink(msg.Nick, pkey))
+}
+
+func (m *Manager) drink(nick, pkey string) string {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	ctx := context.Background()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
 	if len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+		return "you're not playing. !rpg to start the grind."
 	}
 	if sheet["pots"] <= 0 {
-		m.out.Say(msg.Network, msg.Channel, msg.Nick+" has no healing draughts. buy one at a market (!rpg buy potion).")
-		return
+		return nick + " has no healing draughts. buy one at a market (!rpg buy potion)."
 	}
 	class, _ := m.store.GetStr(ctx, classKey(pkey))
 	if curHP(sheet, class) >= maxHP(sheet, class) && !poisoned(sheet) {
-		m.out.Say(msg.Network, msg.Channel, msg.Nick+" is already at full health — no need to quaff.")
-		return
+		return nick + " is already at full health — no need to quaff."
 	}
 	_ = m.store.HSet(ctx, sheetKey(pkey), "dmg", 0)
 	m.curePoison(ctx, pkey) // a draught also purges venom
@@ -53,6 +56,6 @@ func (m *Manager) quaff(msg chat.Message) {
 	if poisoned(sheet) {
 		cured = " the venom is purged, and"
 	}
-	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf(
-		"🧪 %s quaffs a healing draught —%s they're restored to full HP. (%d left)", msg.Nick, cured, n))
+	return fmt.Sprintf(
+		"🧪 %s quaffs a healing draught —%s they're restored to full HP. (%d left)", nick, cured, n)
 }

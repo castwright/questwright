@@ -13,13 +13,13 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// ErrNoChannel is the one failed lookup that trying again won't fix.
+var ErrNoChannel = errors.New("that Google account has no YouTube channel")
+
 func (s *Service) whoami(ctx context.Context, p Provider, tok *oauth2.Token) (id, display string, err error) {
 	who, err := p.WhoAmI(ctx, s.client, tok)
 	return who.ID, who.Display, err
 }
-
-// ErrNoChannel is a Google account that never made a YouTube channel.
-var ErrNoChannel = errors.New("that Google account has no YouTube channel")
 
 // Person is who a platform says a token belongs to.
 type Person struct {

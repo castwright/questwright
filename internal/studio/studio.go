@@ -134,10 +134,11 @@ type Service struct {
 	c      Config
 	sealer *connections.Sealer
 
-	turn  chan struct{}   // held by the one change being made
-	st    state           // only touch these in a turn
-	taken map[string]bool // owed.ID → someone's cancelling it right now
-	tried map[string]bool // owed.ID → the platform wouldn't, since we started
+	turn  chan struct{}    // held by the one change being made
+	st    state            // only touch these in a turn
+	taken map[string]bool  // owed.ID → someone's cancelling it right now
+	tried map[string]bool  // owed.ID → the platform wouldn't, since we started
+	gone  map[string]goner // identity → the channel it last took out, since we started
 
 	wake chan struct{} // there's something for Run to cancel
 
@@ -172,7 +173,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
 	s := &Service{
 		c: c, sealer: sealer, turn: make(chan struct{}, 1),
-		taken: map[string]bool{}, tried: map[string]bool{}, wake: make(chan struct{}, 1),
+		taken: map[string]bool{}, tried: map[string]bool{}, gone: map[string]goner{}, wake: make(chan struct{}, 1),
 		signups: ratelimit.ByAddress{Max: signupRate}, returns: ratelimit.ByAddress{Max: signupRate}, admins: ratelimit.ByAddress{Max: adminRate},
 	}
 	if err := s.load(ctx); err != nil {
@@ -512,20 +513,30 @@ func (s *Service) discard(ctx context.Context, p Platform, ident string, t conne
 			return
 		}
 	}
-	s.revoke(context.WithoutCancel(ctx), p, t)
+	s.revoke(context.WithoutCancel(ctx), p, t, nil)
 }
 
 // revoke tells the platform we're done with a grant, and reports whether it took
-// that in. Nothing depends on it.
-func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) bool {
+// that in. Nothing depends on it. If that takes a new token, renewed gets it first.
+func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token, renewed func(connections.Token)) bool {
 	if t.AccessToken == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, revokeTimeout)
-	defer cancel()
-	t, err := p.Provider.Refreshed(ctx, t) // Twitch won't take back a token that's run out
+	asking := func(ask func(ctx context.Context) error) error {
+		ctx, cancel := context.WithTimeout(ctx, revokeTimeout)
+		defer cancel()
+		return ask(ctx)
+	}
+	fresh := t
+	err := asking(func(ctx context.Context) (err error) {
+		fresh, err = p.Provider.Refreshed(ctx, t) // Twitch won't take back a token that's run out
+		return err
+	})
 	if err == nil {
-		err = connections.Revoke(ctx, s.c.Client, p.Type, p.Provider, t)
+		if renewed != nil && (fresh.AccessToken != t.AccessToken || fresh.RefreshToken != t.RefreshToken) {
+			renewed(fresh)
+		}
+		err = asking(func(ctx context.Context) error { return connections.Revoke(ctx, s.c.Client, p.Type, p.Provider, fresh) })
 	}
 	if err != nil {
 		s.c.Log.Warn("studio: couldn't revoke a grant on the platform", "platform", p.Type, "err", err)
@@ -536,21 +547,28 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) b
 
 func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var grants []owed
+	var before *goner // if it was out before, with nothing left to cancel
 	err := s.inTurn(r.Context(), func(ctx context.Context) error {
 		h := s.holds(ctx, sess.Account)
 		i := slices.IndexFunc(h.channels, func(c Channel) bool {
 			return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel")
 		})
 		if i < 0 {
-			// It may be out already, if the last try only got that far.
-			grants = s.owing(func(w owed) bool {
-				return w.Channel.Platform == r.PostFormValue("platform") && w.Channel.Name == r.PostFormValue("channel") &&
-					slices.Contains(h.idents, w.Channel.ident())
-			})
-			if len(grants) == 0 {
-				return notYours
+			// It may be out already, if the last try only got that far, or if it's
+			// been finished since.
+			theirs := func(c Channel) bool {
+				return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel") && slices.Contains(h.idents, c.ident())
 			}
-			return nil
+			if grants = s.owing(func(w owed) bool { return theirs(w.Channel) }); len(grants) > 0 {
+				return nil
+			}
+			for _, g := range s.gone {
+				if theirs(g.Channel) {
+					before = &g
+					return nil
+				}
+			}
+			return notYours
 		}
 		var err error
 		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, h.channels[i:i+1], false)
@@ -558,6 +576,10 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 	})
 	if err != nil {
 		return err
+	}
+	if before != nil {
+		s.left(w, []owed{{Channel: before.Channel}}, map[string]outcome{"": before.went})
+		return nil
 	}
 	s.left(w, grants, s.cancel(context.WithoutCancel(r.Context()), grants))
 	return nil

@@ -32,15 +32,17 @@ type platforms struct {
 	*httptest.Server
 	mu      sync.Mutex
 	issued  int
-	revoked []string // "platform ID"
-	down    bool     // revoking fails
-	person  string   // whoever's at the keyboard on the platform's own sign-in page
-	slow    func()   // run while a code is being traded, if set
-	stuck   func()   // and before answering a revoke
+	revoked []string          // "platform ID"
+	down    bool              // revoking fails
+	person  string            // whoever's at the keyboard on the platform's own sign-in page
+	slow    func()            // run while a code is being traded, if set
+	stuck   func()            // and before answering a revoke
+	brief   bool              // tokens run out at once
+	live    map[string]string // "platform ID" → the refresh token that works. Using it gets a new one
 }
 
 func newPlatforms(t *testing.T) *platforms {
-	p := &platforms{}
+	p := &platforms{live: map[string]string{}}
 	who := func(r *http.Request) (id, name string) {
 		f := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "/")
 		return f[1], f[2]
@@ -60,15 +62,27 @@ func newPlatforms(t *testing.T) *platforms {
 		if slow != nil {
 			slow()
 		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
 		id, name, ok := strings.Cut(r.PostFormValue("code"), " ")
-		if !ok || r.PostFormValue("code_verifier") == "" {
+		ok = ok && r.PostFormValue("code_verifier") != ""
+		if was := r.PostFormValue("refresh_token"); was != "" {
+			f := strings.Split(was, "/")
+			id, name = f[2], f[3]
+			ok = p.live[r.PathValue("platform")+" "+id] == was
+		}
+		if !ok {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		access, lasts := fmt.Sprintf("%s/%s/%s/%d", r.PathValue("platform"), id, name, n), 3600
+		if p.brief {
+			lasts = 1
+		}
+		p.live[r.PathValue("platform")+" "+id] = "refresh/" + access
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"access_token": fmt.Sprintf("%s/%s/%s/%d", r.PathValue("platform"), id, name, n),
-			"token_type":   "bearer", "expires_in": 3600, "refresh_token": "r",
+			"access_token": access, "token_type": "bearer", "expires_in": lasts, "refresh_token": "refresh/" + access,
 		})
 	})
 	mux.HandleFunc("POST /{platform}/revoke", func(w http.ResponseWriter, r *http.Request) {
@@ -93,11 +107,11 @@ func newPlatforms(t *testing.T) *platforms {
 	})
 	mux.HandleFunc("GET /youtube/youtube/v3/channels", func(w http.ResponseWriter, r *http.Request) {
 		id, name := who(r)
-		switch id {
-		case "none":
-			_, _ = io.WriteString(w, `{}`)
+		switch {
+		case name == "Channelless":
+			_, _ = fmt.Fprint(w, `{"items":[]}`)
 			return
-		case "broken":
+		case id == "broken":
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -648,6 +662,15 @@ func TestStudioChannelComesFromThePlatform(t *testing.T) {
 // A channel follows the platform identity that enrolled it: into a merged
 // account, and out to whoever signs in with it once it's unlinked. That's so
 // whichever identity the account happens to be named after.
+func TestStudioSaysTheresNoYouTubeChannel(t *testing.T) {
+	r := newStudio(t)
+	ann := r.browser().signIn("youtube", "UCannieannieannieanniean AnnTube")
+	p := ann.connect("youtube", "UCother Channelless", "own", r.invite())
+	if p.code != http.StatusBadGateway || !strings.Contains(text(p.body), "that Google account has no YouTube channel") {
+		t.Errorf("%d %s", p.code, text(p.body))
+	}
+}
+
 func TestStudioFollowsTheIdentity(t *testing.T) {
 	for name, first := range map[string]string{"named after the channel's identity": "twitch", "named after another": "youtube"} {
 		t.Run(name, func(t *testing.T) {
@@ -1309,6 +1332,102 @@ func TestStudioRevokesOnceThePlatformIsBack(t *testing.T) {
 	}
 }
 
+// Some platforms give out a new refresh token every time and the old one stops
+// working, so whatever we got last has to outlive a try that fails.
+func TestStudioRevokesWithRotatingTokens(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	r.at.set(func() { r.at.brief, r.at.down = true, true })
+	ann := r.browser().signIn("kick", "1 Ann").mustConnect("kick", "1 Ann", "shared", "")
+
+	// The server dies as soon as the platform's been asked, before it can note how that went.
+	r.at.set(func() { r.at.stuck = func() { r.st.set(1, true) } })
+	ann.post("/studio/leave", "platform", "kick", "channel", "ann")
+	r.at.set(func() { r.at.stuck = nil })
+	r.st.set(0, false)
+	r.owes(1)
+	if blob, _ := r.base.GetStr(t.Context(), "studio:state"); strings.Contains(blob, "kick/1/Ann") {
+		t.Error("the new grant's in the store for anyone to read")
+	}
+
+	for _, down := range []bool{true, false} {
+		asked := make(chan struct{}, 1)
+		r.at.set(func() {
+			r.at.down = down
+			r.at.stuck = func() {
+				select {
+				case asked <- struct{}{}:
+				default:
+				}
+			}
+		})
+		r.restart()
+		ctx, stop := context.WithCancel(t.Context())
+		ran := make(chan struct{})
+		go func() { r.studio.Run(ctx); close(ran) }()
+		select {
+		case <-asked:
+		case <-time.After(5 * time.Second):
+			t.Errorf("down %v: the platform wasn't asked", down)
+		}
+		if !down {
+			r.owes(0)
+		}
+		stop()
+		<-ran
+	}
+	if got := r.at.revocations(); !slices.Equal(got, []string{"kick 1"}) {
+		t.Errorf("cancelled %v", got)
+	}
+}
+
+// If the store won't take the new token, the next try still has it.
+func TestStudioKeepsARotatedTokenItCouldNotSave(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	r.at.set(func() { r.at.brief, r.at.down = true, true })
+	ann := r.browser().signIn("kick", "1 Ann").mustConnect("kick", "1 Ann", "shared", "")
+	r.at.set(func() {
+		r.at.slow = func() { r.st.set(1, true) }   // from the refresh
+		r.at.stuck = func() { r.st.set(0, false) } // to the revoke
+	})
+	ann.post("/studio/leave", "platform", "kick", "channel", "ann")
+	r.at.set(func() { r.at.slow, r.at.stuck, r.at.down = nil, nil, false })
+	if p := ann.post("/studio/leave", "platform", "kick", "channel", "ann"); !strings.Contains(p.body, "We've told Kick") {
+		t.Errorf("trying again = %d %s", p.code, text(p.body))
+	}
+	r.owes(0)
+}
+
+// Someone whose leave failed may try again after it's been finished for them.
+func TestStudioLeavingAgainOnceItIsDone(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go r.studio.Run(ctx)
+	ann, bob := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", ""), r.browser().signIn("twitch", "2 Bob")
+	r.st.set(2, true)
+	if p := ann.post("/studio/leave", "platform", "twitch", "channel", "ann"); p.code != http.StatusInternalServerError {
+		t.Fatalf("leaving = %d %s", p.code, text(p.body))
+	}
+	r.st.set(0, false)
+
+	asked, answer := make(chan struct{}), make(chan struct{})
+	r.at.set(func() { r.at.stuck = func() { asked <- struct{}{}; <-answer } })
+	bob.mustConnect("twitch", "2 Bob", "shared", "")
+	<-asked
+	if p := ann.post("/studio/leave", "platform", "twitch", "channel", "ann"); p.code != http.StatusOK || !strings.Contains(p.body, "do that yourself") {
+		t.Errorf("again, while the platform's being asked = %d %s", p.code, text(p.body))
+	}
+	r.at.set(func() { r.at.stuck = nil })
+	close(answer)
+	r.owes(0)
+	if p := ann.post("/studio/leave", "platform", "twitch", "channel", "ann"); p.code != http.StatusOK || !strings.Contains(p.body, "We've told Twitch") {
+		t.Errorf("again, once it's done = %d %s", p.code, text(p.body))
+	}
+	if p := bob.post("/studio/leave", "platform", "twitch", "channel", "ann"); p.code != http.StatusNotFound {
+		t.Errorf("bob asking about ann's = %d %s", p.code, text(p.body))
+	}
+}
+
 // Requests that didn't come from a platform don't use up anybody's tries.
 func TestStudioCallbackLimitIsForRealOnes(t *testing.T) {
 	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
@@ -1379,7 +1498,7 @@ func TestStudioGivesUpOnRevoking(t *testing.T) {
 func TestStudioLeavingSparesWhatElseUsesTheChannel(t *testing.T) {
 	const tube, other = "UCannieannieannieanniean", "UCbotbotbotbotbotbotbotbo"
 	person := func(id string) connections.Token {
-		return connections.Token{AccessToken: "youtube/" + id + "/X/0", TokenType: "bearer", Expiry: time.Now().Add(time.Hour)}
+		return connections.Token{AccessToken: "youtube/" + id + "/X", TokenType: "bearer", Expiry: time.Now().Add(time.Hour)}
 	}
 	config := func(channel string) func(*Config) {
 		return func(c *Config) {
@@ -1402,7 +1521,7 @@ func TestStudioLeavingSparesWhatElseUsesTheChannel(t *testing.T) {
 		"another adapter's channel":     {tweak: config(tube), key: connections.ChannelKey("yt2", tube), grant: person(tube), says: "uses the same YouTube channel"},
 		"a config world's older grant":  {tweak: config(tube), key: connections.WorldKey("default", "yt2"), grant: person(tube), says: "uses the same YouTube channel"},
 		"a bot that needs reconnecting": {key: connections.BotKey("yt"), grant: connections.Token{AccessToken: "gone", Expiry: time.Now().Add(-time.Hour)}, says: "We've told YouTube", asked: true},
-		"a bot with no channel":         {key: connections.BotKey("yt"), grant: person("none"), says: "We've told YouTube", asked: true},
+		"a bot with no channel":         {key: connections.BotKey("yt"), grant: person("x/Channelless"), says: "We've told YouTube", asked: true},
 		"no telling whose the bot is":   {key: connections.BotKey("yt"), grant: person("broken"), says: "do that yourself", owes: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1432,6 +1551,40 @@ func TestStudioLeavingSparesWhatElseUsesTheChannel(t *testing.T) {
 				if _, has, _ := r.vault.Get(t.Context(), tc.key); !has {
 					t.Error("the other grant went")
 				}
+			}
+		})
+	}
+}
+
+// The operator can connect the same Google account between a try at cancelling a
+// streamer's grant and the next one.
+func TestStudioRetrySparesWhatWasConnectedSince(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for _, who := range []string{"the hourly one", "theirs"} {
+		t.Run(who, func(t *testing.T) {
+			r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+			ann := r.browser().signIn("youtube", tube+" AnnTube").mustConnect("youtube", tube+" AnnTube", "shared", "")
+			r.at.set(func() { r.at.down = true })
+			ann.post("/studio/leave", "platform", "youtube", "channel", tube)
+			r.owes(1)
+			bot := connections.Token{AccessToken: "youtube/" + tube + "/AnnTube/bot", TokenType: "bearer", Expiry: time.Now().Add(time.Hour)}
+			must(t, r.vault.Put(t.Context(), connections.BotKey("yt"), bot))
+			r.at.set(func() { r.at.down = false })
+			if who == "theirs" {
+				for range 2 { // the second finds nothing left to do
+					if p := ann.post("/studio/leave", "platform", "youtube", "channel", tube); !strings.Contains(p.body, "uses the same YouTube channel") {
+						t.Errorf("trying again = %d %s", p.code, text(p.body))
+					}
+				}
+			} else {
+				r.restart()
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				go r.studio.Run(ctx)
+			}
+			r.owes(0)
+			if got := r.at.revocations(); len(got) > 0 {
+				t.Errorf("Google was asked to cancel %v, and the bot's grant with it", got)
 			}
 		})
 	}
