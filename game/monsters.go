@@ -292,8 +292,8 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", bossKills)
 			m.drama(p.network, p.channel,
-				"🏆 %s has slain %s%s! a legend is born — +%dg, %d kills, and %ds toward glory.",
-				p, mon.Name, flourish, gold, bossKills, reward)
+				"🏆 %s has slain %s%s! a legend is born — +%dg, %d kills, and %s toward glory.",
+				p, mon.Name, flourish, gold, bossKills, dur(reward))
 			// guaranteed top-tier spoils: two drops rolled as if far higher level.
 			m.findItem(ctx, p, sheet["level"]+30)
 			m.findItem(ctx, p, sheet["level"]+30)
@@ -315,7 +315,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", 1)
 		m.drama(p.network, p.channel,
-			"⚔️ %s slew %s%s — +%dg, %ds closer to the next level.", p, mon.Name, flourish, gold, reward)
+			"⚔️ %s slew %s%s — +%dg, %s closer to the next level.", p, mon.Name, flourish, gold, dur(reward))
 		if m.roll(3) == 0 {
 			m.findItem(ctx, p, sheet["level"])
 		}

@@ -27,6 +27,6 @@ func (m *Manager) merchant(ctx context.Context, p player) {
 		}
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -amt)
 		m.drama(p.network, p.channel,
-			"🧭 a wandering merchant points %s down a hidden shortcut — %ds closer to the next level.", p, amt)
+			"🧭 a wandering merchant points %s down a hidden shortcut — %s closer to the next level.", p, dur(amt))
 	}
 }

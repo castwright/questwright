@@ -279,12 +279,12 @@ func TestQuestLinesFitTheRuleset(t *testing.T) {
 		kind           string
 		launch, status string // how each line ends
 	}{
-		{Classic{}, "time", "they return in 1h0m0s — but only if every one of them stays put and SILENT.", "1h0m0s remaining — one peep or departure and it's ruined."},
+		{Classic{}, "time", "they return in 1 hour — but only if every one of them stays put and SILENT.", "1 hour remaining — one peep or departure and it's ruined."},
 		{Classic{}, "map", "]. one stray word or wandering step and the party is lost.", " (leg 1 of 2). one stray word or step and it's ruined."},
-		{Classic{}, "hunt", "every monster any of them fells counts — but a stray word or departure still ends it.", "0 down, 1h0m0s left. one peep or departure and it's ruined."},
-		{&Stream{}, "time", "they return in 1h0m0s — chat all you like, it won't hold them up.", "1h0m0s remaining — chatting won't hurt it."},
+		{Classic{}, "hunt", "every monster any of them fells counts — but a stray word or departure still ends it.", "0 down, 1 hour left. one peep or departure and it's ruined."},
+		{&Stream{}, "time", "they return in 1 hour — chat all you like, it won't hold them up.", "1 hour remaining — chatting won't hurt it."},
 		{&Stream{}, "map", "]. chat all you like, it won't slow them down.", " (leg 1 of 2). chatting won't hurt it."},
-		{&Stream{}, "hunt", "every monster any of them fells counts — and chatting is free.", "0 down, 1h0m0s left. chatting won't hurt it."},
+		{&Stream{}, "hunt", "every monster any of them fells counts — and chatting is free.", "0 down, 1 hour left. chatting won't hurt it."},
 	} {
 		m, r, _ := newMgr()
 		m.questDuration = time.Hour
