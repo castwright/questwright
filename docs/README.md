@@ -1,0 +1,38 @@
+# questwright docs
+
+Find what you're doing, read that one.
+
+**Playing**
+
+- [How the game works](idlerpg.md) — levels, combat, loot, towns, quests, and every
+  command that matters. Stop when you reach
+  [Running questwright](idlerpg.md#running-questwright).
+- [One hero on every platform](accounts.md) — signing in, linking accounts, and what
+  happens when both sides already have a hero.
+
+**Streaming**
+
+- [Connect your chat](idlerpg.md#adapters-and-channels) — Twitch, YouTube, Kick,
+  Discord and IRC, and what subs, raids and cheers do in the game.
+- [Tips from Castwright](castwright.md) — the plugin that brings them in.
+- [Tips from anything else](live-api.md#tips) — the endpoint it uses.
+- [Heroes on your overlay](live-api.md#heroes-for-a-stream-overlay) — who's online,
+  and which chatters they are.
+
+**Self-hosting**
+
+- [Get it running](self-hosting.md) — Docker Compose or a cluster, then HTTPS,
+  backups and upgrades.
+- [What the config means](idlerpg.md#running-questwright) — worlds, rulesets, stores
+  and sign-ins. Every setting is in
+  [`questwright.example.yaml`](../configs/questwright.example.yaml).
+
+**Building on the API**
+
+- [Public API](public-api.md) — start here for a bot or a site. Read-only JSON across
+  every world, no key. Whoever runs the server has to turn it on.
+- [Live API](live-api.md) — one world, pushed as it happens. It's what the play page
+  runs on.
+
+Working on questwright itself? That's [CONTRIBUTING.md](../CONTRIBUTING.md), and the
+[design brief](DESIGN-BRIEF.md) for where it started.
