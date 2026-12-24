@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/castwright/questwright/compare/v0.36.0...v0.37.0) (2026-12-24)
+
+
+### Features
+
+* **play:** act out world boss raids ([dfeaff2](https://github.com/castwright/questwright/commit/dfeaff2125e159eb51ef1089ce6c50028e6129fe))
+
 ## [0.36.0](https://github.com/castwright/questwright/compare/v0.35.0...v0.36.0) (2026-12-24)
 
 
