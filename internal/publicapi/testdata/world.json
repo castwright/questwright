@@ -1,0 +1,55 @@
+{
+  "id": "default",
+  "ruleset": "stream",
+  "live": true,
+  "online": 1,
+  "channels": [
+    {
+      "platform": "twitch",
+      "channel": "streamer"
+    }
+  ],
+  "heroes": 2,
+  "boss": {
+    "name": "Ashmaw",
+    "hp": 600,
+    "max_hp": 1000,
+    "players": 1,
+    "top_name": "linda_tv",
+    "top_dmg": 400
+  },
+  "quest": {
+    "kind": "map",
+    "desc": "carry the ember to the coast",
+    "members": [
+      "bob",
+      "linda_tv"
+    ],
+    "deadline": 0,
+    "x": 100,
+    "y": 120,
+    "x1": 150,
+    "y1": 200,
+    "x2": 300,
+    "y2": 320,
+    "stage": 0,
+    "map_size": 500,
+    "target": 0,
+    "progress": 0
+  },
+  "event": {
+    "name": "Harvest Moon",
+    "desc": "gold runs freely",
+    "left": 900
+  },
+  "weather": [
+    {
+      "biome": "coast",
+      "kind": "fog"
+    },
+    {
+      "biome": "mountain",
+      "kind": "snow"
+    }
+  ]
+}

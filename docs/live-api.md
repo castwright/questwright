@@ -2,7 +2,8 @@
 
 Each world serves the data the play client draws, live, under `/w/<id>/api/`.
 JSON snapshots to start from, then one Server-Sent Events stream for what
-changes — no polling, no WebSocket.
+changes — no polling, no WebSocket. For reading across worlds from somewhere else,
+there's the [public API](public-api.md).
 
 Everything here is public except `me`, `heartbeat`, `enlist` and your own hero's sheet on
 the stream, which need a signed-in session (the `qw_session` cookie from

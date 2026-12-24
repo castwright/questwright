@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "id": "default",
+      "ruleset": "stream",
+      "live": true,
+      "online": 1,
+      "channels": [
+        {
+          "platform": "twitch",
+          "channel": "streamer"
+        }
+      ]
+    }
+  ],
+  "total": 1,
+  "limit": 25,
+  "offset": 0,
+  "next_offset": null
+}
