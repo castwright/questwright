@@ -18,7 +18,7 @@ button on the web page, and that's the whole tutorial. It's the old IRC IdleRPG
 idea, rebuilt for streams: Twitch, YouTube, Kick, Discord and IRC, one server, open
 source.
 
-![The play page: a ranger named Maplewick and three other heroes face a world boss in a rainy swamp, above a hero sheet and a feed of fights and loot](docs/images/play-page.png)
+![The play page: a ranger named Maplewick and their wolf fight the lord of the Sunken Crypt in a 16-bit style battle, above a hero sheet and a feed of fights and loot](docs/images/play-page.png)
 
 Part of [Castwright](https://github.com/castwright). Heroes can walk around on
 stream through [Spritewright](https://github.com/castwright/spritewright), but
