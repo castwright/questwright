@@ -1,6 +1,7 @@
 package play
 
 import (
+	"context"
 	"encoding/json"
 	"image"
 	_ "image/png"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/store"
 )
 
 func fetch(t *testing.T, h http.Handler, method, url string, hdr ...string) *httptest.ResponseRecorder {
@@ -128,11 +130,8 @@ func TestFooterPages(t *testing.T) {
 // Whatever art is in place has to cover everything the game can show.
 func TestManifestCoversTheGame(t *testing.T) {
 	var m struct {
-		Sprites map[string]struct {
-			Image              string
-			X, Y, W, H, Frames int
-		}
-		Biomes map[string]struct {
+		Sprites map[string]sprite
+		Biomes  map[string]struct {
 			Ground string
 			Props  []string
 			Sky    []string
@@ -166,10 +165,21 @@ func TestManifestCoversTheGame(t *testing.T) {
 			t.Errorf("no sprite %q", n)
 		}
 	}
+	inBounds(t, "static/sprites/", m.Sprites)
+}
+
+type sprite struct {
+	Image              string
+	X, Y, W, H, Frames int
+}
+
+// inBounds checks that every frame is inside its sheet.
+func inBounds(t *testing.T, dir string, sprites map[string]sprite) {
+	t.Helper()
 	bounds := map[string]image.Rectangle{}
-	for name, s := range m.Sprites {
+	for name, s := range sprites {
 		if _, ok := bounds[s.Image]; !ok {
-			f, err := embedded.Open("static/sprites/" + s.Image)
+			f, err := embedded.Open(dir + s.Image)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -185,4 +195,61 @@ func TestManifestCoversTheGame(t *testing.T) {
 			t.Errorf("%s: %v is outside %s", name, r, s.Image)
 		}
 	}
+}
+
+// The top-down view can draw anyone, anywhere, fighting anything in the game.
+func TestTopdownCoversTheGame(t *testing.T) {
+	var m struct {
+		Sprites         map[string]sprite
+		Foes, Backdrops map[string]string
+	}
+	data, err := fs.ReadFile(embedded, "static/topdown/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	need := map[string]int{"grave": 1, "cave": 1, "fight": 1, "ground/water": 4, "ground/road": 3, "ground/plaza": 3}
+	classes := []string{"adventurer"}
+	for _, c := range game.Classes() {
+		classes = append(classes, c.Name)
+	}
+	for _, c := range classes {
+		need["battle/"+c] = 2
+		for _, d := range []string{"up", "down", "left"} {
+			need["walk/"+c+"/"+d] = 3
+		}
+	}
+	for _, p := range game.Pets() {
+		need["pet/"+p.Name], need["battlepet/"+p.Name] = 2, 2
+	}
+	for _, b := range append(game.Biomes(), "dungeon") {
+		if b != "dungeon" {
+			need["ground/"+b] = 3
+		}
+		if _, err := fs.Stat(embedded, "static/topdown/"+m.Backdrops[b]); m.Backdrops[b] == "" || err != nil {
+			t.Errorf("nothing behind a fight in %s", b)
+		}
+	}
+	beasts, err := game.ReadBestiary(context.Background(), store.NewMem())
+	if err != nil {
+		t.Fatal(err)
+	}
+	foes := []string{"lord"}
+	for _, b := range beasts {
+		foes = append(foes, b.Name)
+	}
+	for _, f := range foes {
+		if m.Foes[f] == "" {
+			t.Errorf("no picture of %s", f)
+		}
+		need[m.Foes[f]] = 1
+	}
+	for n, frames := range need {
+		if s, ok := m.Sprites[n]; !ok || s.Frames != frames {
+			t.Errorf("sprite %q has %d frames; want %d", n, s.Frames, frames)
+		}
+	}
+	inBounds(t, "static/topdown/", m.Sprites)
 }
