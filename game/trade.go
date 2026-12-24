@@ -60,6 +60,9 @@ func (m *Manager) giveGold(ctx context.Context, nick, fromKey, toKey, target str
 	if from["gold"] < amt {
 		return fmt.Sprintf("%s only has %dg to give.", nick, from["gold"])
 	}
+	if _, ok := m.HeroLevel(toKey); !ok { // wiped since we looked them up
+		return target + " isn't playing."
+	}
 	_, _ = m.store.HIncr(ctx, sheetKey(fromKey), "gold", -amt)
 	_, _ = m.store.HIncr(ctx, sheetKey(toKey), "gold", amt)
 	return fmt.Sprintf("💸 %s gives %dg to %s.", nick, amt, target)
@@ -76,6 +79,9 @@ func (m *Manager) giveItem(ctx context.Context, nick, fromKey, toKey, target str
 	mine := m.readStash(ctx, fromKey)
 	if err != nil || n < 1 || n > len(mine) {
 		return "no such stash item. !rpg stash to see yours."
+	}
+	if _, ok := m.HeroLevel(toKey); !ok { // wiped since we looked them up
+		return target + " isn't playing."
 	}
 	theirs := m.readStash(ctx, toKey)
 	if len(theirs) >= stashCap {

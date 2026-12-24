@@ -93,10 +93,10 @@ type Manager struct {
 	gmu    sync.Mutex
 	guilds *guildBook // every guild in the realm
 
-	// smu is held to spend a hero's gold or potions, or change their items or
-	// level, from looking at what they have until it's all written. Two linked chats can send
-	// one hero's commands at once, and a tick hands out loot meanwhile. Take it
-	// before gmu, and don't say anything while holding it.
+	// smu is held to spend a hero's gold or potions, change their items or level,
+	// or wipe them, from looking at what they have until it's all written. Two
+	// linked chats can send one hero's commands at once, and a tick hands out loot
+	// meanwhile. Take it before gmu, and don't say anything while holding it.
 	smu sync.Mutex
 
 	// fmu is held to add a feat to the ones a hero has. Feats are earned all over,
@@ -798,10 +798,12 @@ func (m *Manager) adjustGold(ctx context.Context, key string, amt int64) int64 {
 // wipeChar erases a single character: everything kept under its key, its place
 // on the leaderboard and in its guild, plus any online presence.
 func (m *Manager) wipeChar(ctx context.Context, key string) {
+	m.smu.Lock() // or what they're in the middle of buying outlives them
 	m.eraseHero(ctx, key)
 	m.dropFromGuild(ctx, key)
 	_ = m.store.ZRem(ctx, boardKey(), key)
 	_ = m.store.ZRem(ctx, retiredKey(), key)
+	m.smu.Unlock()
 	m.dropHero(key)
 }
 
@@ -870,6 +872,7 @@ func ReadHeroLevel(ctx context.Context, st store.Store, key string) (level int64
 
 // wipeAll erases every character and clears the active quest. Returns the count.
 func (m *Manager) wipeAll(ctx context.Context) int {
+	m.smu.Lock()
 	top, _ := m.store.ZTop(ctx, boardKey(), 100000)
 	retired, _ := m.store.ZTop(ctx, retiredKey(), 100000)
 	for _, e := range slices.Concat(top, retired) {
@@ -882,6 +885,7 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	m.gmu.Lock()
 	m.guilds = nil
 	m.gmu.Unlock()
+	m.smu.Unlock()
 	m.qmu.Lock()
 	m.quest = nil
 	m.qmu.Unlock()
@@ -1339,7 +1343,6 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 		return false // the find isn't an upgrade
 	}
 
-	m.recordFind(ctx, p.key, rarityName(rIdx))
 	label := rarityName(rIdx)
 	out := fmt.Sprintf(" found %s %s level %d %s", article(label), label, found, slot)
 	if name != "" {
@@ -1390,6 +1393,7 @@ func (m *Manager) equipFind(ctx context.Context, key, slot string, found, rIdx i
 	} else {
 		_ = m.store.Del(ctx, nameKey(key, slot)) // clear any prior name on replace
 	}
+	m.recordFind(ctx, key, rarityName(rIdx))
 	return afx, name, scrap, true
 }
 

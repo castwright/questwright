@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -442,7 +443,7 @@ func TestSpendingNeverGetsStuck(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, cmds := range [][]string{
 		{"buy weapon", "enchant weapon", "stash weapon", "equip 1", "give zed item 1"},
-		{"guild deposit 2000", "guild raid", "guild perk might", "guild leave", "guild create g"},
+		{"guild deposit 2000", "guild raid", "guild perk might", "reset zed", "guild leave", "guild create g"},
 		{"quaff", "buy potion", "give zed 10", "stash", "guild", "rebirth", "setlevel ann 50"},
 	} {
 		wg.Go(func() {
@@ -545,5 +546,96 @@ func TestSetlevelMeetsALevelUp(t *testing.T) {
 	score, _ := gap.ZScore(ctx, boardKey(), "net|ann")
 	if sheet["level"] != 10 || score != 10 {
 		t.Errorf("level %d, %d on the board; want 10 and 10\n%q", sheet["level"], score, out.r.lines[3:])
+	}
+}
+
+// Whatever a wiped hero was in the middle of, none of them is left.
+func TestAWipeLeavesNothingBehind(t *testing.T) {
+	ctx := context.Background()
+	ann := player{network: "net", nick: "ann", channel: "#chan", key: "net|ann"}
+	x, y := market()
+	for _, wipe := range []string{"reset ann", "reset all yes"} {
+		for _, doing := range []string{"buy mount", "enchant weapon", "stash weapon", "equip 1", "finding loot"} {
+			t.Run(wipe+" during "+doing, func(t *testing.T) {
+				m, gap, out := spender(t, map[string]int64{"level": 50, "gold": 1 << 30, "mx": x, "my": y, itemField("weapon"): 3, rarityField("weapon"): 2},
+					stashItem{Slot: "helm", Level: 2}, stashItem{Slot: "boots", Level: 2})
+				m.SetAuthz(func(chat.Message) bool { return true })
+				was := len(out.r.lines)
+				during(m, gap, func() {
+					if doing == "finding loot" {
+						m.findItem(ctx, ann, 5000)
+						return
+					}
+					m.Handle(chanMsg("ann", "!rpg "+doing))
+				}, wipe)
+				if n := len(out.r.lines) - was; n < 2 {
+					t.Fatalf("only %d lines, so nothing was tested\n%q", n, out.r.lines[was:])
+				}
+				left := map[string]string{}
+				keys := []string{mountKey("net|ann"), stashKey("net|ann")}
+				for _, slot := range itemSlots {
+					keys = append(keys, nameKey("net|ann", slot))
+				}
+				for _, k := range keys {
+					if v, _ := gap.Store.GetStr(ctx, k); v != "" {
+						left[k] = v
+					}
+				}
+				sheet, _ := gap.Store.HGetAll(ctx, sheetKey("net|ann"))
+				finds, _ := gap.Store.HGetAll(ctx, collectionKey("net|ann"))
+				if len(left)+len(sheet)+len(finds) > 0 {
+					t.Errorf("left behind: %v %v %v\n%q", left, sheet, finds, out.r.lines[was:])
+				}
+			})
+		}
+	}
+}
+
+// Someone's wiped after give has found them.
+func TestNothingIsGivenToAWipedHero(t *testing.T) {
+	ctx := context.Background()
+	m, gap, _ := spender(t, map[string]int64{"gold": 50}, stashItem{Slot: "helm", Level: 2})
+	m.wipeChar(ctx, "net|zed")
+	gold := m.giveGold(ctx, "ann", "net|ann", "net|zed", "zed", 50)
+	item := m.giveItem(ctx, "ann", "net|ann", "net|zed", "zed", []string{"!rpg", "give", "zed", "item", "1"})
+	if sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann")); sheet["gold"] != 50 {
+		t.Errorf("ann has %dg; want all 50 back\n%s", sheet["gold"], gold)
+	}
+	if mine, theirs := items(m, "ann"), items(m, "zed"); len(mine) != 1 || len(theirs) != 0 {
+		t.Errorf("ann has %v and zed %v; want the item to stay ann's\n%s", mine, theirs, item)
+	}
+}
+
+// The last member leaves while they're putting gold in the vault.
+func TestADepositNeedsAGuild(t *testing.T) {
+	m, gap, out := spender(t, map[string]int64{"gold": 5000})
+	m.Handle(chanMsg("ann", "!rpg guild create g"))
+	before, _ := gap.HGetAll(context.Background(), sheetKey("net|ann"))
+	m.smu.Lock() // someone else is paying for something
+	done := make(chan struct{})
+	go func() { defer close(done); m.Handle(chanMsg("ann", "!rpg guild deposit 1000")) }()
+	time.Sleep(50 * time.Millisecond)
+	m.Handle(chanMsg("ann", "!rpg guild leave"))
+	m.smu.Unlock()
+	<-done
+	after, _ := gap.HGetAll(context.Background(), sheetKey("net|ann"))
+	if after["gold"] != before["gold"] || !strings.Contains(out.r.last(), "belongs to no guild") {
+		t.Errorf("%dg, was %dg: %s", after["gold"], before["gold"], out.r.last())
+	}
+}
+
+// A member leaves while they're calling a raid.
+func TestARaidNeedsAMember(t *testing.T) {
+	ctx := context.Background()
+	m, gap, out := spender(t, map[string]int64{"gold": 5000})
+	m.Handle(chanMsg("ann", "!rpg guild create g"))
+	m.Handle(chanMsg("zed", "!rpg guild join g"))
+	g := m.guildOf("net|ann")
+	g.Vault = guildRaidCost
+	out.r.lines = nil
+	var said string
+	during(m, gap, func() { said = m.callRaid(ctx, "net", "#chan", "ann", "net|ann") }, "guild leave")
+	if g.Vault != guildRaidCost || g.Raid != nil {
+		t.Errorf("someone who'd left spent the vault: %q %q", said, out.r.lines)
 	}
 }
