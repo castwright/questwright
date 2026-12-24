@@ -244,3 +244,45 @@ func TestLinkingWhileAWorldIsSkipped(t *testing.T) {
 		t.Error("the merged hero is back on the board")
 	}
 }
+
+// A viewer in two channels who speaks in one and then changes nick is still in
+// both, so losing the one they spoke in leaves them in the other.
+func TestLosingAChannelAfterARename(t *testing.T) {
+	for name, lose := range map[string]func(*network) error{
+		"left": func(n *network) error {
+			n.hub("net").Presence("#ann").Absent("", "v2", "", presence.Part)
+			return nil
+		},
+		"unbound": func(n *network) error { return n.Unbind(context.Background(), "w", "net", "#ann") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := mustNetwork(t)
+			defer n.Close()
+			must(t, n.AddWorld(t.Context(), slow("w", ChannelSpec{Network: "net", Channel: "#ann", Owner: "a"}, ChannelSpec{Network: "net", Channel: "#bob", Owner: "b"})))
+			w, h := n.World("w"), n.hub("net")
+			defer w.activity.Attach(w.chatSink())()
+			for _, ch := range []string{"#ann", "#bob"} {
+				h.Presence(ch).Present("", "v", "", ch)
+			}
+			h.Deliver(chat.Message{Channel: "#ann", Nick: "v", Text: "!rpg"})
+			h.Rename("v", "v2")
+			must(t, lose(n))
+			if !w.Game.IsOnline("net|v") {
+				t.Fatal("offline, though #bob still has them")
+			}
+			cheer := func(channel string) bool {
+				return w.Game.StreamEvent(game.StreamEvent{Kind: game.Cheer, Network: "net", Channel: channel, Amount: 100})
+			}
+			if cheer("#ann") {
+				t.Error("still counted as #ann's viewer")
+			}
+			if !cheer("#bob") {
+				t.Error("not counted as #bob's viewer")
+			}
+			h.Presence("#bob").Absent("", "v2", "", presence.Part)
+			if w.Game.IsOnline("net|v") {
+				t.Error("still online after leaving both")
+			}
+		})
+	}
+}

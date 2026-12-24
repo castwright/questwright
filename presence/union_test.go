@@ -119,3 +119,45 @@ func TestUnionFollowLeavingOneChannel(t *testing.T) {
 		eq(t, rec.take(), "absent irc bob "+reason.String())
 	}
 }
+
+// A rename that drops the source the sink heard from last moves the person to
+// one they still have: the same channel if they can. With Follow, it says so.
+func TestUnionRenameDropsTheLastSource(t *testing.T) {
+	for _, follow := range []bool{true, false} {
+		for name, merge := range map[string]bool{"new nick": false, "nick already here": true} {
+			rec := &recSink{}
+			u := NewUnion(rec)
+			u.Follow = follow
+			if merge {
+				u.From("#c").Present("irc", "bobby", "", "#c")
+			}
+			u.From("#a").Present("irc", "bob", "", "#a")
+			u.From("#b").Present("irc", "bob", "", "#b")
+			u.From("chat").Present("irc", "bob", "", "#b")
+			rec.take()
+			u.Rename("irc", "bob", "bobby", "chat")
+			if got := u.Where("irc"); len(got) != 1 || got["irc|bobby"] != "#b" {
+				t.Errorf("%s: Where = %v; want bobby in #b", name, got)
+			}
+			if !follow {
+				eq(t, rec.take())
+				continue
+			}
+			eq(t, rec.take(), "present irc bobby  #b")
+			u.From("#b").Absent("irc", "bobby", "", Part)
+			eq(t, rec.take(), "present irc bobby  #a")
+		}
+	}
+}
+
+// Someone only chat had, renamed to a nick a list has, is where the list says.
+func TestUnionRenameOntoAnother(t *testing.T) {
+	rec := &recSink{}
+	u := NewUnion(rec)
+	u.Follow = true
+	u.From("#c").Present("irc", "bobby", "", "#c")
+	u.From("chat").Present("irc", "bob", "", "#a")
+	rec.take()
+	u.Rename("irc", "bob", "bobby", "chat")
+	eq(t, rec.take(), "present irc bobby  #c")
+}

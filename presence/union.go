@@ -3,6 +3,7 @@ package presence
 import (
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -55,18 +56,41 @@ func (u *Union) Rename(network, oldNick, newNick string, drop ...string) {
 		return
 	}
 	delete(u.held, from)
+	in := h.by[h.last] // where the sink has them
 	for _, d := range drop {
 		delete(h.by, d)
+	}
+	if there := u.held[to]; there != nil {
+		maps.Copy(there.by, h.by)
+		if there.account == "" {
+			there.account = h.account
+		}
+		if _, ok := h.by[h.last]; ok {
+			there.last = h.last
+		}
+		h = there
 	}
 	if len(h.by) == 0 {
 		return
 	}
 	h.nick = newNick
-	if there := u.held[to]; there != nil {
-		maps.Copy(there.by, h.by)
-		return
-	}
 	u.held[to] = h
+	if h.by[h.last] != in {
+		u.moveOn(h, in)
+	}
+}
+
+// moveOn makes the last source one that still has them, preferably in the
+// channel in, and with Follow tells the sink. Caller holds u.mu.
+func (u *Union) moveOn(h *holding, in string) {
+	names := slices.Sorted(maps.Keys(h.by))
+	h.last = names[0]
+	if i := slices.IndexFunc(names, func(s string) bool { return strings.EqualFold(h.by[s], in) }); i >= 0 {
+		h.last = names[i]
+	}
+	if u.Follow {
+		u.sink.Present(h.network, h.nick, h.account, h.by[h.last])
+	}
 }
 
 // Release is a source going away for good, like a channel the world has left:
@@ -108,8 +132,7 @@ func (u *Union) letGo(k, source string) bool {
 		return true
 	}
 	if u.Follow && h.last == source {
-		h.last = slices.Min(slices.Collect(maps.Keys(h.by)))
-		u.sink.Present(h.network, h.nick, h.account, h.by[h.last])
+		u.moveOn(h, "")
 	}
 	return false
 }
