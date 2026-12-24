@@ -237,7 +237,9 @@ func (*Stream) OnAbsent(Hero, presence.AbsentReason) (int64, bool) { return 0, f
 func (*Stream) OnRename(Hero) (int64, bool) { return 0, false }
 
 func (*Stream) Welcome(nick string) string {
-	return "welcome to the grind, " + nick + ". you're level 0 — roll for stats and chat all you like. (!rpg sheet)"
+	names := classNames()
+	return fmt.Sprintf("welcome to the grind, %s! your hero fights and levels by itself while you're here. pick a class: !rpg class %s (or %s).",
+		nick, names[0], strings.Join(names[1:], ", "))
 }
 
 func (*Stream) StatusNote() string { return "keep chatting, it's free." }
