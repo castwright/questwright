@@ -348,7 +348,9 @@ the leaderboard. It updates live.
   and which foes the realm has met. Each has its own link — `#help`, `#hall`,
   `#bestiary` — so you can paste one in chat.
 - **Try the new look** swaps the side-on strip for a view from above: your hero
-  walks the real map, with everyone else who's online around them. It's still
+  walks the real map, with everyone else who's online around them. Their fights
+  play out as battles, and crossed swords over someone else mean there's one to
+  watch. It's still
   being built, so it's off until you press the button. Your browser remembers.
 
 It works on phones, stops moving if your system asks for reduced motion, and

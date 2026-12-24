@@ -377,6 +377,8 @@ func TestBrowser(t *testing.T) {
 		{"pages fit a phone", phoneViewer, browserPagesPhone},
 		{"the new look sticks", phoneViewer, browserLook},
 		{"heroes walk where the game says", "Bob", browserWalk},
+		{"fights are acted out", "Bob", browserFights},
+		{"a replay adds up", "Bob", browserReplay},
 	}
 	// Built here because loginServer sets environment variables, which a
 	// parallel test can't.
@@ -808,5 +810,100 @@ func browserWalk(_ *testing.T, _ *playWorld, b *tab) {
 	const want = "b 2 100,100down 100,100right 105,100right 110,100right 300,300down a"
 	if got := b.must(`window.walked`); got != want {
 		b.t.Errorf("walked %q; want %q", got, want)
+	}
+}
+
+// inLastRoom puts the hero under key in the last room of a dungeon, so the next
+// tick has them fight its lord.
+func (p *playWorld) inLastRoom(t *testing.T, key string) {
+	t.Helper()
+	ctx, st := context.Background(), p.srv.World("default").Store
+	for field, n := range map[string]int64{"dgn": 1, "dmg": 0} { // unhurt: nobody fights while they're down
+		if err := st.HSet(ctx, "rpg:p:"+key, field, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetStr(ctx, "rpg:dgn:"+key, "the Test Cellar"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Your own fight takes over the view, and the page keeps quiet about how it went
+// until you've seen it. Somebody else's is there to watch if you like.
+func browserFights(t *testing.T, pw *playWorld, b *tab) {
+	const fighting = `document.getElementById('scene').getAttribute('aria-label').includes(%q)`
+	pw.live(true)
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.switchLook(tryNew, backOld)
+	g := pw.srv.World("default").Game
+	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "<b>rival</b>", Account: "666", Text: "!rpg"})
+	for deadline := time.Now().Add(pageWait); !g.IsOnline("twitch|666"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the rival never came online")
+		}
+	}
+	g.Tick() // onto the map
+	b.until("the hero on the map", `!document.getElementById('where').innerText.startsWith('Not on')`)
+
+	// The lord has 60 HP and a new hero about 12. It's not close.
+	pw.inLastRoom(t, twitchBob)
+	g.Tick()
+	b.until("the battle", fmt.Sprintf(fighting, "Bob is fighting the lord of the Test Cellar"))
+	told := `(document.getElementById('feed').innerText + document.getElementById('hero').innerText).match(/felled|\b0 of /) !== null`
+	time.Sleep(time.Second) // long enough for the news to have arrived
+	if spoiled := b.must(fmt.Sprintf(`String(%s && %s)`, fmt.Sprintf(fighting, "is fighting"), told)); spoiled != "false" {
+		t.Error("the page said how the fight went before showing it")
+	}
+	b.until("the battle to end", "!"+fmt.Sprintf(fighting, "is fighting"))
+	b.until("the news", told)
+
+	pw.inLastRoom(t, "twitch|666")
+	g.Tick()
+	b.click("looks", "Watch <b>rival</b> fight the lord of the Test Cellar")
+	b.until("the rival's battle", fmt.Sprintf(fighting, "<b>rival</b> is fighting"))
+	b.until("the way back", "!"+fmt.Sprintf(fighting, "is fighting"))
+}
+
+// However long the fight, its replay is short and ends where the fight did; and
+// with less motion it's one still picture, then the map again.
+func browserReplay(t *testing.T, _ *playWorld, b *tab) {
+	b.sees("looks", tryNew)
+	const script = `(async () => {
+		const real = window.matchMedia;
+		window.matchMedia = (q) => (q.includes('reduced-motion') ? { matches: true } : real.call(window, q));
+		const { TopDown } = await import('./static/topdown.js?still'), { loadSprites } = await import('./static/sprites.js'), { script } = await import('./static/battle.js');
+		const fight = (n, last) => {
+			let foe = n * 10, hp = 500;
+			const rounds = Array.from({ length: n }, (_, i) => ({ dealt: 10, taken: 3, hp: hp -= 3, foe_hp: foe -= 10 }));
+			rounds[n - 1].foe_hp = last;
+			return { key: 'a', name: 'A', foe: 'something new', biome: 'nowhere', hp: 500, max_hp: 500, foe_hp: n * 10, result: last ? 'fled' : 'won', rounds };
+		};
+		const bad = [];
+		for (const n of [1, 2, 3, 4, 5, 9, 29, 30]) for (const last of [0, 5]) {
+			const f = fight(n, last), s = script(f), end = s.beats.at(-1);
+			const sum = (who) => s.beats.filter((x) => x.who === who).reduce((t, x) => t + x.n, 0);
+			if (s.over > 8.01) bad.push(n + ' rounds take ' + s.over);
+			if (end.hp !== 500 - n * 3 || end.foe !== last || sum('hero') !== n * 10 || sum('foe') !== n * 3) bad.push(n + ' rounds end wrong');
+			if (!last && end.who !== 'hero') bad.push('a fallen foe hit back');
+		}
+		const c = document.createElement('canvas');
+		c.width = c.height = 200;
+		document.body.append(c);
+		const v = new TopDown(c, await loadSprites('topdown'), { towns: [], size: 500 });
+		v.set({ weather: 'clear', lead: { key: 'a', name: 'A', class: 'bard', pet: 'imp', online: true, hp: 5, x: 9, y: 9 }, party: [] });
+		v.fight(fight(3, 0));
+		if (!v.busy || v.battle.t < v.battle.s.end) bad.push('it moves');
+		const t0 = performance.now();
+		while (v.busy && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 50));
+		if (v.busy) bad.push('it never ends');
+		v.stop();
+		c.remove();
+		window.replayed = bad.join('; ') || 'fine';
+	})().catch((e) => { window.replayed = String(e.stack || e); })`
+	b.must(script + `, ''`)
+	b.until("the replays", `!!window.replayed`)
+	if got := b.must(`window.replayed`); got != "fine" {
+		t.Error(got)
 	}
 }

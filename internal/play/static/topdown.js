@@ -2,12 +2,14 @@
 // on someone else's when you haven't got one. It takes the same calls as Scene,
 // plus moves() once a tick. The server decides where everyone is. This only
 // walks them there.
+import { Battle } from './battle.js';
 import { Terrain, TILE, CHUNK_PX, hash } from './terrain.js';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const JUMP = 60; // tiles: further than this in a tick isn't walking
 const STEP = [0, 1, 0, 2]; // the walk cycle, as sprite frames
 const SHADOW = '#0c161455';
+const STALE = 20; // seconds after which a fight is old news
 const FLAT = new Set(['prop/flower', 'prop/reeds']); // too low to throw a shadow
 
 export class TopDown {
@@ -23,23 +25,99 @@ export class TopDown {
     this.follow = null;
     this.labels = [];
     this.floats = [];
+    this.queue = []; // fights to act out next
+    this.battle = null;
+    this.onchange = () => {}; // a battle began or ended, or there's a new one to watch
     this.t = 0;
     this.drops = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.7 + Math.random() * 0.6 }));
     this.watcher = new ResizeObserver(() => { this.resize(); this.draw(); });
     this.watcher.observe(canvas);
+    this.click = (e) => this.press(e);
+    canvas.addEventListener('click', this.click);
+    this.hide = () => { if (document.hidden) this.skip(); };
+    document.addEventListener('visibilitychange', this.hide);
     this.resize();
     let prev = performance.now();
     const loop = (now) => { // the browser stops calling this in a hidden tab
       if (this.stopped) return;
       const dt = Math.min(0.1, (now - prev) / 1000);
       prev = now;
-      if (!still.matches || this.floats.length) this.step(dt);
+      if (!still.matches || this.floats.length || this.battle) this.step(dt);
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }
 
-  stop() { this.stopped = true; this.watcher.disconnect(); }
+  stop() {
+    this.stopped = true;
+    this.watcher.disconnect();
+    this.canvas.removeEventListener('click', this.click);
+    document.removeEventListener('visibilitychange', this.hide);
+  }
+
+  // ---- fights ----
+
+  // busy says a fight of the hero you're following is being acted out, or about
+  // to be. Until it's done, the page shouldn't say how it went.
+  get busy() { return !!this.battle && this.battle.f.key === this.follow || this.queue.length > 0; }
+
+  // fight takes one the game just settled. The followed hero's take over the
+  // view; anyone else's is a mark over their head, to press.
+  fight(f) {
+    if (document.hidden) return;
+    if (f.key === this.follow) {
+      this.queue = [...this.queue.slice(-1), { f, at: this.clock() }];
+      if (this.battle && this.battle.f.key !== f.key) this.battle = null;
+      this.next();
+      return;
+    }
+    const p = this.people.get(f.key);
+    if (p) p.mark = { f, at: this.clock() };
+    this.onchange();
+    setTimeout(() => { if (!this.stopped) this.onchange(); }, STALE * 1000 + 100); // too late to watch by then
+    if (still.matches && !this.battle) this.draw();
+  }
+
+  clock() { return performance.now() / 1000; }
+
+  watchable() {
+    const fresh = [...this.people.values()].filter((p) => p.mark && p.key !== this.follow && this.clock() - p.mark.at < STALE);
+    return fresh.sort((a, b) => b.mark.at - a.mark.at).map((p) => p.mark.f);
+  }
+
+  watch(f) {
+    if (this.busy) return;
+    const p = this.people.get(f.key);
+    if (p) p.mark = null;
+    this.begin(f);
+  }
+
+  begin(f) {
+    const p = this.people.get(f.key);
+    this.battle = new Battle(this.sprites, f, { cls: p?.cls, pet: p?.pet }, still.matches);
+    this.onchange();
+  }
+
+  next() {
+    if (this.battle) return;
+    this.queue = this.queue.filter((q) => this.clock() - q.at < STALE);
+    const q = this.queue.shift();
+    if (q) this.begin(q.f);
+    else this.onchange();
+  }
+
+  // skip drops whatever is playing or waiting to.
+  skip() {
+    this.battle = null;
+    this.queue = [];
+    this.onchange();
+  }
+
+  press(e) {
+    const box = this.canvas.getBoundingClientRect(), x = (e.clientX - box.left) / this.scale, y = (e.clientY - box.top) / this.scale;
+    const hit = this.battle ? null : this.marks?.find((m) => Math.abs(m.x - x) < 16 && Math.abs(m.y - y) < 22);
+    if (hit) this.watch(hit.f);
+  }
 
   resize() {
     const { clientWidth: cw, clientHeight: ch } = this.canvas;
@@ -101,13 +179,19 @@ export class TopDown {
     this.t += dt;
     for (const f of this.floats) f.age += dt;
     this.floats = this.floats.filter((f) => f.age < 3);
+    if (this.battle) {
+      this.battle.step(dt);
+      if (this.battle.over) { this.battle = null; this.next(); }
+    }
     this.draw();
   }
 
   draw() {
     this.labels.length = 0;
     this.g.imageSmoothingEnabled = false;
-    this.map();
+    this.marks = [];
+    if (this.battle) this.battle.draw(this);
+    else this.map();
     this.present();
   }
 
@@ -170,6 +254,11 @@ export class TopDown {
       g.globalAlpha = 1;
     } });
     this.label(p.name, x, y - 32, mine ? '#ffd98a' : '#ffffff', 80, mine ? 15 : 12, mine ? 0 : 1);
+    if (p.mark && this.clock() - p.mark.at < STALE) {
+      const my2 = y - 50 - (still.matches ? 0 : Math.round(Math.abs(Math.sin(t * 4)) * 3));
+      this.marks.push({ x, y: y - 24, f: p.mark.f });
+      things.push({ y: 1e6, draw: () => sprites.draw(g, 'fight', x - 8, my2 + 8) });
+    }
     if (away) this.label('z', x + 12 + Math.sin(t * 2), y - 24 - (t * 3) % 6, '#ffffff', 20, 14);
   }
 
