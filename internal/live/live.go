@@ -237,6 +237,45 @@ type onlineData struct {
 	Key    string `json:"key"` // a heroID
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
+	game.Figure
+}
+
+func (a *API) online(ctx context.Context, key string, on bool) onlineData {
+	f, _ := game.ReadFigure(ctx, a.c.Store, key)
+	return onlineData{Key: a.heroID(ctx, key), Name: game.HeroName(ctx, a.c.Store, key), Online: on, Figure: f}
+}
+
+// movesData is where everyone online stands after a tick.
+type movesData struct {
+	Secs   float64 `json:"secs"` // until the next one, if all's well
+	Heroes []place `json:"heroes"`
+}
+
+type place struct {
+	Key string `json:"key"` // a heroID
+	X   int    `json:"x"`
+	Y   int    `json:"y"`
+}
+
+// moves tells every open stream where the online heroes are. With none open it
+// reads nothing.
+func (a *API) moves(ctx context.Context) {
+	a.mu.Lock()
+	watched := len(a.subs) > 0
+	a.mu.Unlock()
+	if !watched {
+		return
+	}
+	out := movesData{Secs: a.c.Game.Interval().Seconds(), Heroes: []place{}}
+	for _, key := range a.c.Game.Online() {
+		if len(out.Heroes) == mapLimit {
+			break
+		}
+		if x, y, ok := game.ReadPlace(ctx, a.c.Store, key); ok {
+			out.Heroes = append(out.Heroes, place{Key: a.heroID(ctx, key), X: x, Y: y})
+		}
+	}
+	a.passing("moves", out)
 }
 
 func (a *API) handle(ctx context.Context, e game.Event) {
@@ -250,7 +289,9 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		boss, _ := game.ReadWorldBoss(ctx, a.c.Store)
 		a.public("boss", boss)
 	case game.EventOnline, game.EventOffline:
-		a.public("online", onlineData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Online: e.Kind == game.EventOnline})
+		a.public("online", a.online(ctx, e.Hero, e.Kind == game.EventOnline))
+	case game.EventMoves:
+		a.moves(ctx)
 	case game.EventHero:
 		a.private(ctx, e.Hero)
 	}
@@ -278,6 +319,20 @@ func (a *API) public(event string, v any) {
 	}
 	for s := range a.subs {
 		a.send(s, f)
+	}
+}
+
+// passing sends what only matters while it happens to every stream. It takes no
+// number of its own and isn't kept: whoever missed it isn't told later.
+func (a *API) passing(event string, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for s := range a.subs {
+		a.send(s, frame{id: a.seq, event: event, data: data})
 	}
 }
 
@@ -550,7 +605,7 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 	}
 	out := worldView{Map: m, LastID: last, Online: []onlineData{}}
 	for _, k := range a.c.Game.Online() {
-		out.Online = append(out.Online, onlineData{Key: a.heroID(ctx, k), Name: game.HeroName(ctx, a.c.Store, k), Online: true})
+		out.Online = append(out.Online, a.online(ctx, k, true))
 	}
 	out.Boss, _ = game.ReadWorldBoss(ctx, a.c.Store)
 	out.Quest, _ = game.ReadQuest(ctx, a.c.Store)

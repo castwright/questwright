@@ -1164,6 +1164,7 @@ func (m *Manager) Tick() {
 	for _, p := range roster { // every online sheet moved this tick
 		m.publish(Event{Kind: EventHero, Hero: p.key})
 	}
+	m.publish(Event{Kind: EventMoves})
 }
 
 // advance takes secs off a hero's time to level. When that runs out they gain a

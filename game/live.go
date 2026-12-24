@@ -19,6 +19,7 @@ const (
 	EventBoss    = "boss"    // the world boss changed: spawned, took damage, fell or left
 	EventOnline  = "online"  // a hero came online (Hero)
 	EventOffline = "offline" // a hero went offline (Hero)
+	EventMoves   = "moves"   // a tick is over: anyone online may have moved
 	EventHero    = "hero"    // a hero's sheet changed (Hero); private to that hero's viewer
 )
 
