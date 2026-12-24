@@ -4,13 +4,14 @@
 import { Battle } from './battle.js';
 import { Raid } from './raid.js';
 import { Visit, worthwhile } from './rooms.js';
-import { Terrain, TILE, CHUNK_PX, hash } from './terrain.js';
+import { Terrain, TILE, CHUNK_PX, DEEP, hash } from './terrain.js';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const JUMP = 60; // tiles: further than this in a tick isn't walking
 const STEP = [0, 1, 0, 2]; // the walk cycle, as sprite frames
 const SHADOW = '#0c161455';
 const STALE = 20; // seconds after which a fight is old news
+const ROW = 3; // tiles from land: any further out and heroes take a boat
 const FLAT = new Set(['prop/flower', 'prop/reeds']); // too low to throw a shadow
 
 export class TopDown {
@@ -223,7 +224,10 @@ export class TopDown {
     const cx = Math.round(ex * TILE + 8 - w / 2), cy = Math.round(ey * TILE + 4 - h / 2);
 
     const sea = still.matches ? 0 : Math.floor(t * 3) % 4;
-    for (let y = -(((cy % 32) + 32) % 32); y < h; y += 32) for (let x = -(((cx % 32) + 32) % 32); x < w; x += 32) sprites.draw(g, 'ground/water', x, y + 32, 0, sea);
+    for (let row = Math.floor(cy / 32); row * 32 < cy + h; row++) { // each row shifted, so the waves don't line up
+      const off = cx + Math.floor(hash(row, 0, 53) * 32);
+      for (let x = -(((off % 32) + 32) % 32); x < w; x += 32) sprites.draw(g, 'ground/water', x, row * 32 - cy + 32, 0, (sea + row & 3));
+    }
     const x0 = Math.floor(cx / CHUNK_PX), x1 = Math.floor((cx + w) / CHUNK_PX), y0 = Math.floor(cy / CHUNK_PX), y1 = Math.floor((cy + h) / CHUNK_PX);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g.drawImage(land.chunk(x, y), x * CHUNK_PX - cx, y * CHUNK_PX - cy);
     ahead: for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) if (!land.has(x, y)) { land.chunk(x, y); break ahead; } // one a frame, before it's needed
@@ -237,10 +241,12 @@ export class TopDown {
         if (!name) continue;
         const built = land.built.has(`${x},${y}`), s = sprites.get(name);
         const px = x * TILE + 8 + (built ? 0 : (hash(x, y, 51) - 0.5) * 7) - cx, py = y * TILE + 14 + (built ? 0 : (hash(x, y, 52) - 0.5) * 5) - cy;
-        things.push({ y: py, draw: () => { if (!FLAT.has(name)) this.shadow(px, py, s.w); g.globalAlpha = hides(px, py, s) ? 0.45 : 1; sprites.draw(g, name, px - s.w / 2, py + 1); g.globalAlpha = 1; } });
+        const afloat = land.cell(x, y).ground === 'water';
+        things.push({ y: py, draw: () => { if (afloat) this.foam(px, py, s.w); else if (!FLAT.has(name)) this.shadow(px, py, s.w); g.globalAlpha = hides(px, py, s) ? 0.45 : 1; sprites.draw(g, name, px - s.w / 2, py + 1); g.globalAlpha = 1; } });
       }
     }
     for (const p of this.people.values()) this.person(p, cx, cy, things);
+    if (!still.matches) this.sea(cx, cy, things);
     things.sort((a, b) => a.y - b.y);
     for (const o of things) o.draw();
 
@@ -253,24 +259,104 @@ export class TopDown {
     for (const f of this.floats) this.label(f.text, w / 2, h / 2 - 44 - f.age * 6, '#ffe28a', 160, 20);
   }
 
+  // each calls fn for every square of the map in view, size tiles a side.
+  each(size, cx, cy, fn) {
+    const s = size * TILE;
+    for (let y = Math.floor(cy / s); y * s < cy + this.h; y++) for (let x = Math.floor(cx / s); x * s < cx + this.w; x++) fn(x, y);
+  }
+
+  // sea is what moves on open water: crests, fish, gulls and whales. When and
+  // where comes from the clock and fixed noise, so there's nothing to keep.
+  sea(cx, cy, things) {
+    const { g, land, sprites, t } = this;
+    // turn is one square's go at something that lasts secs and comes round every
+    // so often: how far through it is and its tile, somewhere new each time.
+    const turn = (x, y, size, every, secs, seed, deep) => {
+      const at = t / every + hash(x, y, seed), n = Math.floor(at), f = (at - n) * every / secs;
+      if (f >= 1) return null;
+      const mx = x * size + Math.floor(hash(x, y, seed + n * 7) * size), my = y * size + Math.floor(hash(x, y, seed + n * 7 + 1) * size);
+      return land.depth(mx, my) >= deep && !land.prop(mx, my) ? { f, x: mx * TILE + 8 - cx, y: my * TILE + 8 - cy, left: hash(x, y, seed + n) < 0.5 } : null;
+    };
+    this.each(4, cx, cy, (x, y) => {
+      const c = turn(x, y, 4, 4.5, 2.6, 81, 2);
+      if (!c) return;
+      const wide = Math.round(Math.sin(c.f * Math.PI) * 9), at = Math.round(c.x + c.f * 6);
+      g.fillStyle = '#d4f0ec';
+      g.fillRect(at - wide, c.y, wide * 2, 1);
+      g.fillStyle = '#8ccce0';
+      g.fillRect(at - wide - 2, c.y + 1, wide * 2 + 1, 1);
+    });
+    this.each(11, cx, cy, (x, y) => {
+      const c = turn(x, y, 11, 11, 1.1, 83, 2);
+      if (!c) return;
+      const go = (c.f - 0.5) * 22 * (c.left ? -1 : 1), up = Math.sin(c.f * Math.PI) * 13;
+      things.push({ y: c.y, draw: () => {
+        g.fillStyle = '#d4f0ec';
+        for (const side of [-1, 1]) if (side < 0 ? c.f < 0.4 : c.f > 0.7) g.fillRect(Math.round(c.x + side * 11 * (c.left ? -1 : 1)) - 4, c.y, 8, 1);
+        this.figure('sea/fish', Math.round(c.x + go), Math.round(c.y - up), !c.left, c.f < 0.5 ? 0 : 1, 0);
+      } });
+    });
+    this.each(26, cx, cy, (x, y) => {
+      const c = turn(x, y, 26, 47, 5, 87, DEEP);
+      if (!c) return;
+      const tail = c.f > 0.6, f = tail ? (c.f - 0.6) / 0.4 : c.f / 0.6, sunk = Math.round((1 - Math.sin(f * Math.PI)) * 23);
+      things.push({ y: c.y, draw: () => {
+        this.figure('sea/whale', c.x, c.y, !c.left, tail ? 1 : 0, Math.max(1, sunk));
+        if (tail || f < 0.35 || f > 0.75) return;
+        g.fillStyle = '#e8f8f4';
+        for (let i = 0; i < 9; i++) g.fillRect(Math.round(c.x + (hash(i, Math.floor(t * 8)) - 0.5) * 12), c.y - 22 + sunk - (i * 2), 2, 2);
+      } });
+    });
+    this.each(30, cx, cy, (x, y) => {
+      const mx = x * 30 + 8 + Math.floor(hash(x, y, 91) * 14), my = y * 30 + 8 + Math.floor(hash(x, y, 92) * 14), a = t * 0.35 + hash(x, y, 93) * 6;
+      if (land.depth(mx, my) < 2) return;
+      const gx = Math.round(mx * TILE - cx + Math.cos(a) * 90), gy = Math.round(my * TILE - cy + Math.sin(a) * 50);
+      things.push({ y: 1e5, draw: () => { this.shadow(gx, gy + 34, 12); this.figure('sea/gull', gx, gy, Math.sin(a) < 0, Math.sin(t * 0.7 + mx) > 0.2 ? 0 : Math.floor(t * 5) % 2, 0); } });
+    });
+  }
+
+  // foam is the water breaking around something that stands in it.
+  foam(x, y, wide) {
+    const { g } = this, half = Math.floor(wide / 2) + (still.matches ? 0 : Math.floor(this.t * 1.5 + x) % 2);
+    g.fillStyle = '#d4f0ec';
+    g.fillRect(Math.round(x) - half, Math.round(y) - 1, half * 2, 3);
+    g.fillRect(Math.round(x) - half + 3, Math.round(y) + 2, half * 2 - 6, 1);
+  }
+
+  // boat draws a hero rowing: the far side, them, then the near side.
+  boat(p, x, y, walk) {
+    const { g, sprites, t } = this, side = p.dir === 'left' || p.dir === 'right', name = side ? 'boat/side' : 'boat/end', s = sprites.get(name);
+    const bob = still.matches ? 0 : Math.round(Math.sin(t * 2.2 + x)), oars = walk ? Math.floor(t * 2.5) % 2 : 0, bottom = y + 6 + bob;
+    g.fillStyle = '#d4f0ec';
+    if (walk) for (let i = 1; i < 4; i++) {
+      const back = { left: [i * 7 + 14, 0], right: [-i * 7 - 14, 0], up: [0, i * 4 + 3], down: [0, -i * 4 - 14] }[p.dir], half = 9 - i * 2;
+      if (side) { g.fillRect(x + back[0] - half, y + 3 - i, half * 2, 1); g.fillRect(x + back[0] - half, y + 4 + i, half * 2, 1); } else g.fillRect(x - half - i * 2, y + 3 + back[1], half * 2 + i * 4, 1);
+    }
+    g.fillRect(x - (side ? 18 : 10), y + 5, side ? 36 : 20, 2);
+    this.figure(name, x, bottom, p.dir === 'right', oars * 2, 0);
+    this.figure(this.walker(p.cls, p.dir), x, bottom - s.h + 20, p.dir === 'right', 0, 0);
+    this.figure(name, x, bottom, p.dir === 'right', oars * 2 + 1, 0);
+  }
+
   person(p, cx, cy, things) {
     const { g, w, h, sprites, t } = this, { lead } = this.state;
     const [mx, my] = this.where(p), x = Math.round(mx * TILE + 8 - cx), y = Math.round(my * TILE + 12 - cy);
     if (x < -40 || x > w + 40 || y < -10 || y > h + 50) { p.dog = null; return; }
     const mine = p.key === lead?.key, down = mine && lead.hp === 0, away = mine && !lead.online;
     if (mine && lead.dungeon) return this.label(p.name, w / 2, h / 2 - 28, '#ffd98a', 90, 15);
-    const wet = this.land.cell(Math.round(mx), Math.round(my)).ground === 'water', walk = this.walking(p);
+    const deep = this.land.depth(Math.round(mx), Math.round(my)), wet = deep > 0, rows = deep >= ROW, walk = this.walking(p);
     if (p.pet && !down) {
-      const back = { left: [18, 0], right: [-18, 0], up: [-13, 6], down: [13, -6] }[p.dir];
+      const back = { left: [18, 0], right: [-18, 0], up: [-13, 6], down: [13, -6] }[p.dir].map((v) => (rows ? v * 2 : v));
       const goal = [mx * TILE + back[0], my * TILE + back[1]], k = still.matches || !p.dog ? 1 : Math.min(1, (this.dt || 0) * 5);
       p.dog = p.dog ? [p.dog[0] + (goal[0] - p.dog[0]) * k, p.dog[1] + (goal[1] - p.dog[1]) * k] : goal;
       const dx = Math.round(p.dog[0] + 8 - cx), dy = Math.round(p.dog[1] + 12 - cy);
-      things.push({ y: dy, draw: () => { this.shadow(dx, dy, 18); this.figure(`pet/${p.pet}`, dx, dy, p.dir === 'right', walk ? Math.floor(t * 6) % 2 : 0, wet ? 4 : 0); } });
+      things.push({ y: dy, draw: () => { if (!wet) this.shadow(dx, dy, 18); this.figure(`pet/${p.pet}`, dx, dy, p.dir === 'right', walk ? Math.floor(t * 6) % 2 : 0, wet ? 4 : 0); } });
     }
     things.push({ y: y + 0.5, draw: () => {
       g.globalAlpha = away ? 0.6 : 1;
       if (!wet) this.shadow(x, y, 20);
-      if (down) this.figure('grave', x, y, false, 0, 0);
+      if (rows && !down) this.boat(p, x, y, walk);
+      else if (down) this.figure('grave', x, y, false, 0, 0);
       else this.figure(this.walker(p.cls, p.dir), x, y, p.dir === 'right', walk ? STEP[Math.floor(t * 6) % 4] : 0, wet ? 9 : 0);
       g.globalAlpha = 1;
     } });

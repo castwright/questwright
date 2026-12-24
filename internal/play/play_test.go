@@ -178,7 +178,7 @@ func TestManifestCoversTheGame(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	need := map[string]int{"grave": 1, "cave": 1, "fight": 1, "ground/water": 4, "ground/road": 3, "ground/plaza": 3}
+	need := map[string]int{"grave": 1, "cave": 1, "fight": 1, "ground/water": 4, "prop/skerry": 1, "prop/wreck": 1, "sea/fish": 2, "sea/gull": 2, "sea/whale": 2, "boat/side": 4, "boat/end": 4, "ground/road": 3, "ground/plaza": 3}
 	classes := []string{"adventurer"}
 	for _, c := range game.Classes() {
 		classes = append(classes, c.Name)

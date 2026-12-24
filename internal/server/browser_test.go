@@ -381,6 +381,7 @@ func TestBrowser(t *testing.T) {
 		{"pages fit a phone", phoneViewer, browserPagesPhone},
 		{"the map fits a phone", phoneViewer, browserMap},
 		{"heroes walk where the game says", "Bob", browserWalk},
+		{"the sea has things in it", "Bob", browserSea},
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
 		{"dungeons and towns have scenes", "Bob", browserScenes},
@@ -803,6 +804,49 @@ func browserWalk(_ *testing.T, _ *playWorld, b *tab) {
 	const want = "b 2 100,100down 100,100right 105,100right 110,100right 300,300down a"
 	if got := b.must(`window.walked`); got != want {
 		b.t.Errorf("walked %q; want %q", got, want)
+	}
+}
+
+// There's something to see on open water, it's the same for everyone, and a hero
+// out there has a boat. By the shore they wade.
+func browserSea(_ *testing.T, _ *playWorld, b *tab) {
+	b.scenery()
+	b.must(`(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { Terrain, DEEP } = await import('./static/terrain.js');
+		const sprites = await loadSprites(), { map } = await (await fetch('api/world')).json(), land = new Terrain(sprites, map), again = new Terrain(sprites, map), bad = [], seen = new Set();
+		let shore = null, open = null;
+		for (let y = 300; y < 500; y++) for (let x = 0; x < 200; x++) {
+			const c = land.cell(x, y), d = land.depth(x, y), wet = c.ground === 'water';
+			if (wet !== d > 0) bad.push('depth ' + d + ' on ' + c.ground);
+			if (wet && c.prop) seen.add(c.prop);
+			if (c.reef) seen.add('reef');
+			if (d === 1) shore ??= [x, y];
+			if (d === DEEP && x > 20) open ??= [x, y]; // 0 is off the map
+		}
+		for (let y = 499; y >= 300; y -= 7) for (let x = 199; x >= 0; x -= 3) if (again.cell(x, y).ground !== land.cell(x, y).ground || again.cell(x, y).prop !== land.cell(x, y).prop) bad.push('changes with the way you came');
+		for (const s of ['reef', 'prop/skerry', 'prop/wreck']) if (!seen.has(s)) bad.push('no ' + s);
+		const c = document.createElement('canvas');
+		c.style.cssText = 'width:600px;height:400px';
+		document.body.append(c);
+		const v = new TopDown(c, sprites, map), drawn = [], figure = v.figure;
+		v.stop();
+		v.resize();
+		v.figure = (name, ...rest) => { drawn.push(name); figure.call(v, name, ...rest); };
+		for (const [where, at, rows] of [['by the shore', shore, false], ['out at sea', open, true]]) {
+			v.set({ weather: 'clear', lead: { key: where, name: 'A', class: 'bard', online: true, hp: 5, x: at[0], y: at[1] }, party: [] });
+			drawn.length = 0;
+			v.step(0.1);
+			if (drawn.some((n) => n.startsWith('boat/')) !== rows || !drawn.includes('walk/bard/down')) bad.push(where + ': ' + drawn);
+		}
+		drawn.length = 0;
+		for (let i = 0; i < 600; i++) v.step(0.1);
+		for (const n of ['sea/fish', 'sea/gull']) if (!drawn.includes(n)) bad.push('a minute at sea and no ' + n);
+		c.remove();
+		window.sailed = [...new Set(bad)].join('; ') || 'fine';
+	})().catch((e) => { window.sailed = String(e.stack || e); }), ''`)
+	b.until("the trip to sea", `!!window.sailed`)
+	if got := b.must(`window.sailed`); got != "fine" {
+		b.t.Error(got)
 	}
 }
 
