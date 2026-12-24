@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/oauth2"
 
@@ -275,8 +276,14 @@ func (s *Service) providerTypes() []string {
 }
 
 // localPath keeps ?next on this site: a path, never a scheme or another host.
+// Browsers drop control characters from an address and read \ as /, so either
+// could turn a path into a host. No page here has them in its path.
 func localPath(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
+	odd := func(r rune) bool { return r == '\\' || unicode.IsControl(r) }
+	if !strings.HasPrefix(next, "/") || strings.ContainsFunc(next, odd) {
+		return "/login"
+	}
+	if p, _, _ := strings.Cut(next, "?"); strings.Contains(p, "//") { // "/.//host" too, once the dots are gone
 		return "/login"
 	}
 	return next
