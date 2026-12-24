@@ -17,7 +17,7 @@ import (
 // unseen beasts for years. The collection log does the same for loot rarity.
 //
 // Two hashes per character — species → kills, rarity → finds — plus a realm-wide
-// species tally the dashboard renders as a field guide.
+// species tally the play page renders as a field guide.
 
 func bestiaryKey(player string) string   { return "rpg:bt:" + player }
 func realmBestiaryKey() string           { return "rpg:bt:realm" }
@@ -103,7 +103,7 @@ func (m *Manager) charBestiary(ctx context.Context, key string) (seen, total int
 	return seen, len(speciesNames())
 }
 
-// BestiaryProgress reports a character's species progress for the dashboard.
+// BestiaryProgress reports a character's species progress for their sheet.
 func BestiaryProgress(ctx context.Context, store store.Store, key string) (seen, total int) {
 	counts, _ := store.HGetAll(ctx, bestiaryKey(key))
 	for _, n := range speciesNames() {

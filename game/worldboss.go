@@ -11,7 +11,7 @@ import (
 // shared HP pool and a time limit, and every online idler automatically chips
 // damage at it each tick. Slay it before the deadline and all participants share
 // the spoils; let it run out and it departs. State is persisted (like a quest) so
-// it survives a restart, and the dashboard shows a live HP bar. The single
+// it survives a restart, and the play page shows a live HP bar. The single
 // IdleRPG game bot drives it — damage is applied once per tick from its roster.
 
 const (
@@ -34,7 +34,7 @@ var worldBosses = []string{
 
 func bossKey() string { return "rpg:wboss" }
 
-// WorldBossView is the dashboard's read-only view of an active raid.
+// WorldBossView is a read-only view of an active raid.
 type WorldBossView struct {
 	Name    string `json:"name"`
 	HP      int64  `json:"hp"`

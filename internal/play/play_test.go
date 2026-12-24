@@ -104,23 +104,15 @@ func TestClientKeepsToThePolicy(t *testing.T) {
 	}
 }
 
-// The old dashboard is going away (#68), so nothing here may lean on it. The
-// footer's pages live in the client instead.
-func TestStandsAlone(t *testing.T) {
+// Every page the footer links to is there, and so is a word for browsers
+// without JavaScript.
+func TestFooterPages(t *testing.T) {
 	read := func(f string) string {
 		data, err := fs.ReadFile(embedded, f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(data)
-	}
-	for _, glob := range []string{"static/*.html", "static/*.js"} {
-		files, _ := fs.Glob(embedded, glob)
-		for _, f := range files {
-			if strings.Contains(read(f), "classic/") {
-				t.Errorf("%s links to the old dashboard", f)
-			}
-		}
 	}
 	page, script := read("static/index.html"), read("static/pages.js")
 	for _, name := range []string{"help", "hall", "bestiary"} {

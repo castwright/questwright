@@ -107,17 +107,20 @@ func hubOf(t *testing.T, f *fakeAdapter) adapter.Hub {
 	}
 }
 
-func dashboard(t *testing.T, srv *Server, world string) string {
+// publicView is what a world tells anyone who asks: its leaderboard, who's
+// online, the map and the feed.
+func publicView(t *testing.T, srv *Server, world string) string {
 	t.Helper()
-	ts := httptest.NewServer(srv.Handler())
-	defer ts.Close()
-	resp, err := http.Get(ts.URL + "/w/" + world + "/classic/")
-	if err != nil {
-		t.Fatal(err)
+	var out strings.Builder
+	for _, path := range []string{"boards", "world"} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/w/"+world+"/api/"+path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s's %s = %d", world, path, rec.Code)
+		}
+		out.WriteString(rec.Body.String())
 	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return string(b)
+	return out.String()
 }
 
 // Two worlds on two channels of one network: each line lands in its own
@@ -143,7 +146,7 @@ func TestAdapterRoutesByChannel(t *testing.T) {
 	waitFor(t, "alice's welcome on #a", func() bool { return strings.Contains(fake.saidTo("#a"), "net #a") })
 	waitFor(t, "bob's welcome on #b", func() bool { return fake.saidTo("#b") != "" })
 
-	def, other := dashboard(t, srv, "default"), dashboard(t, srv, "other")
+	def, other := publicView(t, srv, "default"), publicView(t, srv, "other")
 	if !strings.Contains(def, "alice") || strings.Contains(def, "bob") {
 		t.Errorf("world default should have alice only")
 	}
