@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
 
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/login"
@@ -101,6 +102,18 @@ func (s *Server) grant(ctx context.Context, adapter, key string) (oauth2.TokenSo
 		Endpoint: oauth2.Endpoint{AuthURL: p.Endpoint.AuthURL, TokenURL: p.Endpoint.TokenURL},
 	}
 	return s.vault.TokenSource(ctx, cfg, key)
+}
+
+// AppToken is good for the app alone, so nobody has to connect anything for it.
+func (h *hub) AppToken(ctx context.Context) (oauth2.TokenSource, error) {
+	p, ok := h.s.providers[h.name]
+	if !ok {
+		return nil, fmt.Errorf("adapter %s: no OAuth provider configured under connections.providers", h.name)
+	}
+	cfg := clientcredentials.Config{
+		ClientID: p.ClientID, ClientSecret: p.ClientSecret, TokenURL: p.Endpoint.TokenURL, AuthStyle: oauth2.AuthStyleInParams,
+	}
+	return cfg.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Timeout: 10 * time.Second})), nil
 }
 
 func (h *hub) BotGrant(ctx context.Context) (oauth2.TokenSource, error) {

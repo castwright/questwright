@@ -83,6 +83,9 @@ connections:
 		"message": map[string]string{"text": "!rpg"},
 	})
 	waitFor(t, "the welcome in Twitch chat", func() bool { return strings.Contains(f.sentLines(), "100 900 welcome to the grind, viewer") })
+	if !strings.Contains(f.badgedLines(), "welcome to the grind") {
+		t.Error("the welcome went out without the app's own token, so with no Chat Bot badge")
+	}
 
 	events := f.sessionOf("streamer-token")
 	f.notify(events, "e1", "channel.raid", map[string]any{"from_broadcaster_user_id": "77", "from_broadcaster_user_login": "raider", "viewers": 25})
