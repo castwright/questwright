@@ -561,3 +561,43 @@ func TestDropEndsOneHerosStreams(t *testing.T) {
 	r.api.enqueue(game.Event{Kind: game.EventFeed, Text: "still here"})
 	waitForText(t, bob, "feed", "still here", 2*time.Second)
 }
+
+// Everyone hears about a fight as it happens, under the hero's public name, and
+// nobody gets an old one on resume.
+func TestStreamFight(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	r.api.mu.Lock()
+	before := r.api.seq
+	r.api.mu.Unlock()
+	r.api.enqueue(game.Event{Kind: game.EventFight, Hero: "net|alice", Fight: &game.Fight{
+		Foe: "a goblin", HP: 10, MaxHP: 10, FoeHP: 7, Result: game.FightWon,
+		Rounds: []game.Round{{Dealt: 7, HP: 10}},
+	}})
+	f := waitFor(t, frames, "fight", 2*time.Second)
+	var got struct {
+		Key, Name, Foe, Result string
+		Rounds                 []game.Round
+	}
+	if err := json.Unmarshal([]byte(f.data), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Key != r.id("net|alice") || got.Name != "alice" || got.Foe != "a goblin" || got.Result != "won" || len(got.Rounds) != 1 {
+		t.Errorf("fight = %s", f.data)
+	}
+	if strings.Contains(f.data, "net|alice") {
+		t.Error("the hero's key is private")
+	}
+	r.api.mu.Lock()
+	defer r.api.mu.Unlock()
+	if r.api.seq != before || f.id != before {
+		t.Errorf("a fight took number %d; it should pass at %d", f.id, before)
+	}
+	for _, k := range r.api.ring {
+		if k.event == "fight" {
+			t.Error("a fight was kept for resume")
+		}
+	}
+}

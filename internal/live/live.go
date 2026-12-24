@@ -239,6 +239,12 @@ type onlineData struct {
 	Online bool   `json:"online"`
 }
 
+type fightData struct {
+	Key  string `json:"key"` // a heroID
+	Name string `json:"name"`
+	*game.Fight
+}
+
 func (a *API) handle(ctx context.Context, e game.Event) {
 	switch e.Kind {
 	case game.EventFeed:
@@ -253,6 +259,8 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		a.public("online", onlineData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Online: e.Kind == game.EventOnline})
 	case game.EventHero:
 		a.private(ctx, e.Hero)
+	case game.EventFight:
+		a.passing("fight", fightData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Fight: e.Fight})
 	}
 }
 
@@ -278,6 +286,20 @@ func (a *API) public(event string, v any) {
 	}
 	for s := range a.subs {
 		a.send(s, f)
+	}
+}
+
+// passing sends what only matters while it happens to every stream. It takes no
+// number of its own and isn't kept: whoever missed it isn't told later.
+func (a *API) passing(event string, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for s := range a.subs {
+		a.send(s, frame{id: a.seq, event: event, data: data})
 	}
 }
 
