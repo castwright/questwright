@@ -405,6 +405,11 @@ func TestUnbindClearsItsPeople(t *testing.T) {
 	if g.IsOnline("twitch|id-onlyann") {
 		t.Error("an unbound channel's sink still works")
 	}
+	bob.Present("", "onlyann", "id-onlyann", "bob")
+	bob.Absent("", "onlyann", "", presence.Timeout)
+	if g.IsOnline("twitch|id-onlyann") {
+		t.Error("ann's channel still vouches for someone")
+	}
 }
 
 // shared is one world with two streamers, ann and bob, each with a viewer.
