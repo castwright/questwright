@@ -47,13 +47,14 @@ cp configs/questwright.example.yaml questwright.yaml
 go run ./cmd/questwright --config questwright.yaml --console default
 ```
 
-Not importable: `internal/server`, `internal/play` (the play client) and
-`internal/live` (its API).
+Not importable: `internal/server`, `internal/play` (the play client),
+`internal/live` (its API) and `internal/publicapi`.
 
 Game rules and running the server are documented in
 [docs/idlerpg.md](docs/idlerpg.md), and viewer sign-in and identity linking in
 [docs/accounts.md](docs/accounts.md), and the live JSON + SSE API in
-[docs/live-api.md](docs/live-api.md). To run your own with Docker Compose or on a
+[docs/live-api.md](docs/live-api.md). Third-party tools get
+[a public API](docs/public-api.md) across every world, off by default. To run your own with Docker Compose or on a
 cluster, see [docs/self-hosting.md](docs/self-hosting.md). If you stream with
 Castwright, its plugin brings your tips into the game:
 [docs/castwright.md](docs/castwright.md).

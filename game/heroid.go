@@ -82,6 +82,28 @@ func HeroByID(ctx context.Context, st store.Store, id string) (string, bool) {
 	return keys[0], true
 }
 
+// HeroRef is a hero on the boards: the key we keep them under, which is
+// private, and the ID the public gets.
+type HeroRef struct {
+	Key string `json:"-"`
+	ID  string `json:"key"`
+}
+
+// ReadHeroRefs lists the heroes on the boards, highest level first, as many as
+// HeroByID can find. It's for callers that look up many IDs, or page through.
+func ReadHeroRefs(ctx context.Context, st store.Store) ([]HeroRef, error) {
+	top, err := st.ZTop(ctx, boardKey(), idScan)
+	if err != nil {
+		return nil, fmt.Errorf("heroes on the boards: %w", err)
+	}
+	ids := readHeroIDs(ctx, st)
+	out := make([]HeroRef, len(top))
+	for i, e := range top {
+		out[i] = HeroRef{Key: e.Member, ID: ids.of(e.Member)}
+	}
+	return out, nil
+}
+
 // heroesByID finds every hero on the boards whose ID starts with prefix.
 func heroesByID(ctx context.Context, st store.Store, prefix string) ([]string, error) {
 	prefix = strings.ToLower(prefix)

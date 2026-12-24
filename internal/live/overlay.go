@@ -8,12 +8,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/ratelimit"
 )
 
 const (
@@ -45,33 +43,10 @@ type overlayView struct {
 	Heroes []OverlayHero `json:"heroes"`
 }
 
-// rateLimit allows max calls a minute, in fixed windows.
-type rateLimit struct {
-	max int
-
-	mu    sync.Mutex
-	start time.Time
-	n     int
-}
-
-// take uses one call, or says how long until there's another.
-func (l *rateLimit) take(now time.Time) (wait time.Duration, ok bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if since := now.Sub(l.start); since >= time.Minute || since < 0 {
-		l.start, l.n = now, 0
-	}
-	if l.n >= l.max {
-		return time.Minute - now.Sub(l.start), false
-	}
-	l.n++
-	return 0, true
-}
-
 // streamer checks the world's stream token and then the rate limit, so
 // strangers can't use up the overlay's share. When it's false, it has already
 // answered.
-func (a *API) streamer(w http.ResponseWriter, r *http.Request, l *rateLimit) bool {
+func (a *API) streamer(w http.ResponseWriter, r *http.Request, l *ratelimit.Limit) bool {
 	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	got, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(a.c.StreamToken))
 	if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
@@ -79,8 +54,8 @@ func (a *API) streamer(w http.ResponseWriter, r *http.Request, l *rateLimit) boo
 		writeErr(w, http.StatusUnauthorized, "missing or wrong stream token")
 		return false
 	}
-	if wait, ok := l.take(a.c.Now()); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+	if wait, ok := l.Take(a.c.Now()); !ok {
+		ratelimit.SetRetryAfter(w.Header(), wait)
 		writeErr(w, http.StatusTooManyRequests, "too many requests")
 		return false
 	}

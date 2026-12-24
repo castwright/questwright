@@ -1,0 +1,26 @@
+{
+  "items": [
+    {
+      "rank": 1,
+      "key": "093e73a9a25e4839d5307085",
+      "name": "linda_tv",
+      "level": 42,
+      "class": "wizard",
+      "race": "elf",
+      "online": true
+    },
+    {
+      "rank": 2,
+      "key": "deb2ec0b756083458da06962",
+      "name": "bob",
+      "level": 7,
+      "class": "",
+      "race": "",
+      "online": false
+    }
+  ],
+  "total": 2,
+  "limit": 25,
+  "offset": 0,
+  "next_offset": null
+}

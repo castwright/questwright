@@ -21,6 +21,7 @@ import (
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/internal/play"
+	"github.com/castwright/questwright/internal/publicapi"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 	"github.com/castwright/questwright/store/sqlite"
@@ -234,6 +235,9 @@ func (s *Server) Handler() http.Handler {
 		prefix := "/w/" + w.ID
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, play.Handler(w.platforms()...)))
 		mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
+	}
+	if s.cfg.HTTP.PublicAPI {
+		mux.Handle(publicapi.Prefix, s.publicAPI())
 	}
 	for _, na := range s.adapters {
 		if wh, ok := na.a.(adapter.Webhooks); ok {
