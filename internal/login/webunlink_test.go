@@ -196,11 +196,11 @@ func TestWebUnlinkOnlyDoesWhatThePageSaid(t *testing.T) {
 // the link after.
 type onIncr struct {
 	store.Store
-	then func(key string)
+	then func()
 }
 
 func (s *onIncr) Incr(ctx context.Context, key string, n int64) (int64, error) {
-	s.then(key)
+	s.then()
 	return s.Store.Incr(ctx, key, n)
 }
 
@@ -213,7 +213,7 @@ func TestNoWayBackInWhileBeingUnlinked(t *testing.T) {
 	} {
 		t.Run(path, func(t *testing.T) {
 			h := newHarness(t)
-			st := &onIncr{Store: h.svc.store, then: func(string) {}}
+			st := &onIncr{Store: h.svc.store, then: func() {}}
 			h.accts = account.New(st, nil, h.svc.log)
 			h.accts.SetHeroes(h.heroes)
 			h.svc.accts = h.accts
@@ -231,8 +231,8 @@ func TestNoWayBackInWhileBeingUnlinked(t *testing.T) {
 				form = h.asked(mal, "twitch|1234")
 			}
 			code := make(chan int, 1)
-			st.then = func(key string) {
-				st.then = func(string) {}
+			st.then = func() {
+				st.then = func() {}
 				go func() {
 					n, _ := h.read(h.post(mal, path, csrf, form))
 					code <- n
