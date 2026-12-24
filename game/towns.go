@@ -169,6 +169,7 @@ func (m *Manager) buy(msg chat.Message, fields []string) {
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
 		_ = m.store.HSet(ctx, sheetKey(pkey), itemField(slot), newLvl)
 		_ = m.store.HSet(ctx, sheetKey(pkey), rarityField(slot), 0) // common
+		_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), 0)
 		_ = m.store.Del(ctx, nameKey(pkey, slot))
 		return fmt.Sprintf("%s buys a level-%d %s for %dg.", msg.Nick, newLvl, slot, price)
 	})
