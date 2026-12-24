@@ -8,6 +8,12 @@
 * **publicapi:** add a versioned, read-only API across worlds ([173e97e](https://github.com/castwright/questwright/commit/173e97e75b774d266294de028832cbbca87cf4c7))
 * **publicapi:** versioned read-only API at /api/v1/ ([6dba7ba](https://github.com/castwright/questwright/commit/6dba7ba0f242c8ad3d9074453b1296c8502db91b))
 * **server:** serve the public API at /api/v1/ when http.public_api is on ([06bbebf](https://github.com/castwright/questwright/commit/06bbebfea37c4d1ab2048a82b0b6875a60658e02))
+* **store:** keep state in Postgres ([7e6f1e3](https://github.com/castwright/questwright/commit/7e6f1e3c884587ce50f90771408b98a29c9f421a))
+
+
+### Bug Fixes
+
+* **game:** don't show a platform user ID when a hero has no name ([6b27f73](https://github.com/castwright/questwright/commit/6b27f73332b1f92df9ae3a42cd35527d732f33d6))
 
 ## [0.18.1](https://github.com/castwright/questwright/compare/v0.18.0...v0.18.1) (2026-12-23)
 
