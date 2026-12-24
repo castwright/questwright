@@ -38,6 +38,7 @@ type session struct {
 	url       string
 	log       *slog.Logger
 	subscribe func(ctx context.Context, sessionID string) error
+	moved     func(sessionID string) // the session has a new ID; may be nil
 	notify    func(typ string, event json.RawMessage)
 	seen      *recent
 }
@@ -85,13 +86,16 @@ func (s *session) run(ctx context.Context) error {
 			}
 			// Connect to the new URL, wait for its welcome, then drop the old
 			// connection. Subscriptions carry over.
-			next, ka, _, err := s.dial(ctx, env.Payload.Session.ReconnectURL)
+			next, ka, id, err := s.dial(ctx, env.Payload.Session.ReconnectURL)
 			if err != nil {
 				return fmt.Errorf("eventsub reconnect: %w", err)
 			}
 			stop()
 			_ = conn.Close()
 			conn, keepalive = next, ka
+			if s.moved != nil {
+				s.moved(id)
+			}
 			stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
 			s.log.Info("eventsub moved to a new connection")
 		case "revocation":

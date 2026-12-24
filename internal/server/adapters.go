@@ -25,10 +25,14 @@ const (
 // route finds the world a line from network belongs to: by channel, or for a
 // private message, the network's first bound world. nil means drop it.
 func (s *Server) route(network string, msg chat.Message) *World {
+	t := s.topo.Load()
 	if msg.Private {
-		return s.firstWorld[network]
+		return t.firstWorld[network]
 	}
-	return s.bindings[bindingKey(network, msg.Channel)]
+	if b := t.bindings[bindingKey(network, msg.Channel)]; b != nil {
+		return b.w
+	}
+	return nil
 }
 
 // hub is one adapter's view of the server.
@@ -38,60 +42,97 @@ type hub struct {
 	log  *slog.Logger
 }
 
+// binding is who plays in channel right now, or nil.
+func (h *hub) binding(channel string) *binding {
+	return h.s.topo.Load().bindings[bindingKey(h.name, channel)]
+}
+
 func (h *hub) Deliver(msg chat.Message) {
 	msg.Network = h.name
-	w := h.s.route(h.name, msg)
-	if w == nil {
-		h.log.Debug("line from an unbound channel dropped", "channel", msg.Channel, "nick", msg.Nick)
-		return
+	in := false
+	if msg.Private {
+		if w := h.s.route(h.name, msg); w != nil {
+			in = w.calls.do(func() { w.deliver(msg) })
+		}
+	} else if b := h.binding(msg.Channel); b != nil {
+		in = b.calls.do(func() { b.w.deliver(msg) })
 	}
-	h.s.deliverTo(w, msg)
+	if !in {
+		h.log.Debug("line from an unbound channel dropped", "channel", msg.Channel, "nick", msg.Nick)
+	}
 }
 
 func (h *hub) StreamEvent(ev game.StreamEvent) {
 	ev.Network = h.name
-	w := h.s.bindings[bindingKey(h.name, ev.Channel)]
-	if w == nil {
+	b := h.binding(ev.Channel)
+	if b == nil || !b.calls.do(func() { b.w.Game.StreamEvent(ev) }) {
 		h.log.Debug("stream event from an unbound channel dropped", "channel", ev.Channel, "kind", ev.Kind)
-		return
 	}
-	w.Game.StreamEvent(ev)
 }
 
 func (h *hub) Presence(channel string) presence.Sink {
-	w := h.s.bindings[bindingKey(h.name, channel)]
-	if w == nil {
+	b := h.binding(channel)
+	if b == nil {
 		return nopSink{}
 	}
-	sink := networkSink{sink: w.listSink(bindingKey(h.name, channel)), network: h.name}
+	w := b.w
+	list := w.listSink(b.key)
+	if !w.fixed && w.activity != nil {
+		list = leavingSink{Sink: list, a: w.activity, channel: b.channel}
+	}
+	var sink presence.Sink = networkSink{sink: list, network: h.name}
 	if w.watch != nil && w.watch.needsChatters(h.name) {
-		return chattersSink{Sink: sink, w: w.watch, key: bindingKey(h.name, channel)}
+		sink = chattersSink{Sink: sink, w: w.watch, key: b.key}
+	}
+	if !w.fixed {
+		sink = boundSink{sink: sink, b: b}
 	}
 	return sink
 }
 
 func (h *hub) Live(channel string, live bool) {
-	key := bindingKey(h.name, channel)
-	w := h.s.bindings[key]
-	if w == nil || w.watch == nil {
+	b := h.binding(channel)
+	if b == nil || b.w.watch == nil {
 		return
 	}
-	if w.watch.setLive(key, live) {
-		h.log.Info("stream status changed", "world", w.ID, "channel", channel, "live", live)
-	}
+	b.calls.do(func() {
+		if b.w.watch.setLive(b.key, live) {
+			h.log.Info("stream status changed", "world", b.w.ID, "channel", channel, "live", live)
+		}
+	})
 }
 
 func (h *hub) Rename(oldNick, newNick string) {
 	ev := event.Event{Kind: event.Nick, Network: h.name, Nick: oldNick, Text: newNick}
-	for _, w := range h.s.networkWorlds[h.name] {
-		w.Game.OnNick(ev)
-		if w.present != nil {
-			w.present.Rename(h.name, oldNick, newNick, chatSource)
-		}
+	for _, w := range h.s.topo.Load().networkWorlds[h.name] {
+		w.calls.do(func() {
+			w.Game.OnNick(ev)
+			if w.present != nil {
+				w.present.Rename(h.name, oldNick, newNick, chatSource)
+			}
+			if !w.fixed && w.activity != nil {
+				w.activity.Left(h.name, oldNick, "", "") // nobody goes by that now
+			}
+		})
 	}
 }
 
-func (h *hub) Channels() []string { return slices.Clone(h.s.channels[h.name]) }
+func (h *hub) Channels() []string { return slices.Clone(h.s.topo.Load().channels[h.name]) }
+
+// boundSink stops passing presence on once its channel is unbound. An adapter
+// can hold a sink for as long as it reads a channel.
+type boundSink struct {
+	sink presence.Sink
+	b    *binding
+}
+
+func (s boundSink) Present(network, nick, account, channel string) {
+	s.b.calls.do(func() { s.sink.Present(network, nick, account, channel) })
+}
+
+func (s boundSink) Absent(network, nick, account string, reason presence.AbsentReason) {
+	s.b.calls.do(func() { s.sink.Absent(network, nick, account, reason) })
+}
 
 // networkSink stamps the adapter's name as the network on presence calls.
 type networkSink struct {
@@ -141,17 +182,55 @@ func (r *router) Notice(network, target, text string) {
 
 var _ chat.Noticer = (*router)(nil)
 
+// boundSender speaks for a world whose channels can change. Whatever the game
+// has to say in a channel it has left, or never had, goes nowhere.
+type boundSender struct {
+	s *Server
+	w *World
+}
+
+func (b boundSender) in(network, channel string) bool {
+	at := b.s.topo.Load().bindings[bindingKey(network, channel)]
+	return at != nil && at.w == b.w
+}
+
+func (b boundSender) Say(network, channel, text string) {
+	if b.in(network, channel) {
+		b.s.out.Say(network, channel, text)
+	}
+}
+
+func (b boundSender) Action(network, channel, text string) {
+	if b.in(network, channel) {
+		b.s.out.Action(network, channel, text)
+	}
+}
+
+// Notice goes to a person, not a channel.
+func (b boundSender) Notice(network, nick, text string) { b.s.out.Notice(network, nick, text) }
+
+var _ chat.Noticer = boundSender{}
+
 // supervise runs one adapter until ctx ends, restarting it with backoff when it
-// fails or panics. A nil return means the adapter is finished.
-func (s *Server) supervise(ctx context.Context, name string, a adapter.Adapter) {
-	log := s.log.With("adapter", name)
-	h := &hub{s: s, name: name, log: log}
+// fails or panics, and at once when it's asked for a fresh run. A nil return
+// means the adapter is finished.
+func (s *Server) supervise(ctx context.Context, na namedAdapter) {
+	log := s.log.With("adapter", na.name)
+	h := &hub{s: s, name: na.name, log: log}
 	delay := s.restartBase
 	for {
+		select {
+		case <-na.restart: // this run will see whatever that was about
+		default:
+		}
 		start := time.Now()
-		err := runOnce(ctx, a, h)
+		asked, err := runUntilAsked(ctx, na, h)
 		if ctx.Err() != nil {
 			return
+		}
+		if asked {
+			log.Info("adapter restarting: its channels changed")
+			continue
 		}
 		if err == nil {
 			log.Info("adapter finished")
@@ -167,6 +246,22 @@ func (s *Server) supervise(ctx context.Context, name string, a adapter.Adapter) 
 		case <-time.After(delay):
 		}
 		delay = nextBackoff(delay, s.restartMax)
+	}
+}
+
+// runUntilAsked runs the adapter until it ends or someone asks for a restart,
+// and says whether that was why.
+func runUntilAsked(ctx context.Context, na namedAdapter, h adapter.Hub) (asked bool, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runOnce(ctx, na.a, h) }()
+	select {
+	case err := <-done:
+		return false, err
+	case <-na.restart:
+		cancel()
+		return true, <-done
 	}
 }
 

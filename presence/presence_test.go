@@ -267,3 +267,75 @@ func TestSharedNicksKey(t *testing.T) {
 		}
 	}
 }
+
+// Follow reports a speaker again when they turn up in another channel; Forget
+// drops the ones last heard from in a channel, and nobody else.
+func TestActivityFollowAndForget(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(0, 0)}
+	a := NewActivity(10*time.Minute, clk.now)
+	a.Follow = true
+	sink := &recSink{}
+	defer a.Attach(sink)()
+	in := func(nick, channel string) {
+		m := say(nick, "hi")
+		m.Channel = channel
+		a.Observe(m)
+	}
+	in("alice", "#a")
+	in("alice", "#A")
+	in("bob", "#a")
+	in("alice", "#b")
+	eq(t, sink.take(), "present net alice acct-alice #a", "present net bob acct-bob #a", "present net alice acct-alice #b")
+	a.Forget("net", "#A")
+	eq(t, sink.take(), "absent net bob timeout")
+	in("bob", "#a") // not remembered as still here
+	eq(t, sink.take(), "present net bob acct-bob #a")
+}
+
+// Someone who spoke in two channels is still here when one goes away, or when
+// they leave it, and gets the other's name as it's spelled there. What they said
+// in the one that's gone doesn't keep them any longer.
+func TestActivityRemembersEveryChannel(t *testing.T) {
+	for name, leave := range map[string]func(*Activity){
+		"forget": func(a *Activity) { a.Forget("net", "#a") },
+		"left":   func(a *Activity) { a.Left("net", "alice", "", "#a") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk := &fakeClock{t: time.Unix(0, 0)}
+			a := NewActivity(10*time.Minute, clk.now)
+			a.Follow = true
+			sink := &recSink{}
+			defer a.Attach(sink)()
+			in := func(channel string) {
+				m := say("alice", "hi")
+				m.Channel = channel
+				a.Observe(m)
+			}
+			in("#Bob")
+			clk.advance(6 * time.Minute)
+			in("#a")
+			sink.take()
+			leave(a)
+			eq(t, sink.take(), "present net alice acct-alice #Bob")
+			clk.advance(4 * time.Minute)
+			a.Sweep()
+			eq(t, sink.take(), "absent net alice timeout")
+
+			in("#Bob")
+			in("#a")
+			clk.advance(1 * time.Minute)
+			in("#Bob")
+			sink.take()
+			leave(a) // not where they spoke last: nothing to say
+			eq(t, sink.take())
+
+			in("#a")
+			clk.advance(9*time.Minute + time.Second)
+			in("#a")
+			clk.advance(time.Minute)
+			sink.take()
+			leave(a) // too long since #Bob
+			eq(t, sink.take(), "absent net alice timeout")
+		})
+	}
+}

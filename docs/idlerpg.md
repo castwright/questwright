@@ -204,7 +204,9 @@ one-line summary (and your title).
   play page shows a live HP bar. Bring it down before it departs and *all*
   participants share the spoils (gold, a great leap toward the next level, a kill).
   The **top damage-dealer** also claims a champion's purse — so it pays to hit hard.
-  In a `stream` world, a raid on the stream brings one too.
+  In a `stream` world, a raid on the stream brings one too. When several streamers
+  share a world the boss is still everyone's: it takes one of the raided streamer's
+  own viewers to raise it, then the whole world fights and shares the spoils.
 - **Poison.** Some foes are venomous — will-o'-wisps, green hags, bog zombies,
   sahuagin, wyverns, manticores. When one draws blood it leaves you **poisoned**,
   a damage-over-time that saps a little HP each tick until it wears off — or until
@@ -462,6 +464,9 @@ worlds:
 - Lines from channels no world binds are ignored.
 - A private message has no channel, so it goes to the first world that binds a
   channel on that adapter.
+- The config always wins. If it claims a world ID or a channel that was added
+  while the server ran, the added one is skipped with a warning in the log, and
+  comes back if the config lets go.
 - An adapter that fails (a dropped connection, a bad token) is restarted with
   backoff, from 1s doubling to 1m, while the others keep running.
 
@@ -547,12 +552,15 @@ connections:
 1. Register an app with the platform and set its redirect URL to
    `<public_url>/connect/callback`.
 2. Open `<public_url>/connect`, pick what to connect — an adapter's bot
-   account, or a world's channel on it — enter the admin token, and sign in.
+   account, or one of a world's channels — enter the admin token, and sign in.
 3. The grant is stored encrypted (AES-256-GCM, with the secrets key) under the
-   world it belongs to, refreshed five minutes before it expires, and saved
+   channel it's for, refreshed five minutes before it expires, and saved
    again whenever it changes. If a refresh is refused (the grant was revoked),
    the adapter logs that it needs reconnecting: run step 2 again.
 
+- Each channel has its own grant, so two streamers on one platform can share a
+  world. Grants from before that, one per world and platform, still work until
+  you connect the channel again.
 - Without the secrets key or the admin token, the server won't start: there'd
   be nowhere safe to put a grant, or nothing guarding the page.
 - Each provider's scopes default to what its adapter needs (`bot_scopes`,
@@ -635,8 +643,10 @@ What each grant does:
 | `rate` | `{burst: 15, per_second: 0.6}` | outbound pacing, under Twitch's 20-per-30s |
 
 A player's identity is their Twitch user ID, so a rename keeps their hero.
-Grants are validated hourly, as Twitch requires; one that stops validating
-restarts the adapter, and the log says which to reconnect.
+Grants are validated hourly, as Twitch requires, and the log says which to
+reconnect when one stops validating. For the bot account that restarts the
+adapter. For a streamer it only costs their own channel its stream events —
+everyone else's carry on.
 
 ### YouTube
 

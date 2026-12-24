@@ -107,6 +107,8 @@ type outMsg struct {
 
 // Adapter is one IRC network connection.
 type Adapter struct {
+	adapter.Changes
+
 	name   string
 	cfg    Config
 	log    *slog.Logger
@@ -116,11 +118,13 @@ type Adapter struct {
 	mu      sync.Mutex
 	members map[string]map[string]string // folded nick → folded channel → channel as seen
 	rejoins map[string]time.Time         // folded channel → last auto-rejoin
+	joined  map[string]bool              // folded channels the server says we're in
 }
 
 var (
-	_ adapter.Adapter = (*Adapter)(nil)
-	_ chat.Noticer    = (*Adapter)(nil)
+	_ adapter.Adapter  = (*Adapter)(nil)
+	_ adapter.Rebinder = (*Adapter)(nil)
+	_ chat.Noticer     = (*Adapter)(nil)
 )
 
 // Say queues a PRIVMSG.
@@ -182,6 +186,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	a.mu.Lock()
 	a.members = map[string]map[string]string{}
 	a.rejoins = map[string]time.Time{}
+	a.joined = map[string]bool{}
 	a.mu.Unlock()
 	a.bind(ic, hub)
 
@@ -199,7 +204,13 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 		close(sendDone)
 	}()
 
-	<-ctx.Done()
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-a.Pending():
+			a.follow(ic, hub)
+		}
+	}
 	ic.Quit()
 	select {
 	case <-loopDone:
@@ -209,6 +220,53 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	<-sendDone
 	a.dropAll(hub)
 	return nil
+}
+
+// follow joins the channels that have been bound and parts the ones that have
+// been unbound. Trouble sending means we aren't connected, and connecting joins
+// whatever's bound by then.
+func (a *Adapter) follow(ic *ircevent.Connection, hub adapter.Hub) {
+	for _, changed := range a.Take() {
+		var err error
+		if ch := bound(hub, changed); ch == "" {
+			a.setIn(changed, false) // now, not when the server confirms: it may be bound again by then
+			a.dropChannel(hub, changed)
+			err = ic.Part(changed)
+		} else if a.in(ch) {
+			err = ic.SendRaw("NAMES " + ch) // already here, but its world is new to it
+		} else {
+			err = ic.Join(ch)
+		}
+		if err != nil {
+			a.log.Info("channel change waits for the connection", "channel", changed, "err", err)
+		}
+	}
+}
+
+// bound is channel as it's bound, or "" if it isn't.
+func bound(hub adapter.Hub, channel string) string {
+	for _, ch := range hub.Channels() {
+		if fold(ch) == fold(channel) {
+			return ch
+		}
+	}
+	return ""
+}
+
+func (a *Adapter) in(channel string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.joined[fold(channel)]
+}
+
+func (a *Adapter) setIn(channel string, in bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if in {
+		a.joined[fold(channel)] = true
+	} else {
+		delete(a.joined, fold(channel))
+	}
 }
 
 func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
@@ -230,6 +288,9 @@ func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
 	ic.AddDisconnectCallback(func(ircmsg.Message) {
 		// Whoever we saw is unseen until NAMES after the reconnect re-seeds
 		// them. A timeout stops progress without a penalty: they didn't leave.
+		a.mu.Lock()
+		a.joined = map[string]bool{}
+		a.mu.Unlock()
 		a.dropAll(hub)
 	})
 	ic.AddCallback("PRIVMSG", func(e ircmsg.Message) {
@@ -269,7 +330,14 @@ func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
 			return
 		}
 		if strings.EqualFold(e.Nick(), ic.CurrentNick()) {
-			return // our own join; NAMES follows with who's there
+			// Our own join; NAMES follows with who's there. A late one, for a
+			// channel that's been unbound since, is undone.
+			a.setIn(e.Params[0], true)
+			if bound(hub, e.Params[0]) == "" {
+				a.setIn(e.Params[0], false)
+				_ = ic.Part(e.Params[0])
+			}
+			return
 		}
 		a.join(hub, e.Params[0], e.Nick(), joinAccount(e))
 	})
@@ -288,6 +356,7 @@ func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
 			return
 		}
 		if strings.EqualFold(e.Nick(), ic.CurrentNick()) {
+			a.setIn(e.Params[0], false)
 			a.dropChannel(hub, e.Params[0])
 			return
 		}
@@ -299,6 +368,7 @@ func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
 		}
 		channel, kicked := e.Params[0], e.Params[1]
 		if strings.EqualFold(kicked, ic.CurrentNick()) {
+			a.setIn(channel, false)
 			a.dropChannel(hub, channel)
 			a.maybeRejoin(ic, hub, channel)
 			return
@@ -401,13 +471,7 @@ func (a *Adapter) dropAll(hub adapter.Hub) {
 }
 
 func (a *Adapter) maybeRejoin(ic *ircevent.Connection, hub adapter.Hub, channel string) {
-	bound := false
-	for _, ch := range hub.Channels() {
-		if strings.EqualFold(ch, channel) {
-			bound = true
-		}
-	}
-	if !bound {
+	if bound(hub, channel) == "" {
 		return
 	}
 	a.mu.Lock()
@@ -423,6 +487,9 @@ func (a *Adapter) maybeRejoin(ic *ircevent.Connection, hub adapter.Hub, channel 
 	}
 	a.log.Info("kicked, rejoining shortly", "channel", channel, "in", rejoinDelay)
 	time.AfterFunc(rejoinDelay, func() {
+		if bound(hub, channel) == "" {
+			return
+		}
 		if err := ic.Join(channel); err != nil {
 			a.log.Warn("rejoin failed", "channel", channel, "err", err)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/castwright/questwright/account"
@@ -22,7 +23,7 @@ func loginOwnerKey(login string) string { return "overlay:owner:" + login }
 
 // setupOverlay reads the world's stream token, if it has one, and gets ready
 // to say which chatters its heroes are.
-func (w *World) setupOverlay(wc WorldConfig, platforms map[string]string, taken map[string]string) error {
+func (w *World) setupOverlay(wc WorldConfig, taken map[string]string) error {
 	if wc.StreamTokenEnv == "" {
 		return nil
 	}
@@ -35,13 +36,6 @@ func (w *World) setupOverlay(wc WorldConfig, platforms map[string]string, taken 
 	}
 	taken[token] = wc.ID
 	w.streamToken = token
-	w.netPlatform, w.boundTo = platforms, map[string]bool{}
-	if len(wc.Channels) > 0 {
-		w.home = wc.Channels[0]
-	}
-	for _, b := range wc.Channels {
-		w.boundTo[platforms[b.Network]] = true
-	}
 	return nil
 }
 
@@ -68,10 +62,12 @@ func (w *World) chatters(ctx context.Context, key string) []live.Chatter {
 	if len(ids) == 0 && w.accounts.Current(ctx, key) == key {
 		ids = []string{key} // never linked: the key is the identity
 	}
+	bound := w.channels()
 	var out []live.Chatter
 	for _, id := range ids {
 		platform, user, ok := strings.Cut(id, "|")
-		if !ok || !account.IsPlatform(platform) || !w.boundTo[platform] {
+		if !ok || !account.IsPlatform(platform) ||
+			!slices.ContainsFunc(bound, func(c worldChannel) bool { return c.platform == platform }) {
 			continue
 		}
 		c := live.Chatter{Platform: platform, UserID: user}
@@ -89,7 +85,11 @@ func (w *World) chatters(ctx context.Context, key string) []live.Chatter {
 // tip gives one online hero a hand. Nobody picks which: a tip only carries a
 // name its donor typed.
 func (w *World) tip(cents int64) bool {
+	var home worldChannel // the world's first channel: that's where the news goes
+	if cs := w.channels(); len(cs) > 0 {
+		home = cs[0]
+	}
 	return w.Game.StreamEvent(game.StreamEvent{
-		Kind: game.Tip, Network: w.home.Network, Channel: w.home.Channel, Amount: cents,
+		Kind: game.Tip, Network: home.network, Channel: home.channel, Amount: cents,
 	})
 }

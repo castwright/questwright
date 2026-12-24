@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -164,7 +165,18 @@ func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
 
 func (h *fakeHub) Presence(string) presence.Sink { return nil }
 func (h *fakeHub) Rename(string, string)         {}
-func (h *fakeHub) Channels() []string            { return h.channels }
+
+func (h *fakeHub) Channels() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.channels)
+}
+
+func (h *fakeHub) setChannels(cs ...string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.channels = cs
+}
 
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 	if h.bot == "" {
@@ -402,4 +414,34 @@ func TestLiveStatus(t *testing.T) {
 	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
 	f.set(func(f *fakeYouTube) { f.live, f.ended = false, true })
 	waitFor(t, "offline again", func() bool { return hub.lastLive() == "UCstreamer:false" })
+}
+
+// Channels come and go without the others' broadcasts being picked up again.
+func TestRebind(t *testing.T) {
+	f := newFakeYouTube(t)
+	hub := streamerHub()
+	hub.grants["UCother"] = "other-token"
+	a := start(t, f, hub)
+	checks := func(token string) (n int) {
+		f.set(func(f *fakeYouTube) { n = f.discovers[token] })
+		return n
+	}
+	f.set(func(f *fakeYouTube) { f.live = true })
+	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
+	first := checks("streamer-token")
+
+	hub.setChannels("UCstreamer", "UCother")
+	a.Rebind("UCother")
+	waitFor(t, "the new channel live", func() bool { return hub.lastLive() == "UCother:true" })
+	hub.setChannels("UCstreamer")
+	a.Rebind("UCother")
+	waitFor(t, "the new channel let go", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.live["UCother"] == nil })
+	n := checks("other-token")
+	time.Sleep(50 * time.Millisecond)
+	if checks("other-token") != n {
+		t.Error("still watching an unbound channel")
+	}
+	if got := checks("streamer-token"); got != first {
+		t.Errorf("the first channel's broadcast was looked up again (%d → %d)", first, got)
+	}
 }

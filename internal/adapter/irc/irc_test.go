@@ -3,6 +3,7 @@ package irc_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -30,6 +31,8 @@ type fakeIRCd struct {
 	nick  string
 	lines []string
 	conns int
+
+	adapter adapter.Adapter // the client, once startWorld has built it
 }
 
 func newFakeIRCd(t *testing.T) *fakeIRCd {
@@ -180,7 +183,12 @@ http:
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(cfg, adapter.Types{"irc": irc.New(func(string) string { return "" })}, quietLog())
+	build := irc.New(func(string) string { return "" })
+	srv, err := server.New(cfg, adapter.Types{"irc": func(name string, decode func(any) error, log *slog.Logger) (adapter.Adapter, error) {
+		a, err := build(name, decode, log)
+		ircd.adapter = a
+		return a, err
+	}}, quietLog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,5 +340,79 @@ func TestConfigValidation(t *testing.T) {
 				t.Fatal("New accepted a bad irc config")
 			}
 		})
+	}
+}
+
+// Channels are joined and parted on the connection that's already up.
+func TestChannelsChangeWhileConnected(t *testing.T) {
+	ircd, srv := startWorld(t, "stream")
+	ctx := t.Context()
+	online := func(world, key string) func() bool {
+		return func() bool { w := srv.World(world); return w != nil && w.Game.IsOnline(key) }
+	}
+	until := func(what string, cond func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	add := func(world string) {
+		t.Helper()
+		err := srv.AddWorld(ctx, server.WorldSpec{ID: world, Interval: time.Hour, BaseTTL: time.Hour,
+			Channels: []server.ChannelSpec{{Network: "testnet", Channel: "#New"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	add("one")
+	ircd.waitSent("JOIN", "#New")
+	ircd.send(":alice!a@h PRIVMSG #new :!rpg")
+	until("alice in world one", online("one", "testnet|alice"))
+
+	ircd.forget()
+	if err := srv.RemoveWorld(ctx, "one"); err != nil {
+		t.Fatal(err)
+	}
+	ircd.waitSent("PART", "#new") // IRC channel names ignore case
+	ircd.forget()
+	add("two") // before the server has confirmed the PART
+	ircd.waitSent("JOIN", "#New")
+	ircd.send(":questwright!qw@host PART #New")
+
+	ircd.send(":alice!a@h PRIVMSG #new :!rpg")
+	until("alice in world two", online("two", "testnet|alice"))
+	if strings.Contains(ircd.sent(), "#idle") {
+		t.Errorf("the other channel was touched:\n%s", ircd.sent())
+	}
+	ircd.mu.Lock()
+	defer ircd.mu.Unlock()
+	if ircd.conns != 1 {
+		t.Errorf("%d connections; want 1", ircd.conns)
+	}
+}
+
+// A channel that left and came back before the adapter got to it is one we're
+// still in, so there's no JOIN to bring NAMES: it has to ask.
+func TestRebindingAJoinedChannelAsksWhosThere(t *testing.T) {
+	ircd, srv := startWorld(t, "stream")
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	ircd.waitSent("PRIVMSG #idle", "welcome")
+	ircd.forget()
+	ircd.adapter.(adapter.Rebinder).Rebind("#IDLE")
+	ircd.waitSent("NAMES #idle")
+	if strings.Contains(ircd.sent(), "JOIN") || !srv.World("default").Game.IsOnline("testnet|alice") {
+		t.Errorf("rebinding a joined channel disturbed it:\n%s", ircd.sent())
+	}
+}
+
+// "JOIN 0" means leave every channel, so no channel can be called that.
+func TestChannelZeroNeverReachesTheServer(t *testing.T) {
+	ircd, srv := startWorld(t, "stream")
+	ircd.forget()
+	if err := srv.AddWorld(t.Context(), server.WorldSpec{ID: "z", Interval: time.Hour, Channels: []server.ChannelSpec{{Network: "testnet", Channel: "0"}}}); !errors.Is(err, server.ErrBadWorld) {
+		t.Fatalf("binding channel 0 = %v; sent %q", err, ircd.waitSent("JOIN", "0"))
 	}
 }

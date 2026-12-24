@@ -15,12 +15,22 @@ import (
 // (or the bot's owner) has to connect again.
 var ErrReconnect = errors.New("needs reconnecting")
 
+// Limits on a refresh once it has begun.
+const (
+	refreshTimeout = 15 * time.Second
+	saveTimeout    = 10 * time.Second
+)
+
 // RefreshEarly is how long before expiry a token is refreshed.
 const RefreshEarly = 5 * time.Minute
 
 // TokenSource returns live access tokens for the grant at key, refreshing
 // them RefreshEarly before expiry through cfg and saving every new token back
 // to the vault. Errors wrap ErrReconnect when only a new sign-in will help.
+//
+// Once ctx ends no refresh begins, but one that has begun is seen through: the
+// provider may already have swapped the refresh token, and losing the new one
+// would mean signing in again.
 func (v *Vault) TokenSource(ctx context.Context, cfg *oauth2.Config, key string) (oauth2.TokenSource, error) {
 	t, ok, err := v.Get(ctx, key)
 	if err != nil {
@@ -52,7 +62,12 @@ func (r *refresher) Token() (*oauth2.Token, error) {
 	if r.refresh == "" {
 		return nil, fmt.Errorf("token expired and there's no refresh token: %w", ErrReconnect)
 	}
-	t, err := r.cfg.TokenSource(r.ctx, &oauth2.Token{RefreshToken: r.refresh}).Token()
+	if err := r.ctx.Err(); err != nil {
+		return nil, fmt.Errorf("refresh: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), refreshTimeout)
+	defer cancel()
+	t, err := r.cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: r.refresh}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) && re.Response != nil && re.Response.StatusCode >= 400 && re.Response.StatusCode < 500 {
@@ -92,7 +107,9 @@ func (s *savingSource) Token() (*oauth2.Token, error) {
 		if scopes == nil {
 			scopes = s.scopes
 		}
-		if err := s.vault.Put(s.ctx, s.key, fromOAuth2(t, scopes)); err != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), saveTimeout)
+		defer cancel()
+		if err := s.vault.refreshed(ctx, s.key, s.last, fromOAuth2(t, scopes)); err != nil {
 			return nil, fmt.Errorf("saving refreshed token: %w", err)
 		}
 		s.last = t.AccessToken

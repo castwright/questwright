@@ -1,6 +1,9 @@
 package presence
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestUnionHoldsUntilTheLastSourceLetsGo(t *testing.T) {
 	for _, order := range [][2]string{{"chat", "list"}, {"list", "chat"}} {
@@ -46,4 +49,115 @@ func TestUnionRename(t *testing.T) {
 	rec.take()
 	list.Absent("irc", "bobby", "", Timeout)
 	eq(t, rec.take(), "absent irc bobby timeout")
+}
+
+// When a source goes away for good, everyone only it had goes with it.
+func TestUnionRelease(t *testing.T) {
+	rec := &recSink{}
+	u := NewUnion(rec)
+	u.Follow = true
+	a, b := u.From("#a"), u.From("#b")
+	a.Present("tw", "ann", "1", "#a")
+	b.Present("tw", "bob", "2", "#b")
+	b.Present("tw", "cat", "3", "#b")
+	a.Present("tw", "cat", "3", "#a") // in both, last heard from in #a
+	rec.take()
+	u.Release("#a")
+	got := rec.take()
+	slices.Sort(got)
+	eq(t, got, "absent tw ann timeout", "present tw cat 3 #b")
+	u.Release("#b")
+	got = rec.take()
+	slices.Sort(got)
+	eq(t, got, "absent tw bob timeout", "absent tw cat timeout")
+	if len(u.held) != 0 {
+		t.Fatalf("left behind: %v", u.held)
+	}
+}
+
+// Follow moves people to a channel that still has them. Without it, a source
+// letting go says nothing while another holds on.
+func TestUnionFollow(t *testing.T) {
+	for _, follow := range []bool{true, false} {
+		rec := &recSink{}
+		u := NewUnion(rec)
+		u.Follow = follow
+		a, b := u.From("#a"), u.From("#b")
+		b.Present("tw", "ann", "1", "#b")
+		a.Present("tw", "ann", "1", "#a")
+		rec.take()
+		a.Absent("tw", "ann", "", Timeout)
+		if follow {
+			eq(t, rec.take(), "present tw ann 1 #b")
+		} else {
+			eq(t, rec.take())
+		}
+	}
+}
+
+// With Follow, a part or a kick is about one channel. Quitting is about all of
+// them.
+func TestUnionFollowLeavingOneChannel(t *testing.T) {
+	for _, reason := range []AbsentReason{Part, Kick, Quit} {
+		rec := &recSink{}
+		u := NewUnion(rec)
+		u.Follow = true
+		a, b := u.From("#a"), u.From("#b")
+		a.Present("irc", "bob", "", "#a")
+		b.Present("irc", "bob", "", "#b")
+		rec.take()
+		a.Absent("irc", "bob", "", reason)
+		if reason == Quit {
+			eq(t, rec.take(), "absent irc bob quit")
+			continue
+		}
+		eq(t, rec.take())
+		if got := u.Where("irc"); len(got) != 1 || got["irc|bob"] != "#b" || len(u.Where("tw")) != 0 {
+			t.Errorf("Where = %v", got)
+		}
+		b.Absent("irc", "bob", "", reason)
+		eq(t, rec.take(), "absent irc bob "+reason.String())
+	}
+}
+
+// A rename that drops the source the sink heard from last moves the person to
+// one they still have: the same channel if they can. With Follow, it says so.
+func TestUnionRenameDropsTheLastSource(t *testing.T) {
+	for _, follow := range []bool{true, false} {
+		for name, merge := range map[string]bool{"new nick": false, "nick already here": true} {
+			rec := &recSink{}
+			u := NewUnion(rec)
+			u.Follow = follow
+			if merge {
+				u.From("#c").Present("irc", "bobby", "", "#c")
+			}
+			u.From("#a").Present("irc", "bob", "", "#a")
+			u.From("#b").Present("irc", "bob", "", "#b")
+			u.From("chat").Present("irc", "bob", "", "#b")
+			rec.take()
+			u.Rename("irc", "bob", "bobby", "chat")
+			if got := u.Where("irc"); len(got) != 1 || got["irc|bobby"] != "#b" {
+				t.Errorf("%s: Where = %v; want bobby in #b", name, got)
+			}
+			if !follow {
+				eq(t, rec.take())
+				continue
+			}
+			eq(t, rec.take(), "present irc bobby  #b")
+			u.From("#b").Absent("irc", "bobby", "", Part)
+			eq(t, rec.take(), "present irc bobby  #a")
+		}
+	}
+}
+
+// Someone only chat had, renamed to a nick a list has, is where the list says.
+func TestUnionRenameOntoAnother(t *testing.T) {
+	rec := &recSink{}
+	u := NewUnion(rec)
+	u.Follow = true
+	u.From("#c").Present("irc", "bobby", "", "#c")
+	u.From("chat").Present("irc", "bob", "", "#a")
+	rec.take()
+	u.Rename("irc", "bob", "bobby", "chat")
+	eq(t, rec.take(), "present irc bobby  #c")
 }

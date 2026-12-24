@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/server"
 	"github.com/castwright/questwright/presence"
 )
@@ -61,11 +63,13 @@ type fakeKick struct {
 	srv *httptest.Server
 
 	mu         sync.Mutex
-	subscribed []string // event names POSTed, with the token
-	sent       []string // "token broadcaster content"
+	subscribed []string                 // event names POSTed, with the token
+	sent       []string                 // "token broadcaster content"
+	hold       map[string]chan struct{} // token → GET /users waits for this
+	down       map[string]bool          // token → GET /users fails
 }
 
-var userIDs = map[string]int64{"streamer-token": 100, "bot-token": 900, "other-token": 555}
+var userIDs = map[string]int64{"streamer-token": 100, "bot-token": 900, "other-token": 555, "second-token": 200}
 
 func newFakeKick(t *testing.T) *fakeKick {
 	f := &fakeKick{}
@@ -75,6 +79,16 @@ func newFakeKick(t *testing.T) *fakeKick {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"public_key": publicPEM(t)}})
 	})
 	mux.HandleFunc("GET /users", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		hold, down := f.hold[tok(r)], f.down[tok(r)]
+		f.mu.Unlock()
+		if hold != nil {
+			<-hold
+		}
+		if down {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		id, ok := userIDs[tok(r)]
 		if !ok {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -84,8 +98,9 @@ func newFakeKick(t *testing.T) *fakeKick {
 	})
 	mux.HandleFunc("GET /channels", func(w http.ResponseWriter, r *http.Request) {
 		data := []map[string]any{}
-		if r.URL.Query().Get("slug") == "streamer" {
-			data = append(data, map[string]any{"broadcaster_user_id": 100, "slug": "streamer", "stream": map[string]any{"is_live": true}})
+		slug := r.URL.Query().Get("slug")
+		if id := map[string]int64{"streamer": 100, "renamed": 100, "second": 200}[slug]; id != 0 {
+			data = append(data, map[string]any{"broadcaster_user_id": id, "slug": slug, "stream": map[string]any{"is_live": true}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
@@ -127,14 +142,14 @@ func newFakeKick(t *testing.T) *fakeKick {
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
 
 type fakeHub struct {
+	bot string
+
+	mu       sync.Mutex
 	channels []string
 	grants   map[string]string
-	bot      string
-
-	mu     sync.Mutex
-	lines  []chat.Message
-	events []game.StreamEvent
-	live   []string // "channel:true" as reported
+	lines    []chat.Message
+	events   []game.StreamEvent
+	live     []string // "channel:true" as reported
 }
 
 func (h *fakeHub) Deliver(m chat.Message) {
@@ -166,7 +181,24 @@ func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
 
 func (h *fakeHub) Presence(string) presence.Sink { return nil }
 func (h *fakeHub) Rename(string, string)         {}
-func (h *fakeHub) Channels() []string            { return h.channels }
+
+func (h *fakeHub) Channels() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.channels)
+}
+
+func (h *fakeHub) setChannels(cs ...string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.channels = cs
+}
+
+func (h *fakeHub) setGrant(ch, token string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.grants[ch] = token
+}
 
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 	if h.bot == "" {
@@ -176,9 +208,11 @@ func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 }
 
 func (h *fakeHub) ChannelGrant(_ context.Context, ch string) (oauth2.TokenSource, error) {
+	h.mu.Lock()
 	tok, ok := h.grants[ch]
+	h.mu.Unlock()
 	if !ok {
-		return nil, errors.New("not connected")
+		return nil, fmt.Errorf("not connected: %w", connections.ErrReconnect)
 	}
 	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok}), nil
 }

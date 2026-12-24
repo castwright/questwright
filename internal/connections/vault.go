@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/castwright/questwright/store"
@@ -52,6 +53,11 @@ func ParseKey(s string) ([]byte, error) {
 type Vault struct {
 	st   store.Store
 	aead cipher.AEAD
+
+	// writes makes changes to grants take turns, so a refresh can't put back one
+	// that was just deleted or replaced. It's held over the store calls that
+	// takes. Only grant writes wait for it: nothing that plays the game does.
+	writes sync.Mutex
 }
 
 // NewVault seals tokens with key (32 bytes) into st.
@@ -77,15 +83,46 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// WorldKey is where a world's grant for an adapter lives: under the world's
-// prefix, so it goes wherever the world's state goes.
+// WorldKey is where a world's grant for an adapter lived when a world had one
+// channel per platform. Grants stored there still count.
 func WorldKey(world, adapter string) string { return store.WorldPrefix(world) + "conn:" + adapter }
 
 // BotKey is where an adapter's own bot-account grant lives.
 func BotKey(adapter string) string { return "conn:bot:" + adapter }
 
+// ChannelKey is where the grant for one channel on an adapter lives. It isn't
+// under a world: the streamer granted it for their channel, whichever world
+// that plays in.
+func ChannelKey(adapter, channel string) string {
+	return "conn:channel:" + adapter + ":" + strings.ToLower(channel)
+}
+
 // Put seals t and stores it at key.
 func (v *Vault) Put(ctx context.Context, key string, t Token) error {
+	v.writes.Lock()
+	defer v.writes.Unlock()
+	return v.put(ctx, key, t)
+}
+
+// refreshed saves t over the grant whose access token was old. A grant that's
+// been replaced since keeps its replacement, and one that's been deleted stays
+// deleted.
+func (v *Vault) refreshed(ctx context.Context, key, old string, t Token) error {
+	v.writes.Lock()
+	defer v.writes.Unlock()
+	cur, ok, err := v.Get(ctx, key)
+	switch {
+	case err != nil:
+		return err
+	case !ok:
+		return fmt.Errorf("%s: the grant was removed: %w", key, ErrReconnect)
+	case cur.AccessToken != old:
+		return nil
+	}
+	return v.put(ctx, key, t)
+}
+
+func (v *Vault) put(ctx context.Context, key string, t Token) error {
 	plain, err := json.Marshal(t)
 	if err != nil {
 		return err
@@ -93,10 +130,29 @@ func (v *Vault) Put(ctx context.Context, key string, t Token) error {
 	return v.st.SetStr(ctx, key, seal(v.aead, plain, []byte(key)))
 }
 
+// withdrawn is what's stored where a grant was taken back. It isn't a sealed
+// value, so nothing can pass for it.
+const withdrawn = "withdrawn"
+
+// Withdraw forgets the token at key, like Delete, and remembers that it did
+// until the next Put. That's how a caller with an older grant to fall back on
+// knows not to.
+func (v *Vault) Withdraw(ctx context.Context, key string) error {
+	v.writes.Lock()
+	defer v.writes.Unlock()
+	return v.st.SetStr(ctx, key, withdrawn)
+}
+
+// Withdrawn reports whether the grant at key was withdrawn and not replaced.
+func (v *Vault) Withdrawn(ctx context.Context, key string) (bool, error) {
+	s, err := v.st.GetStr(ctx, key)
+	return s == withdrawn, err
+}
+
 // Get opens the token at key. ok is false when there's none.
 func (v *Vault) Get(ctx context.Context, key string) (t Token, ok bool, err error) {
 	sealed, err := v.st.GetStr(ctx, key)
-	if err != nil || sealed == "" {
+	if err != nil || sealed == "" || sealed == withdrawn {
 		return Token{}, false, err
 	}
 	plain, err := open(v.aead, sealed, []byte(key))
@@ -110,7 +166,11 @@ func (v *Vault) Get(ctx context.Context, key string) (t Token, ok bool, err erro
 }
 
 // Delete forgets the token at key.
-func (v *Vault) Delete(ctx context.Context, key string) error { return v.st.Del(ctx, key) }
+func (v *Vault) Delete(ctx context.Context, key string) error {
+	v.writes.Lock()
+	defer v.writes.Unlock()
+	return v.st.Del(ctx, key)
+}
 
 // seal returns base64(nonce ‖ ciphertext) with ad as additional data.
 func seal(aead cipher.AEAD, plain, ad []byte) string {

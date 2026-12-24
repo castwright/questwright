@@ -23,6 +23,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/adapter/pace"
+	"github.com/castwright/questwright/internal/connections"
 )
 
 // Config is a `kick` adapter's settings.
@@ -135,6 +137,8 @@ type channel struct {
 
 // Adapter is one Kick app.
 type Adapter struct {
+	adapter.Changes
+
 	name string
 	cfg  Config
 	log  *slog.Logger
@@ -145,16 +149,24 @@ type Adapter struct {
 	mu    sync.Mutex
 	key   *rsa.PublicKey
 	hub   adapter.Hub         // set while running; webhooks before that get 503
-	chans map[string]*channel // slug → channel
-	byID  map[int64]*channel
-	self  map[int64]bool // our own user IDs, to skip our lines
+	chans map[string]*channel // slug → channel; only Run's own loop changes it
+	byID  map[int64]*channel  // the same ones
+	botID int64               // who we reply as; 0 when it's each streamer
 	seen  *recent
 }
 
 var (
 	_ adapter.Adapter  = (*Adapter)(nil)
+	_ adapter.Rebinder = (*Adapter)(nil)
 	_ adapter.Webhooks = (*Adapter)(nil)
 )
+
+// retryAfter is how long to wait before trying a channel again when Kick, or
+// the store with its grant, didn't answer. It doubles up to maxRetry. A var so
+// tests can shorten it.
+var retryAfter = 5 * time.Second
+
+const maxRetry = 5 * time.Minute
 
 // Say queues a line for a channel (by slug).
 func (a *Adapter) Say(_, target, text string) {
@@ -170,7 +182,7 @@ func (a *Adapter) Action(network, target, text string) { a.Say(network, target, 
 
 // Run looks up the bound channels, makes sure each connected one is
 // subscribed to its events, and sends replies until ctx ends. Webhooks arrive
-// through Webhook meanwhile.
+// through Webhook meanwhile. Channels come and go without touching the others.
 func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	a.mu.Lock()
 	key := a.key
@@ -184,64 +196,149 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	}
 
 	var bot *api
-	self := map[int64]bool{}
+	var botID int64
 	if ts, err := hub.BotGrant(ctx); err == nil {
 		bot = a.newAPI(ts)
-		if id, err := bot.me(ctx); err != nil {
+		if botID, err = bot.me(ctx); err != nil {
 			a.log.Warn("bot account grant doesn't work; replying as each streamer instead", "err", err)
-			bot = nil
-		} else {
-			self[id] = true
+			bot, botID = nil, 0
 		}
 	}
-
-	chans, byID := map[string]*channel{}, map[int64]*channel{}
-	for _, slug := range hub.Channels() {
-		slug = strings.ToLower(slug)
-		ts, err := hub.ChannelGrant(ctx, slug)
-		if err != nil {
-			a.log.Warn("no channel grant: connect it at /connect to play this channel", "channel", slug, "err", err)
-			continue
-		}
-		owner := a.newAPI(ts)
-		ownerID, err := owner.me(ctx)
-		if err != nil {
-			a.log.Warn("channel grant doesn't work; reconnect it at /connect", "channel", slug, "err", err)
-			continue
-		}
-		id, live, err := owner.channel(ctx, slug)
-		if err != nil {
-			a.log.Warn("no Kick channel by that name", "channel", slug, "err", err)
-			continue
-		}
-		if id != ownerID {
-			a.log.Warn("the channel was connected with another Kick account; reconnect it as the broadcaster", "channel", slug)
-			continue
-		}
-		if err := owner.ensureSubscribed(ctx, subscribedEvents); err != nil {
-			a.log.Warn("subscribing to the channel's events failed", "channel", slug, "err", err)
-		}
-		hub.Live(slug, live) // from here on, webhooks say
-		c := &channel{slug: slug, id: id, sender: owner}
-		if bot != nil {
-			c.sender = bot
-		}
-		chans[slug], byID[id] = c, c
-		if bot == nil {
-			self[ownerID] = true // the streamer is the sender, so their lines are ours
-		}
-	}
-
 	a.mu.Lock()
-	a.key, a.hub, a.chans, a.byID, a.self = key, hub, chans, byID, self
+	a.key, a.botID = key, botID
+	a.chans, a.byID = map[string]*channel{}, map[int64]*channel{}
+	a.mu.Unlock()
+
+	a.Take() // about to read the whole list
+	todo := a.follow(ctx, hub, bot, hub.Channels())
+	a.mu.Lock()
+	a.hub = hub
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
 		a.hub = nil
 		a.mu.Unlock()
 	}()
-	a.sendLoop(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { a.sendLoop(ctx) })
+	a.loop(ctx, hub, bot, todo)
+	wg.Wait()
 	return nil
+}
+
+// loop follows the adapter's channels until ctx ends. todo is the ones to try
+// again.
+func (a *Adapter) loop(ctx context.Context, hub adapter.Hub, bot *api, todo []string) {
+	wait := retryAfter
+	retry := time.NewTimer(wait)
+	defer retry.Stop()
+	for {
+		if len(todo) == 0 {
+			retry.Stop()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.Pending():
+			todo = append(todo, a.Take()...)
+			wait = retryAfter
+		case <-retry.C:
+			wait = min(wait*2, maxRetry)
+		}
+		todo = a.follow(ctx, hub, bot, todo)
+		retry.Reset(wait)
+	}
+}
+
+// follow brings the channels with these slugs in line with what's bound: in,
+// out, or over again. Until a channel's new self is ready the old one keeps
+// playing. It returns the ones worth another try.
+func (a *Adapter) follow(ctx context.Context, hub adapter.Hub, bot *api, slugs []string) (again []string) {
+	done := map[string]bool{}
+	for _, slug := range slugs {
+		slug = strings.ToLower(slug)
+		if done[slug] || ctx.Err() != nil {
+			continue
+		}
+		done[slug] = true
+		if !slices.ContainsFunc(hub.Channels(), func(c string) bool { return strings.EqualFold(c, slug) }) {
+			a.put(slug, nil)
+			continue
+		}
+		err := a.setUp(ctx, hub, bot, slug)
+		switch {
+		case err == nil || ctx.Err() != nil:
+		case final(err):
+			a.log.Warn("can't play this channel; connect it at /connect as the broadcaster", "channel", slug, "err", err)
+			a.put(slug, nil)
+		default:
+			a.log.Warn("setting the channel up failed; trying again soon", "channel", slug, "err", err)
+			again = append(again, slug)
+		}
+	}
+	return again
+}
+
+// What's wrong with a channel until someone does something about it.
+var (
+	errNoChannel    = errors.New("no such channel")
+	errOtherAccount = errors.New("connected with another Kick account")
+)
+
+// final reports whether trying again would get the same answer.
+func final(err error) bool {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		return ae.Status/100 == 4 && ae.Status != http.StatusTooManyRequests && ae.Status != http.StatusRequestTimeout
+	}
+	return errors.Is(err, errNoChannel) || errors.Is(err, errOtherAccount) || errors.Is(err, connections.ErrReconnect)
+}
+
+// setUp starts one channel, or starts it over with its current grant.
+func (a *Adapter) setUp(ctx context.Context, hub adapter.Hub, bot *api, slug string) error {
+	ts, err := hub.ChannelGrant(ctx, slug)
+	if err != nil {
+		return fmt.Errorf("its grant: %w", err)
+	}
+	owner := a.newAPI(ts)
+	ownerID, err := owner.me(ctx)
+	if err != nil {
+		return fmt.Errorf("its grant: %w", err)
+	}
+	id, live, err := owner.channel(ctx, slug)
+	if err != nil {
+		return fmt.Errorf("looking it up: %w", err)
+	}
+	if id != ownerID {
+		return errOtherAccount
+	}
+	c := &channel{slug: slug, id: id, sender: owner}
+	if bot != nil {
+		c.sender = bot
+	}
+	hub.Live(slug, live) // from here on, webhooks say
+	a.put(slug, c)
+	err = owner.ensureSubscribed(ctx, subscribedEvents)
+	if err != nil && final(err) {
+		a.log.Warn("subscribing to the channel's events failed", "channel", slug, "err", err)
+		return nil
+	}
+	return err
+}
+
+// put makes c the channel at slug, or takes slug out if c is nil.
+func (a *Adapter) put(slug string, c *channel) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if old := a.chans[slug]; old != nil {
+		if a.byID[old.id] == old { // a new slug for the same streamer may have it by now
+			delete(a.byID, old.id)
+		}
+		delete(a.chans, slug)
+	}
+	if c != nil {
+		a.chans[slug], a.byID[c.id] = c, c
+	}
 }
 
 func (a *Adapter) newAPI(ts oauth2.TokenSource) *api {
@@ -333,7 +430,10 @@ func (a *Adapter) dispatch(hub adapter.Hub, typ string, body []byte) {
 	}
 	a.mu.Lock()
 	c := a.byID[e.Broadcaster.UserID]
-	own := a.self[e.Sender.UserID]
+	own := a.botID != 0 && e.Sender.UserID == a.botID
+	if a.botID == 0 { // the streamers are the senders, so their lines are ours
+		own = a.byID[e.Sender.UserID] != nil
+	}
 	a.mu.Unlock()
 	if c == nil {
 		a.log.Debug("webhook for a channel this adapter doesn't play", "broadcaster", e.Broadcaster.UserID)

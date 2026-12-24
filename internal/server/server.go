@@ -8,9 +8,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/castwright/questwright/account"
@@ -42,27 +42,51 @@ type World struct {
 	present  *presence.Union    // what chat activity and channel lists agree on; nil in classic worlds
 	watch    *watch             // stream state for the heartbeat; nil in classic worlds
 	live     *live.API          // the world's JSON + SSE API
+	handler  http.Handler       // everything under /w/<id>/
 
-	// For stream overlays; all empty without a stream token.
-	streamToken string
+	streamToken string            // for stream overlays and tips; empty turns them off
 	netPlatform map[string]string // network → adapter type
-	boundTo     map[string]bool   // adapter types this world has a channel on
-	home        ChannelBinding    // its first channel, where tips are announced
+
+	fixed    bool                  // the config's: it never changes while we run
+	owner    string                // whoever added it, if it isn't
+	channels func() []worldChannel // where it plays right now
+
+	calls   inflight           // calls inside that no one channel's binding counts
+	stop    context.CancelFunc // ends running; nil until started
+	running sync.WaitGroup
 }
 
-// Server runs every configured world and every chat adapter feeding them.
-type Server struct {
-	cfg    *Config
-	log    *slog.Logger
-	base   store.Store
-	worlds []*World
-	byID   map[string]*World
+// start runs the world's own goroutines until ctx ends or stop is called.
+func (w *World) start(ctx context.Context) {
+	ctx, w.stop = context.WithCancel(ctx)
+	w.running.Go(func() { tickLoop(ctx, w.Game.Interval(), w.Game.Tick) })
+	w.running.Go(func() { _ = w.live.Run(ctx) })
+	if w.activity != nil {
+		w.running.Go(func() { _ = w.activity.Run(ctx, w.chatSink()) })
+	}
+}
 
-	adapters      []namedAdapter
-	bindings      map[string]*World   // bindingKey(network, channel) → world
-	firstWorld    map[string]*World   // network → its first bound world, for private messages
-	networkWorlds map[string][]*World // network → every world bound on it, once each
-	channels      map[string][]string // network → its bound channels, as configured
+// Server runs every world and every chat adapter feeding them. See topology.go
+// for how worlds come and go while it does.
+type Server struct {
+	cfg  *Config
+	log  *slog.Logger
+	base store.Store
+	out  *router // every reply, by the adapter its network names
+
+	topo atomic.Pointer[topology]
+
+	turn    chan struct{}              // held by the one change being made
+	stored  []WorldSpec                // the worlds under worldsKey; only touch it in a turn
+	past    []string                   // the IDs under worldsKey of worlds that were removed; likewise
+	leaving map[string]<-chan struct{} // removed worlds still finishing, by ID; likewise
+
+	mu     sync.Mutex
+	runCtx context.Context // set while Run is; new worlds start under it
+	worlds sync.WaitGroup  // every world Run started, until it has stopped; added to under mu, while runCtx is set
+
+	adapters  []namedAdapter
+	platforms map[string]string // adapter name → its type
 
 	restartBase, restartMax time.Duration
 
@@ -77,115 +101,155 @@ type Server struct {
 }
 
 type namedAdapter struct {
-	name string
-	a    adapter.Adapter
+	name    string
+	a       adapter.Adapter
+	restart chan struct{} // asks for a fresh run, for an adapter that can't Rebind
 }
 
 // New opens the store, builds every adapter in cfg from types, and builds
-// every world. Replies go out through the adapter named by their network;
-// replies for a network with no adapter are logged.
+// every world: the config's, then the ones added while an earlier run was up.
+// Replies go out through the adapter named by their network; replies for a
+// network with no adapter are logged.
 func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 	base, err := openStore(cfg.Store)
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	s := &Server{
-		cfg: cfg, log: log, base: base, byID: map[string]*World{},
-		bindings: map[string]*World{}, firstWorld: map[string]*World{},
-		networkWorlds: map[string][]*World{}, channels: map[string][]string{},
-		restartBase: defaultRestartBase, restartMax: defaultRestartMax,
-		heartbeat: presence.NewHeartbeat(time.Now),
-	}
-	if err := s.setupConnections(); err != nil {
+	s, err := newServer(cfg, types, log, base)
+	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
+	return s, nil
+}
+
+func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.Store) (*Server, error) {
+	s := &Server{
+		cfg: cfg, log: log, base: base, platforms: cfg.adapterTypes(),
+		turn: make(chan struct{}, 1), leaving: map[string]<-chan struct{}{},
+		restartBase: defaultRestartBase, restartMax: defaultRestartMax,
+		heartbeat: presence.NewHeartbeat(time.Now),
+	}
+	t := newTopology(nil, nil)
+	s.topo.Store(t)
+	if err := s.setupConnections(); err != nil {
+		return nil, err
+	}
 	out := &router{adapters: map[string]adapter.Adapter{}, fallback: logSender{log: log}}
+	s.out = out
 	for i := range cfg.Adapters {
 		ac := &cfg.Adapters[i]
 		f := types[ac.Type]
 		if f == nil {
-			_ = base.Close()
 			return nil, fmt.Errorf("adapter %s: unknown type %q", ac.Name, ac.Type)
 		}
 		a, err := f(ac.Name, ac.Decode, log.With("adapter", ac.Name))
 		if err != nil {
-			_ = base.Close()
 			return nil, fmt.Errorf("adapter %s: %w", ac.Name, err)
 		}
 		out.adapters[ac.Name] = a
-		s.adapters = append(s.adapters, namedAdapter{name: ac.Name, a: a})
+		s.adapters = append(s.adapters, namedAdapter{name: ac.Name, a: a, restart: make(chan struct{}, 1)})
 	}
-	platforms := cfg.adapterTypes()
-	streamTokens := map[string]string{} // token → its world
-	shared := func(network string) bool { return platformsWithSharedNicks[platforms[network]] }
-	for _, wc := range cfg.Worlds {
-		rules, err := game.RulesetByName(wc.Ruleset)
-		if err != nil {
-			_ = base.Close()
-			return nil, fmt.Errorf("world %s: %w", wc.ID, err)
-		}
-		// Accounts are global (the unscoped store); each world gets its own
-		// account front end only so replies go out through that world's sender.
-		accts := account.New(base, out, log)
-		s.accounts = append(s.accounts, accts)
-		scoped := store.Scoped(base, wc.ID)
-		g := game.New(scoped, out, accts.Resolve,
-			wc.Interval.D(), wc.BaseTTL.D(), wc.QuestInterval.D(), wc.QuestDuration.D(),
-			log.With("world", wc.ID))
-		if err := g.LoadErr(); err != nil {
-			_ = base.Close()
-			return nil, fmt.Errorf("world %s: can't read the store: %w", wc.ID, err)
-		}
-		g.SetRuleset(rules)
-		g.SetSharedNicks(shared)
-		if cfg.HTTP.PublicURL != "" {
-			g.SetGuide(strings.TrimRight(cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")
-		}
-		w := &World{ID: wc.ID, Game: g, Store: scoped, accounts: accts}
-		if rules.Name() == "stream" {
-			w.activity = presence.NewActivity(cfg.Presence.ChatActivityWindow.D(), time.Now)
-			w.present = presence.NewUnion(g)
-			w.activity.Shared, w.present.Shared = shared, shared
-			w.watch = newWatch(wc, platforms)
-			if w.watch.strict {
-				g.RequireTab(w.watch.needsChatters)
-			}
-			s.heartbeat.AddWorld(w.ID, tabSink{w}, w.gate)
-		}
-		if err := w.setupOverlay(wc, platforms, streamTokens); err != nil {
-			_ = base.Close()
-			return nil, err
-		}
-		s.worlds = append(s.worlds, w)
-		s.byID[wc.ID] = w
-		for _, b := range wc.Channels {
-			s.bindings[bindingKey(b.Network, b.Channel)] = w
-			if s.firstWorld[b.Network] == nil {
-				s.firstWorld[b.Network] = w
-			}
-			if !slices.Contains(s.networkWorlds[b.Network], w) {
-				s.networkWorlds[b.Network] = append(s.networkWorlds[b.Network], w)
-			}
-			s.channels[b.Network] = append(s.channels[b.Network], b.Channel)
-		}
-	}
-	if err := s.setupAccounts(out); err != nil {
-		_ = base.Close()
+	if err := s.setupLogin(); err != nil {
 		return nil, err
 	}
-	for _, w := range s.worlds {
-		lc := live.Config{
-			World: w.ID, Store: w.Store, Game: w.Game, Viewer: s.viewer(), Beat: s.heartbeat.Beat,
-			Stream: w.streamInfo, TrustForwarded: cfg.HTTP.TrustForwarded, Log: log.With("world", w.ID),
-			StreamToken: w.streamToken, Chatters: w.chatters, Tip: w.tip,
+	streamTokens := map[string]string{} // token → its world
+	for _, wc := range cfg.Worlds {
+		w, err := s.newWorld(wc, true, streamTokens)
+		if err != nil {
+			return nil, err
 		}
-		if w.watch != nil {
-			lc.Enlist = w.enlist
+		s.accounts = append(s.accounts, w.accounts)
+		s.watchTabs(w)
+		cs := make([]ChannelSpec, len(wc.Channels))
+		for i, b := range wc.Channels {
+			cs[i] = ChannelSpec{Network: b.Network, Channel: b.Channel}
 		}
-		w.live = live.New(lc)
+		t = t.with(w, s.bind(w, cs))
+	}
+	t, err := s.loadWorlds(context.Background(), t)
+	if err != nil {
+		return nil, err
+	}
+	s.publish(t, nil)
+	for _, w := range t.worlds {
+		s.retireMerged(w)
 	}
 	return s, nil
+}
+
+// newWorld builds a world over whatever the store has under its ID. Nothing
+// knows about it yet, and it isn't running. fixed is for the config's worlds.
+func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]string) (*World, error) {
+	rules, err := game.RulesetByName(wc.Ruleset)
+	if err != nil {
+		return nil, fmt.Errorf("world %s: %w", wc.ID, err)
+	}
+	w := &World{ID: wc.ID, Store: store.Scoped(s.base, wc.ID), netPlatform: s.platforms, fixed: fixed}
+	w.channels = func() []worldChannel { return s.topo.Load().played[w] }
+	// Accounts are global (the unscoped store); each world gets its own
+	// account front end only so replies go out through that world's sender.
+	w.accounts = s.newAccounts()
+	var out Sender = s.out
+	if !fixed {
+		out = boundSender{s: s, w: w}
+	}
+	log := s.log.With("world", wc.ID)
+	g := game.New(w.Store, out, w.accounts.Resolve,
+		wc.Interval.D(), wc.BaseTTL.D(), wc.QuestInterval.D(), wc.QuestDuration.D(), log)
+	if err := g.LoadErr(); err != nil {
+		return nil, fmt.Errorf("world %s: can't read the store: %w", wc.ID, err)
+	}
+	w.Game = g
+	shared := func(network string) bool { return platformsWithSharedNicks[s.platforms[network]] }
+	g.SetRuleset(rules)
+	g.SetSharedNicks(shared)
+	if s.cfg.HTTP.PublicURL != "" {
+		g.SetGuide(strings.TrimRight(s.cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")
+	}
+	streaming := rules.Name() == "stream"
+	if streaming || !fixed {
+		w.present = presence.NewUnion(g)
+		w.present.Shared, w.present.Follow = shared, !fixed
+	}
+	if streaming {
+		w.activity = presence.NewActivity(s.cfg.Presence.ChatActivityWindow.D(), time.Now)
+		w.activity.Shared, w.activity.Follow = shared, !fixed
+		w.watch = newWatch(wc, s.platforms)
+		w.watch.channels, w.watch.shared = w.channels, !fixed
+		if w.watch.strict {
+			g.RequireTab(w.watch.needsChatters)
+		}
+	}
+	if !fixed {
+		g.SetStreams(func(network, channel string) string {
+			if b := s.topo.Load().bindings[bindingKey(network, channel)]; b != nil && b.w == w {
+				return b.stream()
+			}
+			return ""
+		})
+	}
+	if err := w.setupOverlay(wc, streamTokens); err != nil {
+		return nil, err
+	}
+	lc := live.Config{
+		World: w.ID, Store: w.Store, Game: g, Viewer: s.viewer(), Beat: s.heartbeat.Beat,
+		Stream: w.streamInfo, TrustForwarded: s.cfg.HTTP.TrustForwarded, Log: log,
+		StreamToken: w.streamToken, Chatters: w.chatters, Tip: w.tip,
+	}
+	if w.watch != nil {
+		lc.Enlist = w.enlist
+	}
+	w.live = live.New(lc)
+	w.handler = w.pages()
+	return w, nil
+}
+
+// watchTabs lets heartbeats into w. It's the last step before w goes live.
+func (s *Server) watchTabs(w *World) {
+	if w.watch != nil {
+		s.heartbeat.AddWorld(w.ID, tabSink{w}, w.gate)
+	}
 }
 
 // postgresOpenTimeout covers connecting and any schema upgrade.
@@ -210,21 +274,19 @@ func openStore(c StoreConfig) (store.Store, error) {
 }
 
 // World returns the world with id, or nil.
-func (s *Server) World(id string) *World { return s.byID[id] }
+func (s *Server) World(id string) *World { return s.topo.Load().byID[id] }
 
 // Deliver hands one chat message straight to a world, bypassing channel
 // routing. Adapters go through their Hub instead.
 func (s *Server) Deliver(world string, msg chat.Message) {
-	w := s.byID[world]
-	if w == nil {
+	w := s.World(world)
+	if w == nil || !w.calls.do(func() { w.deliver(msg) }) {
 		s.log.Warn("message for unknown world dropped", "world", world)
-		return
 	}
-	s.deliverTo(w, msg)
 }
 
-// deliverTo runs account commands first, then presence, then the game.
-func (s *Server) deliverTo(w *World, msg chat.Message) {
+// deliver runs account commands first, then presence, then the game.
+func (w *World) deliver(msg chat.Message) {
 	if w.accounts.Handle(msg) {
 		return
 	}
@@ -235,6 +297,26 @@ func (s *Server) deliverTo(w *World, msg chat.Message) {
 	w.Game.Handle(msg)
 }
 
+// pages is the world's part of the site: the play client, and its API.
+func (w *World) pages() http.Handler {
+	mux := http.NewServeMux()
+	prefix := "/w/" + w.ID
+	mux.Handle(prefix+"/", http.StripPrefix(prefix, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		play.Handler(w.platforms()...).ServeHTTP(rw, r) // which players to allow changes with its channels
+	})))
+	mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
+	return mux
+}
+
+// serveWorld finds the world a request is for. It's looked up every time,
+// because worlds come and go.
+func (s *Server) serveWorld(rw http.ResponseWriter, r *http.Request) {
+	w := s.World(r.PathValue("world"))
+	if w == nil || !w.calls.do(func() { w.handler.ServeHTTP(rw, r) }) {
+		http.NotFound(rw, r)
+	}
+}
+
 // Handler serves /healthz and each world at /w/<id>/: the play client, and its
 // API under api/.
 func (s *Server) Handler() http.Handler {
@@ -243,11 +325,7 @@ func (s *Server) Handler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	for _, w := range s.worlds {
-		prefix := "/w/" + w.ID
-		mux.Handle(prefix+"/", http.StripPrefix(prefix, play.Handler(w.platforms()...)))
-		mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
-	}
+	mux.HandleFunc("/w/{world}/", s.serveWorld)
 	if s.cfg.HTTP.PublicAPI {
 		mux.Handle(publicapi.Prefix, s.publicAPI())
 	}
@@ -280,21 +358,20 @@ func (s *Server) Run(ctx context.Context) error {
 	httpSrv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpSrv.Serve(ln) }()
-	s.log.Info("questwright running", "addr", ln.Addr().String(), "worlds", len(s.worlds), "adapters", len(s.adapters))
+	s.log.Info("questwright running", "addr", ln.Addr().String(), "worlds", len(s.topo.Load().worlds), "adapters", len(s.adapters))
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, w := range s.worlds {
-		wg.Go(func() { tickLoop(ctx, w.Game.Interval(), w.Game.Tick) })
-		wg.Go(func() { _ = w.live.Run(ctx) })
-		if w.activity != nil {
-			wg.Go(func() { _ = w.activity.Run(ctx, w.chatSink()) })
-		}
+	s.mu.Lock()
+	s.runCtx = ctx // worlds added from here on start themselves
+	for _, w := range s.topo.Load().worlds {
+		s.start(w)
 	}
+	s.mu.Unlock()
 	wg.Go(func() { _ = s.heartbeat.Run(ctx) })
 	for _, na := range s.adapters {
-		wg.Go(func() { s.supervise(ctx, na.name, na.a) })
+		wg.Go(func() { s.supervise(ctx, na) })
 	}
 
 	var runErr error
@@ -310,8 +387,18 @@ func (s *Server) Run(ctx context.Context) error {
 	defer done()
 	_ = httpSrv.Shutdown(shutCtx)
 	wg.Wait()
+	s.mu.Lock()
+	s.runCtx = nil
+	s.mu.Unlock()
+	s.worlds.Wait() // the removed ones too: the store closes next
 	s.log.Info("questwright stopped")
 	return runErr
+}
+
+// start runs w under Run. Caller holds s.mu, and s.runCtx is set.
+func (s *Server) start(w *World) {
+	w.start(s.runCtx)
+	s.worlds.Go(w.running.Wait)
 }
 
 // Close releases the store.

@@ -13,12 +13,14 @@ func (s *Server) publicAPI() http.Handler {
 	}).Handler()
 }
 
-// publicWorlds is how the public API finds the running worlds.
+// publicWorlds is how the public API finds the running worlds. It only reads
+// them, so a request that outlasts its world does no harm.
 type publicWorlds struct{ s *Server }
 
 func (p publicWorlds) PublicWorlds() []publicapi.World {
-	out := make([]publicapi.World, 0, len(p.s.worlds))
-	for _, w := range p.s.worlds {
+	worlds := p.s.topo.Load().worlds
+	out := make([]publicapi.World, 0, len(worlds))
+	for _, w := range worlds {
 		out = append(out, w.public())
 	}
 	return out

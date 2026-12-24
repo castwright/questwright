@@ -100,6 +100,8 @@ type Manager struct {
 
 	shared   presence.SharedNicks      // networks where a nick isn't enough to tell people apart
 	needsTab func(network string) bool // networks where chat alone doesn't put a hero online
+
+	streams func(network, channel string) string // whose stream a channel is, nil when they're all one
 }
 
 // Manager is the presence sink for its world.
@@ -797,12 +799,18 @@ func (m *Manager) dropHero(key string) {
 
 // HeroLevel is the level of the hero under key, and whether there is one.
 func (m *Manager) HeroLevel(key string) (int64, bool) {
-	sheet, err := m.store.HGetAll(context.Background(), sheetKey(key))
-	if err != nil {
-		return 0, false
-	}
-	lvl, ok := sheet["level"]
+	lvl, ok, _ := ReadHeroLevel(context.Background(), m.store, key)
 	return lvl, ok
+}
+
+// ReadHeroLevel is HeroLevel for a world that isn't running, from its store.
+func ReadHeroLevel(ctx context.Context, st store.Store, key string) (level int64, ok bool, err error) {
+	sheet, err := st.HGetAll(ctx, sheetKey(key))
+	if err != nil {
+		return 0, false, err
+	}
+	level, ok = sheet["level"]
+	return level, ok, nil
 }
 
 // wipeAll erases every character and clears the active quest. Returns the count.
@@ -842,6 +850,9 @@ func abs64(n int64) int64 {
 // who never ran !rpg stay offline. NAMES carries no account tag, but linked
 // players are linked by nick, so the resolver still finds their character.
 func (m *Manager) Present(network, nick, account, channel string) {
+	if m.streams != nil && account == "" && m.moveTo(network, nick, channel) {
+		return
+	}
 	pkey := m.resolve(network, account, nick)
 	sheet, err := m.store.HGetAll(context.Background(), sheetKey(pkey))
 	if err != nil {
@@ -850,6 +861,21 @@ func (m *Manager) Present(network, nick, account, channel string) {
 	if _, enrolled := sheet["level"]; enrolled {
 		m.setOnline(network, nick, account, channel, pkey)
 	}
+}
+
+// moveTo notes which channel someone who's already online is in now. They keep
+// the hero they came online with: after a rename the new nick's own name isn't
+// what it's kept under.
+func (m *Manager) moveTo(network, nick, channel string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.shared.Key(network, nick, "")
+	p, ok := m.online[entry]
+	if ok {
+		p.channel = channel
+		m.online[entry] = p
+	}
+	return ok
 }
 
 // penalizeOnline adds secs to an online player's clock.
@@ -904,8 +930,12 @@ var absentQuestReason = map[presence.AbsentReason]string{
 
 // Absent takes a player offline. The ruleset decides what leaving costs: in
 // classic, part, quit and kick add a penalty and break any quest the player was
-// on, and a timeout just stops progress.
+// on, and a timeout just stops progress. In a world several streamers share, a
+// part or a kick is free while the hero is still here on another network.
 func (m *Manager) Absent(network, nick, account string, reason presence.AbsentReason) {
+	if m.streams != nil && (reason == presence.Part || reason == presence.Kick) && m.inAnotherChat(network, nick, account) {
+		reason = presence.Timeout
+	}
 	delta, fails := m.rules.OnAbsent(m.heroFor(network, nick, account), reason)
 	m.penalizeOnline(network, nick, account, delta) // only bites if they were online
 	if fails {
@@ -919,6 +949,53 @@ func (m *Manager) Absent(network, nick, account string, reason presence.AbsentRe
 	m.mu.Unlock()
 	if gone {
 		m.publish(Event{Kind: EventOffline, Hero: p.key})
+	}
+}
+
+// inAnotherChat reports whether this person's hero is also online through
+// another chat identity.
+func (m *Manager) inAnotherChat(network, nick, account string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.shared.Key(network, nick, account)
+	p, ok := m.online[entry]
+	if !ok {
+		return false
+	}
+	for e, o := range m.online {
+		if e != entry && o.key == p.key && !o.web {
+			return true
+		}
+	}
+	return false
+}
+
+// LeaveChannel is the world no longer playing in a channel. Whoever was online
+// there goes offline, whatever the ruleset charges for leaving: they didn't. A
+// hero with the game open stays, with nowhere to be announced. So does anyone in
+// elsewhere, which is the channel they're still in, by presence.SharedNicks.Key.
+func (m *Manager) LeaveChannel(network, channel string, elsewhere map[string]string) {
+	var gone []string
+	m.mu.Lock()
+	for entry, p := range m.online {
+		switch {
+		case p.network != network || !strings.EqualFold(p.channel, channel):
+		case p.web:
+			p.network, p.channel = "", ""
+			m.online[entry] = p
+		case elsewhere[entry] != "":
+			p.channel = elsewhere[entry]
+			m.online[entry] = p
+		default:
+			delete(m.online, entry)
+			if !m.onlineKeyLocked(p.key) {
+				gone = append(gone, p.key)
+			}
+		}
+	}
+	m.mu.Unlock()
+	for _, key := range gone {
+		m.publish(Event{Kind: EventOffline, Hero: key})
 	}
 }
 

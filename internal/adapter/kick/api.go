@@ -122,7 +122,7 @@ func (a *api) channel(ctx context.Context, slug string) (id int64, live bool, er
 		return 0, false, err
 	}
 	if len(resp.Data) == 0 {
-		return 0, false, fmt.Errorf("no channel %q", slug)
+		return 0, false, errNoChannel
 	}
 	return resp.Data[0].BroadcasterUserID, resp.Data[0].Stream.IsLive, nil
 }

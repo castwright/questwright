@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -117,6 +118,8 @@ type liveChat struct {
 
 // Adapter is one YouTube connection and the channels it watches.
 type Adapter struct {
+	adapter.Changes
+
 	name string
 	cfg  Config
 	log  *slog.Logger
@@ -127,7 +130,10 @@ type Adapter struct {
 	live map[string]*liveChat // channel ID → its chat, while live
 }
 
-var _ adapter.Adapter = (*Adapter)(nil)
+var (
+	_ adapter.Adapter  = (*Adapter)(nil)
+	_ adapter.Rebinder = (*Adapter)(nil)
+)
 
 // Say queues a line for a channel's live chat.
 func (a *Adapter) Say(_, target, text string) {
@@ -141,8 +147,9 @@ func (a *Adapter) Say(_, target, text string) {
 // Action is IRC's /me; YouTube has none.
 func (a *Adapter) Action(network, target, text string) { a.Say(network, target, "* "+text) }
 
-// Run watches every bound channel until ctx ends. A channel without a grant
-// is skipped with a log line; it doesn't stop the others.
+// Run watches every bound channel until ctx ends, each on its own, so they come
+// and go without touching the others. A channel without a grant is skipped with
+// a log line; it doesn't stop the rest.
 func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	var bot *api
 	var botID string
@@ -154,23 +161,51 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 		}
 	}
 
-	var wg sync.WaitGroup
-	watching := 0
-	for _, ch := range hub.Channels() {
+	a.Take()                        // about to read the whole list
+	watching := map[string]func(){} // lower-cased channel → stops watching it
+	watch := func(ch string) {
 		ts, err := hub.ChannelGrant(ctx, ch)
 		if err != nil {
 			a.log.Warn("no channel grant: connect it at /connect to play this channel", "channel", ch, "err", err)
-			continue
+			return
 		}
-		watching++
-		owner := a.newAPI(ts)
-		wg.Go(func() { a.watch(ctx, hub, ch, owner, bot, botID) })
+		wctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.watch(wctx, hub, ch, a.newAPI(ts), bot, botID)
+		}()
+		watching[strings.ToLower(ch)] = func() { cancel(); <-done }
 	}
-	wg.Go(func() { a.sendLoop(ctx) })
-	if watching == 0 {
+	for _, ch := range hub.Channels() {
+		watch(ch)
+	}
+	if len(watching) == 0 {
 		a.log.Warn("no YouTube channel has a grant yet; nothing to watch")
 	}
-	<-ctx.Done()
+	var wg sync.WaitGroup
+	wg.Go(func() { a.sendLoop(ctx) })
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-a.Pending():
+			changed := a.Take()
+			for _, key := range changed {
+				if stop := watching[key]; stop != nil {
+					stop()
+					delete(watching, key)
+				}
+			}
+			for _, ch := range hub.Channels() {
+				if slices.Contains(changed, strings.ToLower(ch)) {
+					watch(ch)
+				}
+			}
+		}
+	}
+	for _, stop := range watching {
+		stop()
+	}
 	wg.Wait()
 	return nil
 }
