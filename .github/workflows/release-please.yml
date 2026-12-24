@@ -143,8 +143,18 @@ jobs:
         run: |
           # Empty body: the default lists every change, which release-please would then
           # repeat in the changelog.
-          gh pr merge "${{ steps.checks.outputs.number }}" -R "$GITHUB_REPOSITORY" --merge --body "" \
-            --match-head-commit "${{ steps.checks.outputs.head }}"
+          # GitHub can take a moment to count the statuses posted above, and refuses the merge
+          # until it has. Keep trying for two minutes. The head is pinned, so a retry can't
+          # merge a commit that wasn't checked.
+          for try in $(seq 1 12); do
+            if gh pr merge "${{ steps.checks.outputs.number }}" -R "$GITHUB_REPOSITORY" --merge --body "" \
+              --match-head-commit "${{ steps.checks.outputs.head }}"; then
+              exit 0
+            fi
+            echo "Merge attempt $try of 12 failed"
+            [[ "$try" == 12 ]] || sleep 10
+          done
+          exit 1
       - name: Tag and publish the release
         id: publish
         if: steps.release_pr.outputs.branch != '' && (vars.RELEASE_AUTO_MERGE != 'false' || github.event_name == 'workflow_dispatch')
