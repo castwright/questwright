@@ -11,7 +11,7 @@ name: questwright
 services:
   questwright:
     # The release this checkout is (or on main, the last one). Releases bump it.
-    image: ${QUESTWRIGHT_IMAGE:-ghcr.io/castwright/questwright:0.24.0} # x-release-please-version
+    image: ${QUESTWRIGHT_IMAGE:-ghcr.io/castwright/questwright:0.24.1} # x-release-please-version
     restart: unless-stopped
     depends_on:
       redis:

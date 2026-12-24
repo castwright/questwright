@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.1](https://github.com/castwright/questwright/compare/v0.24.0...v0.24.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **studio:** don't cancel a grant at Google while something else uses the channel ([d4fcdeb](https://github.com/castwright/questwright/commit/d4fcdeb80b95666d9f4131654030bcdf32b81981))
+
 ## [0.24.0](https://github.com/castwright/questwright/compare/v0.23.3...v0.24.0) (2026-12-24)
 
 
