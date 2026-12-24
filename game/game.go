@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"math"
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -753,23 +754,13 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 	}
 }
 
-// wipeChar erases a single character: its sheet, item names, class, race, and
-// leaderboard entry, plus any online presence.
+// wipeChar erases a single character: everything kept under its key, its place
+// on the leaderboard and in its guild, plus any online presence.
 func (m *Manager) wipeChar(ctx context.Context, key string) {
-	for _, s := range itemSlots {
-		_ = m.store.Del(ctx, nameKey(key, s))
-	}
-	_ = m.store.Del(ctx, shownKey(key))
-	_ = m.store.Del(ctx, namedByKey(key))
-	_ = m.store.Del(ctx, classKey(key))
-	_ = m.store.Del(ctx, raceKey(key))
-	_ = m.store.Del(ctx, stashKey(key))
-	_ = m.store.Del(ctx, mountKey(key))
-	_ = m.store.Del(ctx, petKey(key))
-	_ = m.store.Del(ctx, dungeonKey(key))
-	_ = m.store.Del(ctx, sheetKey(key))
+	m.eraseHero(ctx, key)
 	m.dropFromGuild(ctx, key)
 	_ = m.store.ZRem(ctx, boardKey(), key)
+	_ = m.store.ZRem(ctx, retiredKey(), key)
 	m.dropHero(key)
 }
 
@@ -782,6 +773,7 @@ func (m *Manager) Retire(key string) {
 	_ = m.store.ZRem(ctx, boardKey(), key)
 	if m.playing(ctx, key) { // never write to a sheet that isn't there: that would enrol them
 		_ = m.store.HSet(ctx, sheetKey(key), "retired", 1) // no longer answers to its name
+		_, _ = m.store.ZIncr(ctx, retiredKey(), key, 1)    // off the board, so wipeAll finds it here
 	}
 	m.dropHero(key)
 }
@@ -816,19 +808,11 @@ func (m *Manager) HeroLevel(key string) (int64, bool) {
 // wipeAll erases every character and clears the active quest. Returns the count.
 func (m *Manager) wipeAll(ctx context.Context) int {
 	top, _ := m.store.ZTop(ctx, boardKey(), 100000)
-	for _, e := range top {
-		for _, s := range itemSlots {
-			_ = m.store.Del(ctx, nameKey(e.Member, s))
-		}
-		_ = m.store.Del(ctx, shownKey(e.Member))
-		_ = m.store.Del(ctx, classKey(e.Member))
-		_ = m.store.Del(ctx, raceKey(e.Member))
-		_ = m.store.Del(ctx, stashKey(e.Member))
-		_ = m.store.Del(ctx, mountKey(e.Member))
-		_ = m.store.Del(ctx, petKey(e.Member))
-		_ = m.store.Del(ctx, dungeonKey(e.Member))
-		_ = m.store.Del(ctx, sheetKey(e.Member))
+	retired, _ := m.store.ZTop(ctx, retiredKey(), 100000)
+	for _, e := range slices.Concat(top, retired) {
+		m.eraseHero(ctx, e.Member)
 	}
+	_ = m.store.Del(ctx, retiredKey())
 	_ = m.store.Del(ctx, boardKey())
 	_ = m.store.Del(ctx, questKey())
 	_ = m.store.Del(ctx, guildsKey())
