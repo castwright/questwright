@@ -62,6 +62,7 @@ func (m *Manager) enchant(msg chat.Message, fields []string) {
 			line += " — “" + newName + "”"
 		}
 		line += affixSuffix(afx)
+		m.visited(pkey, t, DidEnchant, slot, cost)
 		return "✨ " + msg.Nick + line + fmt.Sprintf(" for %dg.", cost)
 	})
 	p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
