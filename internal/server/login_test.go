@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
@@ -366,5 +367,42 @@ func TestUnlinkBringsARetiredHeroBack(t *testing.T) {
 	}
 	if !w.Game.IsOnline("chat|bob") {
 		t.Error("bob is still in the channel, but the hero isn't online")
+	}
+}
+
+// A tab left open while its account is merged into another shows the wrong hero
+// from then on, so it's cut and has to ask again whose it is.
+func TestLinkCutsTheMergedAccountsStreams(t *testing.T) {
+	srv, web, _ := loginServer(t)
+	w := srv.World("default")
+	say := func(nick, text string, private bool) {
+		srv.Deliver("default", chat.Message{Network: "chat", Channel: "#idle", Nick: nick, Text: text, Private: private})
+	}
+	c, _ := signInBrowser(t, web) // twitch|1234
+	stream, err := c.Get(web.URL + "/w/default/api/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	say("ann", "!rpg", false)
+	_ = w.Store.HSet(t.Context(), "rpg:p:chat|ann", "level", 5)
+	code, _, err := w.accounts.NewLinkCode(t.Context(), "twitch|1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	say("ann", "!link "+code+" confirm", true)
+	if got := w.accounts.Resolve("tw", "1234", "bob"); got != "chat|ann" {
+		t.Fatalf("twitch is on %q; want ann's hero to have won", got)
+	}
+
+	cut := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, stream.Body)
+		close(cut)
+	}()
+	select {
+	case <-cut:
+	case <-time.After(5 * time.Second):
+		t.Error("the merged account's stream is still open")
 	}
 }
