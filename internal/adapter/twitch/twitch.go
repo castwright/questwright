@@ -15,9 +15,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -27,6 +30,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/adapter/pace"
+	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/presence"
 )
 
@@ -70,6 +74,13 @@ const (
 	liveCheckEvery     = 5 * time.Minute
 	liveSettle         = 3 * time.Minute // Get Streams lags the events by a few minutes
 )
+
+// retryAfter is how long to wait before trying a failed lookup or one channel's
+// event connection again. It doubles up to maxRetry for the latter. A var so
+// tests can shorten it.
+var retryAfter = 5 * time.Second
+
+const maxRetry = 5 * time.Minute
 
 func (c *Config) defaults() error {
 	if c.ChattersInterval < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
@@ -116,25 +127,47 @@ type outMsg struct{ channel, text string }
 
 // Adapter is one Twitch bot account and the channels it plays in.
 type Adapter struct {
+	adapter.Changes
+
 	name string
 	cfg  Config
 	log  *slog.Logger
 	http *http.Client
 	out  chan outMsg
 
-	mu      sync.Mutex
-	chans   map[string]*channel          // login → channel
-	present map[string]map[string]string // channel login → user ID → login, from the chatters list
+	mu    sync.Mutex
+	chans map[string]*channel // login → channel; only the run's own loop changes it
 }
 
 type channel struct {
 	login, id string
 
+	stop    context.CancelFunc // ends events
+	events  sync.WaitGroup     // reading its events and chatters
+	inChat  bool               // subscribed on the chat session
+	chatSub []string           // those subscriptions' IDs
+
 	mu      sync.Mutex
 	liveSet time.Time // when an event last said whether it's live
 }
 
-var _ adapter.Adapter = (*Adapter)(nil)
+var (
+	_ adapter.Adapter  = (*Adapter)(nil)
+	_ adapter.Rebinder = (*Adapter)(nil)
+)
+
+// channel is the one with this login, or nil if we aren't in it.
+func (a *Adapter) channel(login string) *channel {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.chans[strings.ToLower(login)]
+}
+
+func (a *Adapter) channels() []*channel {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Collect(maps.Values(a.chans))
+}
 
 // Say queues a chat line to a channel (by login).
 func (a *Adapter) Say(_, target, text string) {
@@ -148,9 +181,26 @@ func (a *Adapter) Say(_, target, text string) {
 // Action is IRC's /me; Twitch's chat API has none, so it's italics-free text.
 func (a *Adapter) Action(network, target, text string) { a.Say(network, target, "* "+text) }
 
+// connection is what one Run holds. Its loop alone starts and stops
+// channels and makes chat subscriptions, so those never race.
+type connection struct {
+	a      *Adapter
+	hub    adapter.Hub
+	bot    identity
+	botAPI *helix
+	fail   func(error) // ends the run
+
+	chatID   atomic.Pointer[string] // the chat session's current ID; nil until Twitch says
+	chatUp   chan struct{}          // the chat session is ready for subscriptions
+	stopChat func()                 // nil while there's no chat session
+	lookLive chan struct{}          // asks for a check of who's on air now
+}
+
 // Run signs in as the bot, finds its channels, and runs chat, events and
-// chatters until ctx ends. Any piece failing restarts the whole adapter (the
-// server backs off between tries).
+// chatters until ctx ends. Losing the bot's sign-in or the chat connection
+// restarts the whole adapter (the server backs off between tries). Trouble
+// with one channel's events is retried on its own, and channels come and go
+// without touching the others.
 func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	botTS, err := hub.BotGrant(ctx)
 	if err != nil {
@@ -160,103 +210,274 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	if err != nil {
 		return fmt.Errorf("bot account: %w", err)
 	}
-	botAPI := &helix{http: a.http, apiURL: a.cfg.APIURL, idURL: a.cfg.IDURL, clientID: bot.ClientID, tokens: botTS}
-
-	var logins []string
-	for _, c := range hub.Channels() {
-		logins = append(logins, strings.ToLower(strings.TrimPrefix(c, "#")))
-	}
-	found, err := botAPI.users(ctx, logins)
-	if err != nil {
-		return fmt.Errorf("looking up channels: %w", err)
-	}
-	chans := map[string]*channel{}
-	for _, l := range logins {
-		u, ok := found[l]
-		if !ok {
-			a.log.Warn("no Twitch channel by that name; skipping it", "channel", l)
-			continue
-		}
-		chans[l] = &channel{login: l, id: u.ID}
-	}
-	a.mu.Lock()
-	a.chans = chans
-	a.mu.Unlock()
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	r := &connection{
+		a: a, hub: hub, bot: bot,
+		botAPI: &helix{http: a.http, apiURL: a.cfg.APIURL, idURL: a.cfg.IDURL, clientID: bot.ClientID, tokens: botTS},
+		fail: func(err error) {
+			if err != nil && ctx.Err() == nil {
+				cancel(err)
+			}
+		},
+		chatUp: make(chan struct{}, 1), lookLive: make(chan struct{}, 1),
+	}
+	a.mu.Lock()
+	a.chans = map[string]*channel{}
+	a.mu.Unlock()
+
+	a.Take() // about to read the whole list
+	if err := r.join(ctx, logins(hub.Channels())); err != nil {
+		return err
+	}
 	var wg sync.WaitGroup
-	fail := func(err error) {
-		if err != nil && ctx.Err() == nil {
-			cancel(err)
+	wg.Go(func() { a.sendLoop(ctx, r.botAPI, bot.UserID) })
+	wg.Go(func() { r.checkLive(ctx) })
+	wg.Go(func() { r.fail(a.revalidate(ctx, botTS)) })
+
+	r.loop(ctx)
+
+	for _, c := range a.channels() {
+		c.stop()
+		c.events.Wait()
+	}
+	if r.stopChat != nil {
+		r.stopChat()
+	}
+	wg.Wait()
+	if err := context.Cause(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		return err
+	}
+	return nil
+}
+
+// logins is channels as Twitch spells them.
+func logins(channels []string) []string {
+	out := make([]string, len(channels))
+	for i, c := range channels {
+		out[i] = strings.ToLower(strings.TrimPrefix(c, "#"))
+	}
+	return out
+}
+
+// loop follows the adapter's channels until ctx ends.
+func (r *connection) loop(ctx context.Context) {
+	var todo []string // changed, and not dealt with yet
+	retry := time.NewTimer(0)
+	retry.Stop()
+	defer retry.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.chatUp:
+			for _, c := range r.a.channels() {
+				r.joinChat(ctx, c)
+			}
+			continue
+		case <-r.a.Pending():
+			todo = append(todo, logins(r.a.Take())...)
+		case <-retry.C:
+		}
+		bound := logins(r.hub.Channels())
+		var in []string
+		for _, l := range todo {
+			if c := r.a.channel(l); c != nil {
+				r.leave(ctx, c)
+			}
+			if slices.Contains(bound, l) && !slices.Contains(in, l) {
+				in = append(in, l)
+			}
+		}
+		if err := r.join(ctx, in); err != nil {
+			if ctx.Err() == nil {
+				r.a.log.Warn("can't join yet; trying again soon", "channels", in, "err", err)
+			}
+			todo = in
+			retry.Reset(retryAfter)
+			continue
+		}
+		todo = nil
+	}
+}
+
+// join starts the channels with these logins. If it fails, none started.
+func (r *connection) join(ctx context.Context, logins []string) error {
+	found, err := r.botAPI.users(ctx, logins)
+	if err != nil {
+		return fmt.Errorf("looking up channels: %w", err)
+	}
+	for _, l := range logins {
+		u, ok := found[l]
+		if !ok {
+			r.a.log.Warn("no Twitch channel by that name; skipping it", "channel", l)
+			continue
+		}
+		c := &channel{login: l, id: u.ID}
+		cctx, stop := context.WithCancel(ctx)
+		c.stop = stop
+		r.a.mu.Lock()
+		r.a.chans[l] = c
+		r.a.mu.Unlock()
+		if r.stopChat == nil {
+			r.startChat(ctx)
+		} else if r.chatID.Load() != nil {
+			r.joinChat(ctx, c)
+		}
+		c.events.Go(func() { r.followEvents(cctx, c) })
+	}
+	select {
+	case r.lookLive <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// leave stops one channel, and the chat session with the last one: Twitch
+// hangs up on a session with nothing to say.
+func (r *connection) leave(ctx context.Context, c *channel) {
+	r.a.mu.Lock()
+	delete(r.a.chans, c.login)
+	last := len(r.a.chans) == 0
+	r.a.mu.Unlock()
+	c.stop()
+	c.events.Wait()
+	for _, id := range c.chatSub {
+		if err := r.botAPI.unsubscribe(ctx, id); err != nil && ctx.Err() == nil {
+			r.a.log.Warn("can't unsubscribe; lines from this channel are ignored", "channel", c.login, "err", err)
 		}
 	}
+	if last && r.stopChat != nil {
+		r.stopChat()
+		r.stopChat = nil
+	}
+}
 
-	// The bot's session reads chat in every channel.
-	chatSess := &session{
-		url: a.cfg.EventSubURL, log: a.log.With("session", "chat"), seen: newRecent(1024),
-		subscribe: func(ctx context.Context, id string) error {
-			for _, c := range chans {
-				cond := map[string]string{"broadcaster_user_id": c.id, "user_id": bot.UserID}
-				if err := botAPI.subscribe(ctx, "channel.chat.message", "1", cond, id); err != nil {
-					a.log.Warn("can't read this channel's chat: grant the channel at /connect, or make the bot a moderator",
-						"channel", c.login, "err", err)
-				}
-				// Public events: no streamer grant needed.
-				for _, typ := range []string{"stream.online", "stream.offline"} {
-					if err := botAPI.subscribe(ctx, typ, "1", map[string]string{"broadcaster_user_id": c.id}, id); err != nil {
-						a.log.Warn("can't subscribe; live status will lag by up to 5 minutes", "channel", c.login, "event", typ, "err", err)
-					}
-				}
-			}
+// startChat opens the bot's session, which reads chat in every channel.
+func (r *connection) startChat(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	r.chatID.Store(nil)
+	select {
+	case <-r.chatUp: // from the session before
+	default:
+	}
+	sess := &session{
+		url: r.a.cfg.EventSubURL, log: r.a.log.With("session", "chat"), seen: newRecent(1024),
+		subscribe: func(_ context.Context, id string) error {
+			r.chatID.Store(&id)
+			r.chatUp <- struct{}{} // room for one, and this is the only one
 			return nil
 		},
+		moved: func(id string) { r.chatID.Store(&id) },
 		notify: func(typ string, ev json.RawMessage) {
 			switch typ {
 			case "channel.chat.message":
-				a.onChat(hub, bot, ev)
+				r.a.onChat(r.hub, r.bot, ev)
 			case "stream.online", "stream.offline":
-				a.onLive(hub, chans, typ == "stream.online", ev)
+				r.a.onLive(r.hub, typ == "stream.online", ev)
 			}
 		},
 	}
-	wg.Go(func() { fail(chatSess.run(ctx)) })
-	wg.Go(func() { a.sendLoop(ctx, botAPI, bot.UserID) })
-	wg.Go(func() { a.checkLive(ctx, botAPI, hub, chans) })
-	wg.Go(func() { fail(a.revalidate(ctx, botTS)) })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err := sess.run(ctx)
+		if ctx.Err() == nil {
+			r.fail(err)
+		}
+	}()
+	r.stopChat = func() { cancel(); <-done }
+}
 
-	// Each streamer's grant reads their channel's events and chatters.
-	for _, c := range chans {
-		ts, err := hub.ChannelGrant(ctx, c.login)
-		if err != nil {
-			a.log.Info("no streamer grant for this channel: chat only, no subs/raids/chatters", "channel", c.login, "err", err)
-			continue
-		}
-		owner, err := validate(ctx, a.http, a.cfg.IDURL, ts)
-		if err != nil {
-			a.log.Warn("streamer grant doesn't validate; reconnect it at /connect", "channel", c.login, "err", err)
-			continue
-		}
-		if owner.UserID != c.id {
-			a.log.Warn("the channel was connected with another account; reconnect it as the broadcaster",
-				"channel", c.login, "connected_as", owner.Login)
-			continue
-		}
-		api := &helix{http: a.http, apiURL: a.cfg.APIURL, idURL: a.cfg.IDURL, clientID: owner.ClientID, tokens: ts}
-		sess := &session{
-			url: a.cfg.EventSubURL, log: a.log.With("session", "events", "channel", c.login), seen: newRecent(1024),
-			subscribe: func(ctx context.Context, id string) error { return a.subscribeEvents(ctx, api, c, id) },
-			notify:    func(typ string, ev json.RawMessage) { a.onEvent(hub, c, typ, ev) },
-		}
-		wg.Go(func() { fail(sess.run(ctx)) })
-		wg.Go(func() { a.pollChatters(ctx, api, hub, c, bot.UserID) })
-		wg.Go(func() { fail(a.revalidate(ctx, ts)) })
+// joinChat subscribes the chat session to one channel.
+func (r *connection) joinChat(ctx context.Context, c *channel) {
+	if c.inChat {
+		return
 	}
+	c.inChat = true
+	sub := func(typ string, cond map[string]string) error {
+		session := r.chatID.Load()
+		id, err := r.botAPI.subscribe(ctx, typ, "1", cond, *session)
+		if now := r.chatID.Load(); err != nil && now != session { // it moved under us
+			id, err = r.botAPI.subscribe(ctx, typ, "1", cond, *now)
+		}
+		if id != "" {
+			c.chatSub = append(c.chatSub, id)
+		}
+		return err
+	}
+	if err := sub("channel.chat.message", map[string]string{"broadcaster_user_id": c.id, "user_id": r.bot.UserID}); err != nil {
+		r.a.log.Warn("can't read this channel's chat: grant the channel at /connect, or make the bot a moderator",
+			"channel", c.login, "err", err)
+	}
+	// Public events: no streamer grant needed.
+	for _, typ := range []string{"stream.online", "stream.offline"} {
+		if err := sub(typ, map[string]string{"broadcaster_user_id": c.id}); err != nil {
+			r.a.log.Warn("can't subscribe; live status will lag by up to 5 minutes", "channel", c.login, "event", typ, "err", err)
+		}
+	}
+}
 
-	<-ctx.Done()
+// followEvents reads a channel's events and chatters on the streamer's grant,
+// for as long as the grant is good.
+func (r *connection) followEvents(ctx context.Context, c *channel) {
+	wait := retryAfter
+	for {
+		start := time.Now()
+		err := r.readEvents(ctx, c)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		if time.Since(start) >= maxRetry {
+			wait = retryAfter
+		}
+		r.a.log.Warn("lost this channel's events; reconnecting", "channel", c.login, "err", err, "in", wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, maxRetry)
+	}
+}
+
+// readEvents is one try at followEvents. It returns nil when there's no point
+// in another: ctx ended, or the grant is missing, dead or someone else's.
+func (r *connection) readEvents(ctx context.Context, c *channel) error {
+	a := r.a
+	ts, err := r.hub.ChannelGrant(ctx, c.login)
+	if err != nil {
+		a.log.Info("no streamer grant for this channel: chat only, no subs/raids/chatters", "channel", c.login, "err", err)
+		return nil
+	}
+	owner, err := validate(ctx, a.http, a.cfg.IDURL, ts)
+	if errors.Is(err, errInvalid) || errors.Is(err, connections.ErrReconnect) {
+		a.log.Warn("streamer grant doesn't validate; reconnect it at /connect", "channel", c.login, "err", err)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if owner.UserID != c.id {
+		a.log.Warn("the channel was connected with another account; reconnect it as the broadcaster",
+			"channel", c.login, "connected_as", owner.Login)
+		return nil
+	}
+	api := &helix{http: a.http, apiURL: a.cfg.APIURL, idURL: a.cfg.IDURL, clientID: owner.ClientID, tokens: ts}
+	sess := &session{
+		url: a.cfg.EventSubURL, log: a.log.With("session", "events", "channel", c.login), seen: newRecent(1024),
+		subscribe: func(ctx context.Context, id string) error { return a.subscribeEvents(ctx, api, c, id) },
+		notify:    func(typ string, ev json.RawMessage) { a.onEvent(r.hub, c, typ, ev) },
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	wg.Go(func() { cancel(sess.run(ctx)) })
+	wg.Go(func() { a.pollChatters(ctx, api, r.hub, c, r.bot.UserID) })
+	wg.Go(func() { cancel(a.revalidate(ctx, ts)) })
 	wg.Wait()
-	a.dropAll(hub)
-	if err := context.Cause(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return nil
@@ -276,7 +497,7 @@ func (a *Adapter) subscribeEvents(ctx context.Context, api *helix, c *channel, s
 		{"channel.follow", "2", map[string]string{"broadcaster_user_id": c.id, "moderator_user_id": c.id}},
 	}
 	for _, s := range subs {
-		if err := api.subscribe(ctx, s.typ, s.version, s.cond, sessionID); err != nil {
+		if _, err := api.subscribe(ctx, s.typ, s.version, s.cond, sessionID); err != nil {
 			// A missing scope (or an affiliate-only event) costs that event only.
 			a.log.Warn("can't subscribe; reconnect the channel to grant it", "channel", c.login, "event", s.typ, "err", err)
 		}
@@ -284,8 +505,9 @@ func (a *Adapter) subscribeEvents(ctx context.Context, api *helix, c *channel, s
 	return nil
 }
 
-// revalidate checks the grant hourly, as Twitch requires. A grant that stops
-// validating restarts the adapter, which then logs what needs reconnecting.
+// revalidate checks the grant hourly, as Twitch requires. One that stops
+// validating ends whatever was using it: the adapter for the bot's, a channel's
+// events for a streamer's. Trying again logs what needs reconnecting.
 func (a *Adapter) revalidate(ctx context.Context, ts oauth2.TokenSource) error {
 	t := time.NewTicker(revalidateEvery)
 	defer t.Stop()
@@ -389,7 +611,7 @@ func (a *Adapter) onEvent(hub adapter.Hub, c *channel, typ string, raw json.RawM
 }
 
 // onLive passes on stream.online and stream.offline.
-func (a *Adapter) onLive(hub adapter.Hub, chans map[string]*channel, live bool, raw json.RawMessage) {
+func (a *Adapter) onLive(hub adapter.Hub, live bool, raw json.RawMessage) {
 	var ev struct {
 		BroadcasterLogin string `json:"broadcaster_user_login"`
 	}
@@ -397,7 +619,7 @@ func (a *Adapter) onLive(hub adapter.Hub, chans map[string]*channel, live bool, 
 		a.log.Warn("bad stream status event", "err", err)
 		return
 	}
-	c := chans[strings.ToLower(ev.BroadcasterLogin)]
+	c := a.channel(ev.BroadcasterLogin)
 	if c == nil {
 		return
 	}
@@ -407,45 +629,52 @@ func (a *Adapter) onLive(hub adapter.Hub, chans map[string]*channel, live bool, 
 	hub.Live(c.login, live)
 }
 
-// checkLive asks who's on air at start, then every few minutes in case an
-// event was missed. An event from the last few minutes outranks it.
-func (a *Adapter) checkLive(ctx context.Context, api *helix, hub adapter.Hub, chans map[string]*channel) {
-	var ids []string
-	for _, c := range chans {
-		ids = append(ids, c.id)
-	}
-	if len(ids) == 0 {
-		return
-	}
+// checkLive asks who's on air whenever channels join, then every few minutes in
+// case an event was missed. An event from the last few minutes outranks it.
+func (r *connection) checkLive(ctx context.Context) {
 	t := time.NewTicker(liveCheckEvery)
 	defer t.Stop()
 	for {
-		on, err := api.streams(ctx, ids)
-		if err != nil && ctx.Err() == nil {
-			a.log.Warn("checking who's live failed", "err", err)
-		}
-		if err == nil {
-			for _, c := range chans {
-				c.mu.Lock()
-				if time.Since(c.liveSet) >= liveSettle {
-					hub.Live(c.login, on[c.id])
-				}
-				c.mu.Unlock()
-			}
-		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-r.lookLive:
 		case <-t.C:
+		}
+		chans := r.a.channels()
+		ids := make([]string, len(chans))
+		for i, c := range chans {
+			ids[i] = c.id
+		}
+		on, err := r.botAPI.streams(ctx, ids)
+		if err != nil {
+			if ctx.Err() == nil {
+				r.a.log.Warn("checking who's live failed", "err", err)
+			}
+			continue
+		}
+		for _, c := range chans {
+			c.mu.Lock()
+			if time.Since(c.liveSet) >= liveSettle {
+				r.hub.Live(c.login, on[c.id])
+			}
+			c.mu.Unlock()
 		}
 	}
 }
 
 // pollChatters reads the channel's chatters list on a timer and tells the
-// world who arrived and who left. Lurkers who never type still count.
+// world who arrived and who left. Lurkers who never type still count. When it
+// stops, everyone it had goes offline without a penalty: we stopped looking,
+// they didn't leave.
 func (a *Adapter) pollChatters(ctx context.Context, api *helix, hub adapter.Hub, c *channel, botID string) {
 	sink := hub.Presence(c.login)
 	present := map[string]string{} // user ID → login
+	defer func() {
+		for _, login := range present {
+			sink.Absent("", login, "", presence.Timeout)
+		}
+	}()
 	poll := func() {
 		list, err := api.chatters(ctx, c.id, c.id)
 		if err != nil {
@@ -470,12 +699,6 @@ func (a *Adapter) pollChatters(ctx context.Context, api *helix, hub adapter.Hub,
 			}
 		}
 		present = now
-		a.mu.Lock()
-		if a.present == nil {
-			a.present = map[string]map[string]string{}
-		}
-		a.present[c.login] = now
-		a.mu.Unlock()
 	}
 	poll()
 	t := time.NewTicker(time.Duration(a.cfg.ChattersInterval))
@@ -490,21 +713,6 @@ func (a *Adapter) pollChatters(ctx context.Context, api *helix, hub adapter.Hub,
 	}
 }
 
-// dropAll takes everyone the chatters lists put online offline, without a
-// penalty: we stopped looking, they didn't leave.
-func (a *Adapter) dropAll(hub adapter.Hub) {
-	a.mu.Lock()
-	present := a.present
-	a.present = nil
-	a.mu.Unlock()
-	for login, users := range present {
-		sink := hub.Presence(login)
-		for _, name := range users {
-			sink.Absent("", name, "", presence.Timeout)
-		}
-	}
-}
-
 // sendLoop sends queued lines as the bot, paced under Twitch's chat limit.
 func (a *Adapter) sendLoop(ctx context.Context, api *helix, botID string) {
 	lim := pace.New(a.cfg.Rate.Burst, a.cfg.Rate.PerSecond, time.Now)
@@ -513,9 +721,7 @@ func (a *Adapter) sendLoop(ctx context.Context, api *helix, botID string) {
 		case <-ctx.Done():
 			return
 		case m := <-a.out:
-			a.mu.Lock()
-			c := a.chans[m.channel]
-			a.mu.Unlock()
+			c := a.channel(m.channel)
 			if c == nil {
 				a.log.Warn("send to a channel this adapter isn't in", "channel", m.channel)
 				continue

@@ -40,20 +40,28 @@ type fakeTwitch struct {
 	chatters []chatter
 	live     []string // user IDs on air
 	nextID   int
+	deleted  []string // subscription IDs
+	usersOK  bool     // GET /users works
+	revoked  map[string]bool
 }
 
 var identities = map[string]identity{
 	"bot-token":      {ClientID: "cid", Login: "qwbot", UserID: "900"},
 	"streamer-token": {ClientID: "cid", Login: "streamer", UserID: "100"},
 	"other-token":    {ClientID: "cid", Login: "somebodyelse", UserID: "555"},
+	"second-token":   {ClientID: "cid", Login: "second", UserID: "200"},
 }
 
 func newFakeTwitch(t *testing.T) *fakeTwitch {
-	f := &fakeTwitch{t: t, sessions: map[string]*websocket.Conn{}, owner: map[string]string{}}
+	f := &fakeTwitch{t: t, sessions: map[string]*websocket.Conn{}, owner: map[string]string{}, usersOK: true, revoked: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth2/validate", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := identities[strings.TrimPrefix(r.Header.Get("Authorization"), "OAuth ")]
-		if !ok {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "OAuth ")
+		id, ok := identities[tok]
+		f.mu.Lock()
+		revoked := f.revoked[tok]
+		f.mu.Unlock()
+		if !ok || revoked {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -70,6 +78,13 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "refresh_token": "r", "expires_in": 14400, "token_type": "bearer"})
 	})
 	mux.HandleFunc("GET /helix/users", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		working := f.usersOK
+		f.mu.Unlock()
+		if !working {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		var data []user
 		for _, l := range r.URL.Query()["login"] {
 			for _, id := range identities {
@@ -93,7 +108,8 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 	})
 	mux.HandleFunc("POST /helix/eventsub/subscriptions", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Type      string `json:"type"`
+			Type      string            `json:"type"`
+			Condition map[string]string `json:"condition"`
 			Transport struct {
 				SessionID string `json:"session_id"`
 			} `json:"transport"`
@@ -109,6 +125,15 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 		f.owner[body.Transport.SessionID] = tok
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
+		if who := body.Condition["broadcaster_user_id"]; who != "100" { // Twitch always answers with an ID; the first channel checks we cope without
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": body.Type + "/" + who}}})
+		}
+	})
+	mux.HandleFunc("DELETE /helix/eventsub/subscriptions", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.deleted = append(f.deleted, r.URL.Query().Get("id"))
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /helix/chat/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
@@ -119,7 +144,7 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 		_, _ = io.WriteString(w, `{"data":[{"is_sent":true}]}`)
 	})
 	mux.HandleFunc("GET /helix/chat/chatters", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("moderator_id") != "100" {
+		if m := r.URL.Query().Get("moderator_id"); m != "100" && m != "200" {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -253,7 +278,18 @@ func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
 
 func (h *fakeHub) Presence(channel string) presence.Sink { return hubSink{h, channel} }
 func (h *fakeHub) Rename(string, string)                 {}
-func (h *fakeHub) Channels() []string                    { return h.channels }
+
+func (h *fakeHub) Channels() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.channels)
+}
+
+func (h *fakeHub) setChannels(cs ...string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.channels = cs
+}
 
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 	if h.botToken == "" {

@@ -96,7 +96,14 @@ type Adapter struct {
 	out    chan outMsg
 }
 
-var _ adapter.Adapter = (*Adapter)(nil)
+var (
+	_ adapter.Adapter  = (*Adapter)(nil)
+	_ adapter.Rebinder = (*Adapter)(nil)
+)
+
+// Rebind does nothing: the bot hears every channel it's been invited to, and the
+// server drops the ones no world plays in.
+func (a *Adapter) Rebind(string) {}
 
 // Say queues a message to a channel ID.
 func (a *Adapter) Say(_, target, text string) {

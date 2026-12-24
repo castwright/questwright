@@ -334,3 +334,54 @@ func TestConfigValidation(t *testing.T) {
 		})
 	}
 }
+
+// Channels are joined and parted on the connection that's already up.
+func TestChannelsChangeWhileConnected(t *testing.T) {
+	ircd, srv := startWorld(t, "stream")
+	ctx := t.Context()
+	online := func(world, key string) func() bool {
+		return func() bool { w := srv.World(world); return w != nil && w.Game.IsOnline(key) }
+	}
+	until := func(what string, cond func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	add := func(world string) {
+		t.Helper()
+		err := srv.AddWorld(ctx, server.WorldSpec{ID: world, Interval: time.Hour, BaseTTL: time.Hour,
+			Channels: []server.ChannelSpec{{Network: "testnet", Channel: "#New"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	add("one")
+	ircd.waitSent("JOIN", "#New")
+	ircd.send(":alice!a@h PRIVMSG #new :!rpg")
+	until("alice in world one", online("one", "testnet|alice"))
+
+	ircd.forget()
+	if err := srv.RemoveWorld(ctx, "one"); err != nil {
+		t.Fatal(err)
+	}
+	ircd.waitSent("PART", "#New")
+	ircd.send(":questwright!qw@host PART #New")
+	ircd.forget()
+	add("two")
+	ircd.waitSent("JOIN", "#New")
+
+	ircd.send(":alice!a@h PRIVMSG #new :!rpg")
+	until("alice in world two", online("two", "testnet|alice"))
+	if strings.Contains(ircd.sent(), "#idle") {
+		t.Errorf("the other channel was touched:\n%s", ircd.sent())
+	}
+	ircd.mu.Lock()
+	defer ircd.mu.Unlock()
+	if ircd.conns != 1 {
+		t.Errorf("%d connections; want 1", ircd.conns)
+	}
+}

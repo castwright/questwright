@@ -31,6 +31,9 @@ type identity struct {
 	Scopes   []string `json:"scopes"`
 }
 
+// errInvalid is Twitch turning a token down, not failing to answer.
+var errInvalid = errors.New("validate: Twitch doesn't accept the token")
+
 // validate asks Twitch who the token belongs to. Twitch wants every token
 // validated at start and hourly after.
 func validate(ctx context.Context, hc *http.Client, idURL string, ts oauth2.TokenSource) (identity, error) {
@@ -49,6 +52,9 @@ func validate(ctx context.Context, hc *http.Client, idURL string, ts oauth2.Toke
 		return id, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return id, errInvalid
+	}
 	if resp.StatusCode != http.StatusOK {
 		return id, fmt.Errorf("validate: %s", resp.Status)
 	}
@@ -105,10 +111,17 @@ func (h *helix) do(ctx context.Context, method, path string, query url.Values, b
 		return &apiError{Status: resp.StatusCode, Message: e.Message}
 	}
 	if out != nil {
-		return json.NewDecoder(resp.Body).Decode(out)
+		if err := json.NewDecoder(resp.Body).Decode(out); errors.Is(err, io.EOF) {
+			return errEmpty
+		} else if err != nil {
+			return err
+		}
 	}
 	return nil
 }
+
+// errEmpty is a good status with nothing after it.
+var errEmpty = errors.New("empty answer")
 
 type user struct {
 	ID    string `json:"id"`
@@ -159,16 +172,34 @@ func (h *helix) streams(ctx context.Context, ids []string) (map[string]bool, err
 	return out, nil
 }
 
-// subscribe creates an EventSub subscription on a WebSocket session. One that
-// already exists is fine.
-func (h *helix) subscribe(ctx context.Context, typ, version string, condition map[string]string, session string) error {
+// subscribe creates an EventSub subscription on a WebSocket session and
+// returns its ID. One that already exists is fine, but has no ID to give.
+func (h *helix) subscribe(ctx context.Context, typ, version string, condition map[string]string, session string) (string, error) {
 	body := map[string]any{
 		"type": typ, "version": version, "condition": condition,
 		"transport": map[string]string{"method": "websocket", "session_id": session},
 	}
-	err := h.do(ctx, http.MethodPost, "/eventsub/subscriptions", nil, body, nil)
+	var resp struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	err := h.do(ctx, http.MethodPost, "/eventsub/subscriptions", nil, body, &resp)
 	var ae *apiError
-	if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+	switch {
+	case errors.Is(err, errEmpty), errors.As(err, &ae) && ae.Status == http.StatusConflict:
+		return "", nil
+	case err != nil || len(resp.Data) == 0:
+		return "", err
+	}
+	return resp.Data[0].ID, nil
+}
+
+// unsubscribe ends a subscription. One that's already gone is fine.
+func (h *helix) unsubscribe(ctx context.Context, id string) error {
+	err := h.do(ctx, http.MethodDelete, "/eventsub/subscriptions", url.Values{"id": {id}}, nil, nil)
+	var ae *apiError
+	if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
 		return nil
 	}
 	return err
