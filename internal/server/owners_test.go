@@ -14,6 +14,7 @@ import (
 
 	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/chat"
+	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 )
 
@@ -420,5 +421,75 @@ func TestLookingUpAnOwnerWritesNothing(t *testing.T) {
 	}
 	if got := st.writes.Load(); got != 0 {
 		t.Errorf("%d writes", got)
+	}
+}
+
+// An open game tab says nothing about whose viewer someone is, so it takes being
+// in a streamer's chat to be on their overlay or get their tip.
+func TestStreamerTokensDontGuessFromTabs(t *testing.T) {
+	n := mustNetwork(t)
+	defer n.Close()
+	ctx := t.Context()
+	ann, bob := signIn(t, n, "twitch|id-ann"), signIn(t, n, "twitch|id-bob")
+	must(t, n.AddWorld(ctx, slow("shared", theirs("ann"), theirs("bob"))))
+	web := httptest.NewServer(n.Handler())
+	defer web.Close()
+	annToken, err := n.NewStreamToken(ctx, "shared", ann)
+	must(t, err)
+	bobToken, err := n.NewStreamToken(ctx, "shared", bob)
+	must(t, err)
+	names := func(token string) string {
+		t.Helper()
+		_, _, heroes := getOverlay(t, web, "shared", token)
+		var out []string
+		for _, h := range heroes {
+			out = append(out, h.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	w := n.World("shared")
+	fan := signIn(t, n, "twitch|id-bobfan")
+	n.hub("tw").Deliver(line("bob", "bobfan", "!rpg"))
+	n.hub("tw").Live("ann", true)
+	beat := func() {
+		t.Helper()
+		if r := n.heartbeat.Beat(presence.Beat{World: "shared", Account: fan, Session: "s", Tab: "t"}); !r.Present {
+			t.Fatalf("beat = %+v", r)
+		}
+	}
+	beat()
+	tip := func(id string) string { _, body := postTipAs(t, web, "shared", annToken, id); return body }
+	if a, b := names(annToken), names(bobToken); a != "" || b != "bobfan" {
+		t.Errorf("ann sees %q and bob sees %q; bobfan has only been in bob's chat", a, b)
+	}
+	if got := tip("1"); !strings.Contains(got, "no_effect") {
+		t.Errorf("ann's tip with none of her viewers here = %s", got)
+	}
+
+	// Just the tab, and nobody knows whose chat they're in.
+	w.Game.Absent("tw", "bobfan", "id-bobfan", presence.Timeout)
+	if a, b := names(annToken), names(bobToken); a != "" || b != "" {
+		t.Errorf("with only a tab, ann sees %q and bob sees %q", a, b)
+	}
+
+	// In a strict world chat puts nobody online, so there the chatters list says.
+	must(t, n.SetWorldRules(ctx, "shared", false, true))
+	n.hub("tw").Presence("ann").Present("", "bobfan", "id-bobfan", "ann")
+	beat()
+	if a, b := names(annToken), names(bobToken); a != "bobfan" || b != "" {
+		t.Errorf("in ann's chat with the tab open, ann sees %q and bob sees %q", a, b)
+	}
+	if got := tip("2"); !strings.Contains(got, `"accepted":true`) {
+		t.Errorf("ann's tip with her viewer here = %s", got)
+	}
+
+	// Who was in chat the last time strict was on is no guide to who's there now.
+	must(t, n.SetWorldRules(ctx, "shared", false, false))
+	must(t, n.SetWorldRules(ctx, "shared", false, true))
+	if a := names(annToken); a != "" {
+		t.Errorf("strict off and on again, ann still sees %q", a)
+	}
+	if got := w.gate(fan); got != "not_in_chat" {
+		t.Errorf("and their gate = %q", got)
 	}
 }

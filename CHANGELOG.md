@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.21.2](https://github.com/castwright/questwright/compare/v0.21.1...v0.21.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **account:** keep an unlinked identity out of the account it left ([6a94dc5](https://github.com/castwright/questwright/commit/6a94dc5c681843902e36beef635d3e0094a53e5b))
+* retry an unreadable bot sign-in, and name admin commands plainly ([ef6782d](https://github.com/castwright/questwright/commit/ef6782d6b0db9da06f8d13364e2f08df9680ca8b))
+
 ## [0.21.1](https://github.com/castwright/questwright/compare/v0.21.0...v0.21.1) (2026-12-24)
 
 

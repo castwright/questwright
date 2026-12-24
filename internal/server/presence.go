@@ -138,6 +138,14 @@ func (w *watch) forget(key string) {
 	}
 }
 
+// forgetChatters empties every channel's list.
+func (w *watch) forgetChatters() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	clear(w.chatter)
+	clear(w.inChat)
+}
+
 // left takes one login off a channel's chatters. Caller holds w.mu.
 func (w *watch) left(k, key, id string) {
 	delete(w.chatter, k)

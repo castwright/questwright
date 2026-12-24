@@ -201,15 +201,15 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 	if len(mine) == 0 {
 		return live.Streamer{}, false
 	}
+	viewers := func() []string {
+		return w.Game.OnlineIn(func(network, channel string) bool {
+			key := bindingKey(network, channel)
+			return slices.ContainsFunc(mine, func(c worldChannel) bool { return c.key == key })
+		}, func(hero string) bool { return w.inChatOn(ctx, hero, mine) })
+	}
 	return live.Streamer{
-		Key: acct,
-		Online: func() []string {
-			return w.Game.OnlineIn(func(network, channel string) bool {
-				key := bindingKey(network, channel)
-				return slices.ContainsFunc(mine, func(c worldChannel) bool { return c.key == key })
-			})
-		},
+		Key: acct, Online: viewers,
 		Chatters: func(ctx context.Context, key string) []live.Chatter { return w.chattersOn(ctx, key, mine) },
-		Tip:      func(cents int64) bool { return w.tipIn(mine, cents) },
+		Tip:      func(cents int64) bool { return w.tipAmong(mine, viewers(), cents) },
 	}, true
 }
