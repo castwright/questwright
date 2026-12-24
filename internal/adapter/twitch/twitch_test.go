@@ -46,19 +46,22 @@ type fakeTwitch struct {
 	usersOK  bool     // GET /users works
 	revoked  map[string]bool
 	made     map[string]string // session, type and broadcaster → subscription ID
+	noApp    map[string]bool   // broadcaster ID → it won't take the app's token
+	badged   []string          // lines sent with the app's token
 	closed   map[string]bool   // broadcaster ID → its chat takes a grant it hasn't given
 }
 
 var identities = map[string]identity{
 	"bot-token":      {ClientID: "cid", Login: "qwbot", UserID: "900"},
 	"streamer-token": {ClientID: "cid", Login: "streamer", UserID: "100"},
+	"app-token":      {ClientID: "cid"},
 	"other-token":    {ClientID: "cid", Login: "somebodyelse", UserID: "555"},
 	"second-token":   {ClientID: "cid", Login: "second", UserID: "200"},
 }
 
 func newFakeTwitch(t *testing.T) *fakeTwitch {
 	f := &fakeTwitch{t: t, sessions: map[string]*websocket.Conn{}, owner: map[string]string{}, usersOK: true, revoked: map[string]bool{},
-		made: map[string]string{}, closed: map[string]bool{}}
+		made: map[string]string{}, closed: map[string]bool{}, noApp: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth2/validate", func(w http.ResponseWriter, r *http.Request) {
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "OAuth ")
@@ -74,6 +77,11 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 	})
 	mux.HandleFunc("POST /oauth2/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		if r.PostForm.Get("grant_type") == "client_credentials" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "app-token", "expires_in": 5000000, "token_type": "bearer"})
+			return
+		}
 		tok := map[string]string{"bot-code": "bot-token", "streamer-code": "streamer-token", "second-code": "second-token"}[r.PostForm.Get("code")]
 		if tok == "" || r.PostForm.Get("code_verifier") == "" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -178,8 +186,16 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
-		f.sent = append(f.sent, body["broadcaster_id"]+" "+body["sender_id"]+" "+body["message"])
-		f.mu.Unlock()
+		defer f.mu.Unlock()
+		line := body["broadcaster_id"] + " " + body["sender_id"] + " " + body["message"]
+		if r.Header.Get("Authorization") == "Bearer app-token" {
+			if f.noApp[body["broadcaster_id"]] {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			f.badged = append(f.badged, line)
+		}
+		f.sent = append(f.sent, line)
 		_, _ = io.WriteString(w, `{"data":[{"is_sent":true}]}`)
 	})
 	mux.HandleFunc("GET /helix/chat/chatters", func(w http.ResponseWriter, r *http.Request) {
@@ -280,6 +296,7 @@ type fakeHub struct {
 	channels []string
 	grants   map[string]string // channel → token
 	botToken string
+	noApp    bool  // AppToken fails
 	grantErr error // ChannelGrant fails with it
 
 	mu       sync.Mutex
@@ -329,6 +346,13 @@ func (h *fakeHub) setChannels(cs ...string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.channels = cs
+}
+
+func (h *fakeHub) AppToken(context.Context) (oauth2.TokenSource, error) {
+	if h.noApp {
+		return nil, errors.New("no provider")
+	}
+	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "app-token"}), nil
 }
 
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {

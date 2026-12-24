@@ -601,3 +601,27 @@ func TestStreamFight(t *testing.T) {
 		}
 	}
 }
+
+// Rooms and town visits go to everyone too, under the hero's public name.
+func TestStreamPlaces(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	for _, c := range []struct {
+		e    game.Event
+		want string
+	}{
+		{game.Event{Kind: game.EventDelve, Delve: &game.Delve{Dungeon: "the Test Cellar", Room: game.RoomChest, Left: 2, Gold: 40, HP: 9, MaxHP: 10}},
+			`"dungeon":"the Test Cellar","room":"chest","left":2,"gold":40,"hp":9,"max_hp":10}`},
+		{game.Event{Kind: game.EventTown, Visit: &game.Visit{Town: "Idlecrest", Service: "inn", Did: game.DidRest}},
+			`"town":"Idlecrest","service":"inn","did":"rest"}`},
+	} {
+		c.e.Hero = "net|alice"
+		r.api.enqueue(c.e)
+		got := waitFor(t, frames, c.e.Kind, 2*time.Second).data
+		if want := `{"key":"` + r.id("net|alice") + `","name":"alice",` + c.want; got != want {
+			t.Errorf("%s = %s\nwant %s", c.e.Kind, got, want)
+		}
+	}
+}

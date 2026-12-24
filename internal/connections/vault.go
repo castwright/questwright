@@ -29,6 +29,13 @@ type Token struct {
 	TokenType    string    `json:"token_type,omitempty"`
 	Expiry       time.Time `json:"expiry,omitzero"`
 	Scopes       []string  `json:"scopes,omitempty"`
+	Account      Account   `json:"account,omitzero"` // empty if it was stored before these were kept
+}
+
+// Account is who a grant belongs to on its platform.
+type Account struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ParseKey decodes a base64 (standard or URL, padded or not) 32-byte key.
@@ -119,6 +126,7 @@ func (v *Vault) refreshed(ctx context.Context, key, old string, t Token) error {
 	case cur.AccessToken != old:
 		return nil
 	}
+	t.Account = cur.Account // a refresh doesn't change whose it is
 	return v.put(ctx, key, t)
 }
 
