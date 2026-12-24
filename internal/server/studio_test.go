@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/store"
@@ -175,10 +176,13 @@ login:
 // flaky fails chosen writes, by how many have gone before.
 type flaky struct {
 	store.Store
-	mu     sync.Mutex
-	writes int
-	failAt int  // fail this write, counting from 1; 0 is none
-	stay   bool // and every one after it
+	mu      sync.Mutex
+	writes  int
+	failAt  int    // fail this write, counting from 1; 0 is none
+	stay    bool   // and every one after it
+	during  func() // run in the next write of the studio's state
+	readAt  int    // run reading before this read, counting down to 1; 0 is none
+	reading func()
 }
 
 var errDisk = errors.New("disk on fire")
@@ -205,7 +209,51 @@ func (f *flaky) count() int {
 	return f.writes
 }
 
+func (f *flaky) hold(during func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.during = during
+}
+
+func (f *flaky) GetStr(ctx context.Context, key string) (string, error) {
+	f.mu.Lock()
+	if f.readAt > 0 {
+		f.readAt--
+		if f.readAt == 0 {
+			reading := f.reading
+			f.mu.Unlock()
+			reading()
+			return f.Store.GetStr(ctx, key)
+		}
+	}
+	f.mu.Unlock()
+	return f.Store.GetStr(ctx, key)
+}
+
+// onRead runs reading before the nth read of a string, and reports whether that's still to come.
+func (f *flaky) onRead(n int, reading func()) (waiting func() bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readAt, f.reading = n, reading
+	return func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		waiting := f.readAt > 0
+		f.readAt = 0
+		return waiting
+	}
+}
+
 func (f *flaky) SetStr(ctx context.Context, key, value string) error {
+	if key == "studio:state" {
+		f.mu.Lock()
+		during := f.during
+		f.during = nil
+		f.mu.Unlock()
+		if during != nil {
+			during()
+		}
+	}
 	if err := f.write(); err != nil {
 		return err
 	}
@@ -727,6 +775,209 @@ func TestStudioFollowsTheIdentity(t *testing.T) {
 				t.Error("the other account's channel went too")
 			}
 			r.consistent("left")
+		})
+	}
+}
+
+// Unlinking on the web says which channels and worlds go, and then they do.
+func TestStudioWebUnlink(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("youtube", tube+" AnnTube").signIn("twitch", "id-ann Ann")
+	ann.mustConnect("twitch", "id-ann Ann", "own", "").mustConnect("youtube", tube+" AnnTube", "shared", "")
+	r.browser().signIn("twitch", "id-bob Bob").mustConnect("twitch", "id-bob Bob", "shared", "")
+	token := once(t, ann.post("/studio/token", "world", "ann"))
+
+	asked := ann.post("/login/unlink", "id", "twitch|id-ann")
+	for _, want := range []string{"Ann on Twitch, playing in ann", "The world ann", "stream token stops working</strong> in ann"} {
+		if !strings.Contains(asked.body, want) {
+			t.Errorf("the page doesn't say %q: %s", want, text(asked.body))
+		}
+	}
+	for _, not := range []string{"AnnTube", "Bob", "default"} {
+		if strings.Contains(asked.body, not) {
+			t.Errorf("%q isn't going anywhere: %s", not, text(asked.body))
+		}
+	}
+	if code, _, _ := getOverlay(t, r.web, "ann", token); code != http.StatusOK {
+		t.Fatalf("after only asking, the token = %d", code)
+	}
+
+	if p := ann.unlink("twitch|id-ann"); p.code != http.StatusOK {
+		t.Fatalf("unlinking = %d %s", p.code, text(p.body))
+	}
+	if code, _, _ := getOverlay(t, r.web, "ann", token); code != http.StatusUnauthorized {
+		t.Errorf("the old account's token = %d; want 401", code)
+	}
+	if p := ann.post("/studio/world/remove", "world", "ann"); p.code != http.StatusNotFound {
+		t.Errorf("whoever stayed on the account removes the world: %d", p.code)
+	}
+	if body := r.browser().signIn("twitch", "id-ann Ann").get("/studio").body; !strings.Contains(body, "Your world: ann") {
+		t.Errorf("whoever signs in with it next sees: %s", text(body))
+	}
+	r.consistent("unlinked")
+}
+
+var seenField = regexp.MustCompile(`name="seen" value="([0-9a-f]+)"`)
+
+// unlink takes an identity off the account, by way of the page that asks first.
+func (b *browser) unlink(ident string) reply {
+	b.t.Helper()
+	asked := b.post("/login/unlink", "id", ident)
+	m := seenField.FindStringSubmatch(asked.body)
+	if m == nil {
+		b.t.Fatalf("asking to unlink %s = %d %s", ident, asked.code, text(asked.body))
+	}
+	return b.post("/login/unlink", "id", ident, "confirm", "1", "seen", m[1])
+}
+
+// tokens is how many stream tokens the store has.
+func (r *studioRig) tokens() int {
+	r.t.Helper()
+	blob, err := r.base.GetStr(r.t.Context(), worldsKey)
+	must(r.t, err)
+	return strings.Count(blob, `"hash"`)
+}
+
+// Whoever leaves an account may have copied its stream tokens.
+func TestStudioTokensStopWhenSomeoneLeaves(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for name, leave := range map[string]func(r *studioRig, owner *browser){
+		"on the web": func(_ *studioRig, owner *browser) { owner.unlink("youtube|" + tube) },
+		"in chat": func(r *studioRig, _ *browser) {
+			r.World("default").accounts.Handle(chat.Message{Network: "yt", Channel: tube, Nick: "Mal", Account: tube, Text: "!unlink", Private: true})
+		},
+	} {
+		for _, joined := range []string{"before", "after"} {
+			t.Run(name+", joined "+joined+" it was made", func(t *testing.T) {
+				r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+				owner := r.browser().signIn("twitch", "1 Ann")
+				var mal *browser
+				join := func() {
+					owner.signIn("youtube", tube+" Mal")
+					mal = r.browser().signIn("youtube", tube+" Mal")
+				}
+				if joined == "before" {
+					join()
+				}
+				owner.mustConnect("twitch", "1 Ann", "shared", "")
+				token := once(t, owner.post("/studio/token", "world", "everyone"))
+				if joined == "after" {
+					join()
+				}
+				if code, _, _ := getOverlay(t, r.web, "everyone", token); code != http.StatusOK {
+					t.Fatalf("the token = %d", code)
+				}
+				r.browser().signIn("twitch", "2 Bob").mustConnect("twitch", "2 Bob", "shared", "")
+				bob := once(t, r.browser().signIn("twitch", "2 Bob").post("/studio/token", "world", "everyone"))
+
+				leave(r, owner)
+				if code, _, _ := getOverlay(t, r.web, "everyone", token); code != http.StatusUnauthorized {
+					t.Errorf("the token = %d after they left; want 401", code)
+				}
+				if p := mal.post("/studio/token", "world", "everyone"); p.code == http.StatusOK {
+					t.Error("they made another")
+				}
+				again := once(t, owner.post("/studio/token", "world", "everyone"))
+				for i := 0; r.tokens() != 2; i++ {
+					if i > 200 {
+						t.Fatalf("%d tokens in the store; want the new one and bob's", r.tokens())
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				r.restart()
+				for who, want := range map[string]int{token: http.StatusUnauthorized, again: http.StatusOK, bob: http.StatusOK} {
+					if code, _, _ := getOverlay(t, r.web, "everyone", who); code != want {
+						t.Errorf("after a restart a token = %d; want %d", code, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The server can stop between the unlink and taking the token out of the store.
+func TestStudioTokenKnowsWhoWasThere(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	owner := r.browser().signIn("twitch", "1 Ann").signIn("youtube", tube+" Mal").mustConnect("twitch", "1 Ann", "shared", "")
+	token := once(t, owner.post("/studio/token", "world", "everyone"))
+	quiet := newPeople(r.base, quietLog()) // has nobody to tell
+	p, err := quiet.PlanLeave(t.Context(), "twitch|1", "twitch|1", "youtube|"+tube)
+	must(t, err)
+	must(t, quiet.Leave(t.Context(), p))
+	if code, _, _ := getOverlay(t, r.web, "everyone", token); code != http.StatusUnauthorized {
+		t.Errorf("the token = %d; want 401", code)
+	}
+}
+
+// The account can be merged away at any point while it's getting a token. That's
+// not a server error.
+func TestStudioTokenWhileTheAccountMoves(t *testing.T) {
+	sawIt := false
+	for n := 1; ; n++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+		r.browser().signIn("twitch", "2 Bob")
+		quiet := newPeople(r.base, quietLog())
+		waiting := r.st.onRead(n, func() {
+			p, err := quiet.PlanLink(t.Context(), "twitch|2", "twitch|1")
+			must(t, err)
+			must(t, quiet.Link(t.Context(), p))
+		})
+		p := ann.post("/studio/token", "world", "everyone")
+		if waiting() {
+			if n < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", n-1)
+			}
+			break
+		}
+		if p.code >= 500 {
+			t.Errorf("moved at read %d: %d %s", n, p.code, text(p.body))
+		}
+		sawIt = sawIt || strings.Contains(p.body, "signed in differently")
+	}
+	if !sawIt {
+		t.Error("nobody was told that they're signed in differently")
+	}
+}
+
+// What they asked the studio for can still be waiting its turn when they're unlinked.
+func TestStudioUnlinkedWhileWaiting(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for path, form := range map[string][]string{
+		"/studio/token":        {"world", "ann"},
+		"/studio/world":        {"world", "ann", "strict", "1"},
+		"/studio/leave":        {"platform", "twitch", "channel", "ann"},
+		"/studio/world/remove": {"world", "ann"},
+	} {
+		t.Run(path, func(t *testing.T) {
+			r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+			r.browser().signIn("twitch", "1 Ann").signIn("youtube", tube+" Mal").mustConnect("twitch", "1 Ann", "own", "")
+			mal := r.browser().signIn("youtube", tube+" Mal")
+
+			// Someone else's change is stuck saving, so mal's waits.
+			saving, saved := make(chan struct{}), make(chan struct{})
+			r.st.hold(func() { close(saving); <-saved })
+			bobs := r.browser().signIn("twitch", "2 Bob")
+			done := make(chan struct{})
+			go func() { defer close(done); bobs.connect("twitch", "2 Bob", "shared", "") }()
+			<-saving
+			got := make(chan reply, 1)
+			go func() { got <- mal.post(path, form...) }()
+			time.Sleep(50 * time.Millisecond)
+			quiet := newPeople(r.base, quietLog())
+			p, err := quiet.PlanLeave(t.Context(), "twitch|1", "twitch|1", "youtube|"+tube)
+			must(t, err)
+			must(t, quiet.Leave(t.Context(), p))
+			close(saved)
+			<-done
+			if p := <-got; p.code != http.StatusForbidden || !strings.Contains(p.body, "signed in differently") {
+				t.Errorf("= %d %s", p.code, text(p.body))
+			}
+			if w := r.studio0("ann"); r.worldOf("tw", "ann") != "ann" || w.Strict || r.tokens() != 0 {
+				t.Errorf("it happened anyway: %+v, %d tokens", w, r.tokens())
+			}
 		})
 	}
 }

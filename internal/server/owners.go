@@ -16,6 +16,7 @@ import (
 	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/studio"
 	"github.com/castwright/questwright/store"
 )
 
@@ -97,6 +98,9 @@ type StreamToken struct {
 	Account string    `json:"account"` // whoever made it. Links are followed from here, as they are for a session
 	Hash    string    `json:"hash"`    // hex SHA-256. The token is 130 random bits, so there's nothing to slow down
 	Made    time.Time `json:"made"`
+	// On is who was on the account then. Any of them could have a copy, so the
+	// token's no good once one has left. Tokens from before this was kept have none.
+	On []string `json:"on,omitempty"`
 }
 
 func hashToken(token string) string {
@@ -120,9 +124,13 @@ func (s *Server) NewStreamToken(ctx context.Context, world, acct string) (string
 	if acct == "" {
 		return "", errors.New("a stream token needs an account")
 	}
+	on := s.people.Identities(ctx, acct)
+	if len(on) == 0 {
+		return "", studio.ErrNobody // it was merged away, or emptied, just now
+	}
 	token := "qws_" + rand.Text()
 	err := s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken {
-		return append(s.tokensWithout(ctx, ts, acct), StreamToken{Account: acct, Hash: hashToken(token), Made: time.Now().UTC().Truncate(time.Second)})
+		return append(s.tokensWithout(ctx, ts, acct), StreamToken{Account: acct, Hash: hashToken(token), Made: time.Now().UTC().Truncate(time.Second), On: on})
 	})
 	if err != nil {
 		return "", err
@@ -142,12 +150,70 @@ func (s *Server) DeleteStreamToken(ctx context.Context, world, acct string) erro
 func (s *Server) HasStreamToken(ctx context.Context, world, acct string) (made time.Time, ok bool) {
 	if w := s.World(world); w != nil {
 		for _, t := range w.streamTokens() {
-			if s.people.Current(ctx, t.Account) == acct {
+			if s.tokenFor(ctx, t) == acct {
 				return t.Made, true
 			}
 		}
 	}
 	return time.Time{}, false
+}
+
+// tokenFor is the account a token works for, or "" if it doesn't any more.
+func (s *Server) tokenFor(ctx context.Context, t StreamToken) string {
+	if _, gone := s.revoked.Load(t.Hash); gone {
+		return ""
+	}
+	acct := s.people.Current(ctx, t.Account)
+	for _, id := range t.On {
+		if now, ok := s.people.SessionAccount(ctx, "", id); !ok || now != acct {
+			return ""
+		}
+	}
+	return acct
+}
+
+// revokeTokens stops acct's tokens in every world, at once. Taking them out of
+// the store waits its turn in the background: this can be called from a world
+// that the change being made is waiting for.
+func (s *Server) revokeTokens(acct string) {
+	var gone []string
+	for _, w := range s.topo.Load().worlds {
+		for _, t := range w.streamTokens() {
+			if s.people.Current(context.Background(), t.Account) == acct {
+				s.revoked.Store(t.Hash, true)
+				gone = append(gone, t.Hash)
+			}
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := s.dropTokens(ctx, gone); err != nil {
+			s.log.Error("couldn't take revoked stream tokens out of the store", "account", acct, "err", err)
+		}
+	}()
+}
+
+func (s *Server) dropTokens(ctx context.Context, hashes []string) error {
+	return s.inTurn(ctx, func() error {
+		next := forget(s.stored, nil)
+		for i := range next {
+			next[i].Tokens = slices.DeleteFunc(next[i].Tokens, func(t StreamToken) bool { return slices.Contains(hashes, t.Hash) })
+		}
+		if err := s.saveWorlds(ctx, next); err != nil {
+			return err
+		}
+		t := s.topo.Load()
+		for _, spec := range next {
+			if w := t.byID[spec.ID]; w != nil && !w.fixed {
+				w.setTokens(spec.Tokens)
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Server) tokensWithout(ctx context.Context, ts []StreamToken, acct string) []StreamToken {
@@ -181,7 +247,7 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 	hash, acct := hashToken(token), ""
 	for _, t := range w.streamTokens() {
 		if subtle.ConstantTimeCompare([]byte(t.Hash), []byte(hash)) == 1 {
-			acct = s.people.Current(ctx, t.Account)
+			acct = s.tokenFor(ctx, t)
 		}
 	}
 	if acct == "" {

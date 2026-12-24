@@ -12,7 +12,7 @@ import (
 const Style = `body{font:16px system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem;line-height:1.45}
 a.btn,button{display:inline-block;font:inherit;padding:.45rem .9rem;margin:.2rem .3rem .2rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;text-decoration:none;cursor:pointer}
 .warn{border-left:4px solid #c80;padding:.4rem .9rem;margin:1.2rem 0}
-code{font-size:1.1em}ul{padding-left:1.2rem}`
+code{font-size:1.1em}ul{padding-left:1.2rem}form.in{display:inline}`
 
 var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"title": Title}).Parse(`<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -32,7 +32,9 @@ var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"titl
 </div>
 {{end}}
 <h2>Linked</h2>
-<ul>{{range .Identities}}<li><code>{{.}}</code></li>{{end}}</ul>
+<ul>{{range .Identities}}<li><code>{{.}}</code>{{if gt (len $.Identities) 1}}
+<form class="in" method="post" action="/login/unlink"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.}}">
+<button aria-label="Unlink {{.}}">Unlink</button></form>{{end}}</li>{{end}}</ul>
 {{with .Unlinked}}<p>Link another: {{range .}}<a class="btn" href="/login/{{.}}">{{title .}}</a>{{end}}</p>{{end}}
 <h2>Play on IRC</h2>
 <form method="post" action="/login/code"><input type="hidden" name="csrf" value="{{.CSRF}}">

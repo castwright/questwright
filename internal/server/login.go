@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,8 +35,12 @@ func (s *Server) newAccounts() *account.Manager {
 }
 
 // leftAccount is an identity having been unlinked from acct: whatever is open
-// for it in any world has to check again whose it is.
+// for it in any world has to check again whose it is. It's also called with an
+// account that was merged away: its tokens go along to the other one.
 func (s *Server) leftAccount(acct string) {
+	if s.people.Current(context.Background(), acct) == acct {
+		s.revokeTokens(acct)
+	}
 	s.RefreshOwners(context.Background())
 	for _, w := range s.topo.Load().worlds {
 		w.calls.do(func() {
@@ -64,9 +69,34 @@ func (s *Server) setupLogin() error {
 	s.login, err = login.New(login.Config{
 		// Sign-in has its own front end; replies never go anywhere from it.
 		Accounts: s.newAccounts(), Store: s.base, Key: key, PublicURL: s.cfg.HTTP.PublicURL,
-		Providers: provs, Log: s.log.With("component", "login"),
+		Providers: provs, Runs: s.runs, Log: s.log.With("component", "login"),
 	})
 	return err
+}
+
+// runs is what goes along with a platform identity when it leaves acct: the
+// channels it proved are its own, and the worlds made for it. acct's stream
+// tokens stop.
+func (s *Server) runs(ctx context.Context, acct, ident string) login.Runs {
+	var out login.Runs
+	for _, w := range s.Worlds() {
+		if _, ok := s.HasStreamToken(ctx, w.ID, acct); ok {
+			out.Tokens = append(out.Tokens, w.ID)
+		}
+		if w.FromConfig {
+			continue
+		}
+		if w.Founder == ident {
+			out.Worlds = append(out.Worlds, w.ID)
+		}
+		for _, c := range w.Channels {
+			platform := s.platforms[c.Network]
+			if c.ID != "" && account.PlatformIdentity(platform, c.ID) == ident {
+				out.Channels = append(out.Channels, login.RunsChannel{Title: cmp.Or(c.Title, c.Channel), Platform: platform, World: w.ID})
+			}
+		}
+	}
+	return out
 }
 
 // worldHeroes is account.Heroes across every world, running or not. A world that

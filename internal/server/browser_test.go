@@ -211,7 +211,7 @@ func (b *tab) listen(ev any) {
 			msg += " " + string(a.Value) + a.Description
 		}
 	case *log.EventEntryAdded:
-		if e.Entry.Level != "error" {
+		if e.Entry.Level != "error" || strings.HasSuffix(e.Entry.URL, "/favicon.ico") { // Chrome asks for one, and there isn't one
 			return
 		}
 		msg = e.Entry.Text + " " + e.Entry.URL

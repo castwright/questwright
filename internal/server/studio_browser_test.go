@@ -82,5 +82,14 @@ func TestBrowserStudio(t *testing.T) {
 	open("/studio")
 	press("Take Ann out")
 	says("Ann is out")
+
+	r.at.set(func() { r.at.person = "UCannieannieannieanniean AnnTube" })
+	open("/login")
+	press("YouTube")
+	says("youtube|UCannieannieannieanniean")
+	press("Unlink") // Twitch, which is first
+	says("Unlink Twitch 1?")
+	press("Unlink it")
+	says("Twitch 1 is on its own now.")
 	r.consistent("left")
 }
