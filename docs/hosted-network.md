@@ -1,0 +1,169 @@
+# Hosting other people's streams
+
+One questwright server can play in a lot of chats. Streamers connect their own
+channels at `/studio` — no config edits, no restart — and either share one world
+or get their own.
+
+Running the server? Start here. Streaming on someone else's? Skip to
+[For streamers](#for-streamers).
+
+## For the operator
+
+### Turn it on
+
+You need [HTTPS](self-hosting.md#behind-https), a
+[store that lasts](self-hosting.md), and an app on each platform you're offering:
+Twitch, YouTube, Kick, or any of them. Discord and IRC aren't on the list because
+they've no sign-in that proves whose channel it is. Those still go in the config.
+
+```yaml
+network:
+  enrollment: invite       # off (the default), invite or open
+  shared_world: everyone   # the world streamers join unless they want their own
+  max_worlds: 20           # how many worlds of their own they can have, all told
+```
+
+1. Put each platform under `adapters`, `connections` and `login`. `/studio` only
+   offers the ones with all three: somewhere to play, a way to grant access, and
+   a way to sign in. With two adapters for one platform, streamers go on the first.
+2. Add a third redirect URL to each platform's app:
+   `<public_url>/studio/callback`. It goes next to `/connect/callback` and
+   `/login/callback`.
+3. Connect the bot accounts at [`/connect`](idlerpg.md#connecting-accounts), if you
+   haven't. The bot is the one doing the talking in everyone's chat.
+4. Restart. The server makes the shared world itself, with the `stream` ruleset.
+
+**Don't put the shared world under `worlds:`.** Channels can't join a world from the
+config while the server's running, so it refuses to start if you do. Pick an ID you
+like, too — it's in every link to the world, and naming another one later starts an
+empty world beside it.
+
+`off` takes `/studio` away, and that's all it does. Streamers who joined keep
+playing, but they can't leave or change anything until it's back.
+
+### Invites
+
+With `enrollment: invite`, a streamer needs a code from you. Make them at
+`/studio/invites`, with the same admin token as `/connect`.
+
+- **A code lets one streamer in, once.** It's used up when their channel is
+  connected, so a sign-in that fails or gets cancelled doesn't cost them the code.
+- **You see it once.** Only a hash is stored. Lost it? Revoke that one and make
+  another.
+- **They run out** after 1, 7 or 30 days. Revoking one stops it straight away.
+- **It's per streamer, not per channel.** Someone who's already in can add their
+  YouTube without asking you again. Someone who's left needs a new code.
+
+`open` lets in anyone with a channel. There's no approval step and no way to ban
+someone, so think twice before putting that on the internet.
+
+### Limits
+
+- **About 100 Twitch channels per bot.** Twitch allows
+  [300 subscriptions on a connection](https://dev.twitch.tv/docs/eventsub/handling-websocket-events/),
+  and the bot uses three per channel on its one connection. Twitch also
+  [caps the chats an account can be in at 100](https://dev.twitch.tv/docs/chat/),
+  though chats it moderates don't count. questwright doesn't stop anyone from
+  joining past that. The extra channels just won't hear their chat.
+- **YouTube's quota is shared.** Every channel polls on the one Google Cloud
+  project. [Do the math](idlerpg.md#youtube) before you offer it.
+- **`max_worlds`** counts worlds that belong to streamers, not the shared one or
+  yours. At the limit people can still join the shared world. `0` means everyone
+  shares.
+- **One server process.** Who's online, and who's halfway through signing up, is
+  in its memory. A second one on the same store would undo the first one's work.
+- **Ten tries a minute** per address, for connecting a channel and for the admin
+  token. Behind a proxy, set
+  [`trust_forwarded`](self-hosting.md#behind-https) or everybody shares those ten.
+
+### Backups
+
+It's all in the store: worlds, who's in them, invites, stream tokens (hashed) and
+each streamer's grant (encrypted). [Back that up](self-hosting.md#backups) and
+you've got everything but the [secrets key](self-hosting.md#the-secrets-key). Lose
+the key and **every streamer has to connect again**, which is a lot of messages to
+send. Keep a copy, somewhere other than the backups.
+
+Restoring an old backup brings back streamers who've left since. Their grants were
+revoked, so nothing plays there, but take them out by hand if you can.
+
+### Who owns a channel
+
+Whoever can sign in to it on the platform. questwright asks the platform which
+channel a grant is for, and remembers the platform's own ID for that person — not
+the questwright account they used.
+
+- **Linking accounts** brings the channel along to the account that survives.
+- **`!unlink`** takes it away again. Whoever signs in with that platform account
+  gets the channel, its world and its settings. Whoever stays on the old account
+  loses all three.
+- **Nobody can take a channel over.** A channel only connects for the account its
+  platform sign-in is linked to.
+- **Renames** are fine. Connecting again moves the channel to its new name. If
+  somebody else has the old name by then, they can have it — the platform says so.
+
+A channel in your config is yours, and `/studio` won't touch it.
+
+## For streamers
+
+You need a Twitch, YouTube or Kick channel, and maybe an invite code from whoever
+runs the server.
+
+### Joining
+
+1. Open `/studio` on their site and sign in with the account you stream on.
+2. Pick where it plays:
+   - **The shared world** — your viewers keep one hero across every streamer in it.
+     Boss fights and quests are everybody's.
+   - **A world of your own** — heroes, bosses and settings that are just your
+     community's.
+3. Put in your code, if it asks, and allow access on the platform's page.
+
+That's it. Type `!rpg` in your chat to check. On more than one platform? Link the
+other account from the same page and connect that too: one channel per platform.
+
+In the shared world, what happens on your stream stays there. Your subs, raids and
+cheers help your viewers, and nobody else's chat hears about them. A viewer who's in
+two chats counts for the one they were last seen in.
+
+### Settings
+
+A world of your own has two:
+
+- **Always live** — viewers with the game open gain levels when you're off air too.
+  Normally that only counts while you're streaming.
+- **Strict** — Twitch viewers need the game open *and* a spot in your chat. Chat
+  alone doesn't count.
+
+They take effect as soon as you save. The shared world has neither, since it isn't
+any one streamer's.
+
+### Your overlay token
+
+Make a **stream token** at `/studio` and give it to your overlay or tip tool. It
+works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
+[tips](live-api.md#tips) endpoints, and the page shows you both addresses.
+
+- In the shared world it only reaches **your** viewers. The overlay lists heroes in
+  your chats, and a tip helps one of them.
+- You see it once. Making another replaces it.
+- It can show that two chat accounts are the same person, so treat it like a
+  password and keep it off screen.
+- Shared your account with someone who's since unlinked theirs? Replace the token.
+  They may still have a copy.
+
+### Switching, renaming, leaving
+
+- **Switching worlds:** connect again and pick the other one. Heroes don't move
+  between worlds. They wait where they were, and a world of your own comes back
+  with its heroes if you do.
+- **New channel name:** connect again.
+- **Leaving:** press **Take it out**. The game leaves your chat, and the access you
+  gave is deleted here and cancelled with the platform. A world of your own goes
+  with its last channel, and so does your token.
+
+If the platform couldn't be reached, the page says so. You can always cancel access
+there yourself: [Twitch](https://www.twitch.tv/settings/connections),
+[Google](https://myaccount.google.com/permissions) or
+[Kick](https://kick.com/settings/connections). On Google that ends everything you've
+allowed this server to do, your sign-in included. You can just sign in again.

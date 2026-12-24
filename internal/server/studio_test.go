@@ -30,6 +30,7 @@ type platforms struct {
 	issued  int
 	revoked []string // "platform ID"
 	down    bool     // revoking fails
+	person  string   // whoever's at the keyboard on the platform's own sign-in page
 	slow    func()   // run while a code is being traded, if set
 }
 
@@ -40,6 +41,12 @@ func newPlatforms(t *testing.T) *platforms {
 		return f[1], f[2]
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{platform}/authorize", func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		q := r.URL.Query()
+		http.Redirect(w, r, q.Get("redirect_uri")+"?"+url.Values{"code": {p.person}, "state": {q.Get("state")}}.Encode(), http.StatusFound)
+	})
 	mux.HandleFunc("POST /{platform}/token", func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
 		p.issued++
@@ -238,28 +245,28 @@ func (r *studioRig) browser() *browser {
 	return &browser{studioRig: r, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
-type page struct {
+type reply struct {
 	code     int
 	body     string
 	location string
 	header   http.Header
 }
 
-func (b *browser) do(req *http.Request) page {
+func (b *browser) do(req *http.Request) reply {
 	b.t.Helper()
 	resp, err := b.c.Do(req)
 	must(b.t, err)
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	return page{resp.StatusCode, string(body), resp.Header.Get("Location"), resp.Header}
+	return reply{resp.StatusCode, string(body), resp.Header.Get("Location"), resp.Header}
 }
 
-func (b *browser) get(path string) page {
+func (b *browser) get(path string) reply {
 	req, _ := http.NewRequest(http.MethodGet, b.web.URL+path, nil)
 	return b.do(req)
 }
 
-func (b *browser) post(path string, form ...string) page {
+func (b *browser) post(path string, form ...string) reply {
 	v := url.Values{"csrf": {b.csrf}}
 	for i := 0; i < len(form); i += 2 {
 		v.Set(form[i], form[i+1])
@@ -269,7 +276,7 @@ func (b *browser) post(path string, form ...string) page {
 	return b.do(req)
 }
 
-func stateOf(p page) string {
+func stateOf(p reply) string {
 	u, _ := url.Parse(p.location)
 	return u.Query().Get("state")
 }
@@ -295,7 +302,7 @@ func (b *browser) account() string {
 }
 
 // connect goes to the platform as who and comes back.
-func (b *browser) connect(platform, who, world, code string) page {
+func (b *browser) connect(platform, who, world, code string) reply {
 	b.t.Helper()
 	p := b.post("/studio/connect", "platform", platform, "world", world, "invite", code)
 	if p.code != http.StatusSeeOther {
@@ -320,7 +327,7 @@ func text(html string) string {
 
 var onceCode = regexp.MustCompile(`<div class="once"><code>([^<]+)</code>`)
 
-func once(t *testing.T, p page) string {
+func once(t *testing.T, p reply) string {
 	t.Helper()
 	m := onceCode.FindStringSubmatch(p.body)
 	if m == nil {
@@ -389,7 +396,7 @@ func TestStudioIsOffByDefault(t *testing.T) {
 func TestStudioHeaders(t *testing.T) {
 	r := newStudio(t)
 	ann := r.browser().signIn("twitch", "1 Ann")
-	for name, p := range map[string]page{
+	for name, p := range map[string]reply{
 		"signed out": r.browser().get("/studio"), "signed in": ann.get("/studio"),
 		"refused": ann.post("/studio/leave"), "invites": r.operator().get("/studio/invites"), "missing": ann.get("/studio/nope"),
 	} {
@@ -529,7 +536,7 @@ func TestStudioRefusesEveryoneElse(t *testing.T) {
 		}
 		unchanged(a.path)
 	}
-	for name, p := range map[string]page{
+	for name, p := range map[string]reply{
 		"signed out": r.browser().post("/studio/connect", "platform", "twitch"),
 		"no csrf":    ann.post("/studio/connect", "platform", "twitch", "csrf", ""),
 		"irc":        ann.post("/studio/connect", "platform", "net"),
@@ -548,7 +555,7 @@ func TestStudioRefusesEveryoneElse(t *testing.T) {
 func TestStudioChannelComesFromThePlatform(t *testing.T) {
 	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
 	ann := r.browser().signIn("twitch", "1 Ann")
-	start := func(b *browser, form ...string) page {
+	start := func(b *browser, form ...string) reply {
 		return b.post("/studio/connect", append([]string{"platform", "twitch", "world", "shared"}, form...)...)
 	}
 	p := start(ann, "channel", "bob", "id", "2", "title", "Bob")
@@ -584,7 +591,12 @@ func TestStudioChannelComesFromThePlatform(t *testing.T) {
 	if got := bob.get("/studio/callback?code=2+Bob&state=" + stateOf(p)); got.code != http.StatusForbidden {
 		t.Errorf("signed out half way = %d", got.code)
 	}
+	p = start(bob.signIn("twitch", "2 Bob"))
+	bob.post("/logout")
 	bob.signIn("twitch", "3 Cat")
+	if got := bob.get("/studio/callback?code=3+Cat&state=" + stateOf(p)); got.code != http.StatusForbidden || r.worldOf("tw", "cat") != "" {
+		t.Errorf("someone else by the time they're back = %d", got.code)
+	}
 	if got := bob.get("/studio/callback?error=access_denied&state=" + stateOf(start(bob))); got.code != http.StatusBadRequest {
 		t.Errorf("declined = %d", got.code)
 	}
@@ -736,7 +748,7 @@ func TestStudioInvites(t *testing.T) {
 	}
 	revoked := bob.get("/studio/callback?code=2+Bob&state=" + stateOf(p))
 	wrong := bob.connect("twitch", "2 Bob", "shared", "nope")
-	for name, p := range map[string]page{"used": used, "revoked": revoked} {
+	for name, p := range map[string]reply{"used": used, "revoked": revoked} {
 		if p.code != http.StatusForbidden || p.body != wrong.body {
 			t.Errorf("a %s code = %d %s; want the same as a wrong one", name, p.code, text(p.body))
 		}
@@ -770,7 +782,7 @@ func TestStudioInvitesPageIsTheOperators(t *testing.T) {
 	if body := op.get("/studio/invites").body; strings.Contains(body, "Codes so far") {
 		t.Error("still in after Done")
 	}
-	var last page
+	var last reply
 	guesser := r.browser()
 	for range 12 {
 		last = guesser.post("/studio/invites/enter", "admin", "guess")
@@ -824,30 +836,30 @@ func TestStudioOneCodeLetsOneIn(t *testing.T) {
 func TestStudioFailuresLeaveNothingHalfDone(t *testing.T) {
 	changes := map[string]struct {
 		setup func(r *studioRig, ann *browser)
-		do    func(ann *browser, code string) page
+		do    func(ann *browser, code string) reply
 	}{
-		"join shared": {do: func(ann *browser, code string) page { return ann.connect("twitch", "1 Ann", "shared", code) }},
-		"join own":    {do: func(ann *browser, code string) page { return ann.connect("twitch", "1 Ann", "own", code) }},
+		"join shared": {do: func(ann *browser, code string) reply { return ann.connect("twitch", "1 Ann", "shared", code) }},
+		"join own":    {do: func(ann *browser, code string) reply { return ann.connect("twitch", "1 Ann", "own", code) }},
 		"switch to own": {
 			setup: func(r *studioRig, ann *browser) { ann.mustConnect("twitch", "1 Ann", "shared", r.invite()) },
-			do:    func(ann *browser, _ string) page { return ann.connect("twitch", "1 Ann", "own", "") },
+			do:    func(ann *browser, _ string) reply { return ann.connect("twitch", "1 Ann", "own", "") },
 		},
 		"switch to shared, renamed": {
 			setup: func(r *studioRig, ann *browser) { ann.mustConnect("twitch", "1 Ann", "own", r.invite()) },
-			do:    func(ann *browser, _ string) page { return ann.connect("twitch", "1 NewAnn", "shared", "") },
+			do:    func(ann *browser, _ string) reply { return ann.connect("twitch", "1 NewAnn", "shared", "") },
 		},
 		"leave": {
 			setup: func(r *studioRig, ann *browser) {
 				ann.mustConnect("twitch", "1 Ann", "shared", r.invite())
 				ann.post("/studio/token", "world", "everyone")
 			},
-			do: func(ann *browser, _ string) page {
+			do: func(ann *browser, _ string) reply {
 				return ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
 			},
 		},
 		"remove": {
 			setup: func(r *studioRig, ann *browser) { ann.mustConnect("twitch", "1 Ann", "own", r.invite()) },
-			do:    func(ann *browser, _ string) page { return ann.post("/studio/world/remove", "world", "ann") },
+			do:    func(ann *browser, _ string) reply { return ann.post("/studio/world/remove", "world", "ann") },
 		},
 	}
 	for name, c := range changes {

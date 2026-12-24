@@ -82,6 +82,10 @@ worlds:
     stream_token_env: QUESTWRIGHT_STREAM_TOKEN
 ```
 
+On a [hosted network](hosted-network.md#your-overlay-token), streamers make their own
+at `/studio` instead. Those only reach the heroes in that streamer's chats, and each
+one has its own limits.
+
 Each world needs its own, at least 16 characters long. Send it as a header —
 never in the URL, where it'd end up in logs:
 

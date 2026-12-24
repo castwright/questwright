@@ -107,3 +107,13 @@ http:
 #     discord:
 #       client_id: "your-discord-app-id"
 #       client_secret_env: DISCORD_CLIENT_SECRET
+
+# Host other people's streams: they connect their own channels at /studio, no
+# config edits needed. Uses connections and login above, for Twitch, YouTube and
+# Kick. Add <public_url>/studio/callback to each app's redirect URLs. See
+# docs/hosted-network.md.
+# network:
+#   enrollment: invite      # off (default), invite (codes from /studio/invites) or open
+#   shared_world: everyone  # where they play unless they want their own world. The
+#                           # server makes it, so don't list it under worlds
+#   max_worlds: 20          # how many worlds of their own, all told; 0 is none

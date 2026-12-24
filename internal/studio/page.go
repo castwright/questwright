@@ -14,7 +14,7 @@ import (
 
 const style = login.Style + `
 *{box-sizing:border-box}
-h2{margin-top:2.2rem}fieldset{border:0;padding:0;margin:.8rem 0}
+h2{margin-top:2.2rem}fieldset{border:0;padding:0;margin:.8rem 0}legend{padding:0}
 label{display:block;margin:.5rem 0}input[type=text],input[type=password],select{display:block;font:inherit;padding:.45rem;width:100%;margin-top:.2rem;border:1px solid #888;border-radius:6px;background:none;color:inherit}
 code{overflow-wrap:anywhere}.once{border:1px solid #888;border-radius:6px;padding:.6rem .8rem;margin:1rem 0}.once code{font-size:1.2em}
 details{margin:.6rem 0}summary{cursor:pointer;padding:.3rem 0}.ok{border-left:4px solid #393;padding:.4rem .9rem;margin:1.2rem 0}

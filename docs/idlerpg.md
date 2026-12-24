@@ -558,6 +558,8 @@ connections:
    again whenever it changes. If a refresh is refused (the grant was revoked),
    the adapter logs that it needs reconnecting: run step 2 again.
 
+- `/connect` is for you, the operator. To let streamers connect their own channels,
+  see [hosting other people's streams](hosted-network.md).
 - Each channel has its own grant, so two streamers on one platform can share a
   world. Grants from before that, one per world and platform, still work until
   you connect the channel again.
