@@ -27,7 +27,7 @@ a { color: var(--ember); }
 .session span { min-width: 0; overflow-wrap: anywhere; }
 .pill { font-size: .85rem; padding: .1rem .6rem; border: 1px solid var(--line); border-radius: 99px; color: var(--dim); }
 .pill.on { color: var(--night); background: var(--leaf); border-color: var(--leaf); font-weight: 600; }
-footer { display: flex; gap: 1.2rem; padding-block: 1.5rem; font-size: .9rem; }
+footer { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; padding-block: 1.5rem; font-size: .9rem; }
 
 button, .btn {
   font: inherit; font-size: .92rem; color: var(--text); background: none; text-decoration: none;

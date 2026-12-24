@@ -1,3 +1,25 @@
+// loadPack reads the world's sprite pack, if it has one: what heroes look like in
+// a fight, in place of the built-in art. Resolves to null without one.
+export async function loadPack() {
+  const res = await fetch('pack/pack.json');
+  if (!res.ok) throw new Error('no answer about a sprite pack');
+  const pack = await res.json();
+  if (!pack) return null;
+  await Promise.all(Object.values(pack.heroes).map(async (h) => { h.image = await picture(`pack/${h.sheet}`); }));
+  return pack;
+}
+
+async function picture(src) {
+  const img = new Image();
+  // Not img.decode(): browsers can put that off while the tab is hidden.
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(new Error(`no sprite sheet ${src}`));
+    img.src = src;
+  });
+  return img;
+}
+
 // Every picture is looked up by name in topdown/manifest.json, so new art is a
 // new manifest and images, not new code.
 export async function loadSprites() {
@@ -7,14 +29,7 @@ export async function loadSprites() {
   const { sprites, foes, backdrops, rooms } = await res.json();
   const images = {}, read = {};
   await Promise.all([...new Set(Object.values(sprites).map((s) => s.image).concat(Object.values(backdrops), Object.values(rooms).map((r) => r.image)))].map(async (name) => {
-    const img = new Image();
-    // Not img.decode(): browsers can put that off while the tab is hidden.
-    await new Promise((resolve, reject) => {
-      img.onload = resolve;
-      img.onerror = () => reject(new Error(`no sprite sheet ${name}`));
-      img.src = new URL(name, base);
-    });
-    images[name] = img;
+    images[name] = await picture(new URL(name, base));
   }));
   return {
     foes,

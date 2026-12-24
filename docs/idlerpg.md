@@ -464,6 +464,19 @@ http:
   level, find and feat, and `none` is silence. Left out, a `stream` world gets `big` and a `classic` one
   gets `all`. Commands always get a reply. Whatever chat doesn't hear is on the
   [play page](#the-play-page), and a new hero is told where that is.
+- **`sprite_pack`** is what a world's heroes look like in the play page's fights:
+  a folder with a [Spritewright sprite pack](https://github.com/castwright/spritewright/blob/main/docs/sprite-packs.md),
+  like `sprite_pack: packs/questwright`. The folder you use on stream works
+  here unchanged, so draw your heroes once.
+  - Avatars are matched by `id`: `adventurer` (anyone without a class), `bard`, `cleric`,
+    `fighter`, `ranger`, `rogue` and `wizard`. Whoever's missing keeps the built-in art.
+  - Fights play `idle` and `attack`. The built-in heroes are about 48 pixels tall, so
+    aim for that, or use `scale`.
+  - Only battles and raids use it. A pack's characters are drawn from the side, and
+    the map looks down from above.
+  - It's read once, at start. A broken pack is logged and skipped — the game runs
+    without it. Your pack's name, author and license are credited at the bottom of
+    the page.
 - **Live** follows the bound Twitch, YouTube and Kick channels: any one of them
   on air counts. A world with none of those is always live. `live: always` on a
   world counts open tabs even off air.

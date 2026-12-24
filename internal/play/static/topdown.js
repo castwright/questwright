@@ -288,6 +288,23 @@ export class TopDown {
     return this.sprites.get(name) ? name : `walk/adventurer/${d}`;
   }
 
+  // fighter draws a hero ready for a fight, from the world's sprite pack if it
+  // covers them. blow is how far through their own attack they are, 0 to 1, and
+  // null between attacks. t is the scene's clock, or null to hold still.
+  fighter(cls, x, y, flip, blow, t) {
+    const { g, sprites } = this, { pack } = sprites, own = sprites.get(`battle/${cls}`) ? cls : 'adventurer';
+    const hero = pack?.heroes[own];
+    if (!hero) return this.figure(`battle/${own}`, x, y, flip, blow !== null && blow > 0.3 && blow < 0.8 ? 1 : 0, 0);
+    const { frame, anchor, animations } = pack, hit = blow !== null && animations.attack, a = hit || animations.idle;
+    const n = hit ? Math.floor(blow * a.frames) : t === null ? 0 : Math.floor(t * a.fps), f = !hit && a.loop ? n % a.frames : Math.min(n, a.frames - 1);
+    const { width: w, height: h } = frame, k = hero.scale;
+    g.save();
+    g.translate(x, y + 1);
+    if (flip) g.scale(-1, 1);
+    g.drawImage(hero.image, f * w, a.row * h, w, h, Math.round(-anchor.x * k), Math.round(-(anchor.y + 1) * k), Math.round(w * k), Math.round(h * k));
+    g.restore();
+  }
+
   // figure draws a sprite standing at (x, y), turned around if flip, and sunk
   // that many pixels into water.
   figure(name, x, y, flip, frame, sunk) {
