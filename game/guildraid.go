@@ -205,8 +205,8 @@ func (m *Manager) rewardGuildRaid(ctx context.Context, g *guild, r *guildRaid) {
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "ttl", -reward)
 	}
 	m.big(r.Network, r.Channel,
-		"🏆 %s falls to %s! %d guildmates split %dg and a march toward glory.",
-		r.Name, g.Name, len(damage), share*int64(len(damage)))
+		"🏆 %s falls to %s! %s split %dg and a march toward glory.",
+		r.Name, g.Name, count(int64(len(damage)), "guildmate", "guildmates"), share*int64(len(damage)))
 	if topKey != "" {
 		bonus := purse / 2
 		_, _ = m.store.HIncr(ctx, sheetKey(topKey), "gold", bonus)

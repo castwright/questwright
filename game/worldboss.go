@@ -1,9 +1,12 @@
 package game
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/castwright/questwright/store"
 )
@@ -243,7 +246,7 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 	}
 	share := b.MaxHP/(n*2) + 100
 	m.big(b.Network, b.Channel,
-		"🏆 %s is SLAIN by %d hero(es)! the spoils are shared — +%dg and a great leap forward to each.", b.Name, len(b.Players), share)
+		"🏆 %s is SLAIN by %s! the spoils are shared — +%dg and a great leap forward to each.", b.Name, slayers(b), share)
 	if b.Name == midwinterBoss {
 		m.big(b.Network, b.Channel, "🎁 the snow settles, and there's a present for everyone who fought!")
 	}
@@ -269,6 +272,25 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 		m.drama(b.Network, b.Channel,
 			"⭐ %s struck the hardest (%d damage) and claims the champion's purse — +%dg extra!", b.Players[topKey], topDmg, bonus)
 	}
+}
+
+// slayers names the heroes who brought a boss down, hardest hitter first, or
+// counts them when there are too many to name.
+func slayers(b *worldBoss) string {
+	if len(b.Players) > 3 {
+		return count(int64(len(b.Players)), "hero", "heroes")
+	}
+	keys := slices.SortedFunc(maps.Keys(b.Players), func(x, y string) int {
+		return cmp.Or(cmp.Compare(b.Damage[y], b.Damage[x]), cmp.Compare(x, y))
+	})
+	names := make([]string, len(keys))
+	for i, k := range keys {
+		names[i] = b.Players[k]
+	}
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	return strings.Join(names, "")
 }
 
 // topDamager returns the key and damage of the biggest contributor to a raid.

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.40.0](https://github.com/castwright/questwright/compare/v0.39.0...v0.40.0) (2026-12-24)
+
+
+### Features
+
+* **play:** give the open sea something to look at ([9de1b01](https://github.com/castwright/questwright/commit/9de1b013ef8cc85dc0c1299e7ba5c2bc436786b3))
+* **play:** give the open sea something to look at ([7f7d3f7](https://github.com/castwright/questwright/commit/7f7d3f7c9e23102674810e17a8d921dd39ed6e14))
+
 ## [0.39.0](https://github.com/castwright/questwright/compare/v0.38.0...v0.39.0) (2026-12-24)
 
 

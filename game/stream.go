@@ -181,6 +181,6 @@ func (m *Manager) streamGodsend(ctx context.Context, p player, ev StreamEvent, c
 	if ev.Kind == Tip {
 		why = "a tip reaches the gods!"
 	}
-	m.big(ev.Network, ev.Channel, "🍀 %s the gods smile on %s — %ds closer to the next level.", why, p, amt)
+	m.big(ev.Network, ev.Channel, "🍀 %s the gods smile on %s — %s closer to the next level.", why, p, dur(amt))
 	return true
 }
