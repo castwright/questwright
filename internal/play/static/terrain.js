@@ -16,6 +16,12 @@ const noise = (x, y, s) => {
   return lerp(lerp(hash(a, b, s), hash(a + 1, b, s), e), lerp(hash(a, b + 1, s), hash(a + 1, b + 1, s), e), f);
 };
 
+export const DEEP = 6; // depth stops counting here
+
+const SEA = 16; // tiles a side: open water gets one thing to look at per square this big
+const SEEN = [['islet', 0.34], ['reef', 0.6], ['rocks', 0.78], ['wreck', 0.84]]; // and how likely each is, added up
+const CORAL = [[232, 120, 120], [240, 180, 68], [150, 92, 160], [88, 172, 156]];
+
 // Where a town's buildings go, in tiles from its middle.
 const PLOTS = [[-6, -4, 'house'], [6, -4, 'service'], [-7, 3, 'house3'], [7, 4, 'house'], [0, -7, 'house2'], [3, -1, 'well'], [-3, 8, 'house2'], [5, 9, 'house3']];
 
@@ -27,6 +33,7 @@ export class Terrain {
     this.cells = new Map();
     this.chunks = new Map();
     this.built = new Map();
+    this.sights = new Map();
     for (const t of this.towns) {
       for (const [dx, dy, kind] of PLOTS) {
         const what = kind !== 'service' ? kind : t.service === 'temple' ? 'temple' : 'house2';
@@ -65,6 +72,57 @@ export class Terrain {
     const id = x * 4096 + y;
     let c = this.cells.get(id);
     if (c) return c;
+    c = this.plain(x, y);
+    if (c.ground === 'water') this.dress(c, x, y);
+    if (this.cells.size > 60000) this.cells.clear();
+    this.cells.set(id, c);
+    return c;
+  }
+
+  // sight is what there is to see in one square of the sea, if it's open water.
+  sight(sx, sy) {
+    const id = `${sx},${sy}`;
+    let s = this.sights.get(id);
+    if (s !== undefined) return s;
+    const x = sx * SEA + 5 + Math.floor(hash(sx, sy, 61) * 6), y = sy * SEA + 5 + Math.floor(hash(sx, sy, 62) * 6), r = hash(sx, sy, 63);
+    const open = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [4, 4], [-4, 4], [4, -4], [-4, -4]].every(([a, b]) => this.plain(x + a, y + b).ground === 'water');
+    const kind = open && SEEN.find(([, p]) => r < p)?.[0];
+    s = kind ? { kind, x, y, size: 1.7 + hash(sx, sy, 64) * 1.6 } : null;
+    if (this.sights.size > 4000) this.sights.clear();
+    this.sights.set(id, s);
+    return s;
+  }
+
+  // dress puts the sea's sights on a tile of water.
+  dress(c, x, y) {
+    const s = this.sight(Math.floor(x / SEA), Math.floor(y / SEA));
+    if (!s) return;
+    const dx = x - s.x, dy = y - s.y, far = Math.hypot(dx, dy * 1.25) + (hash(x, y, 65) - 0.5) * 0.7;
+    if (s.kind === 'islet' && far < s.size) {
+      c.ground = 'coast';
+      c.prop = !dx && !dy ? 'prop/palm' : far < s.size - 0.8 && hash(x, y, 66) < 0.3 ? 'prop/palm' : hash(x, y, 66) > 0.88 ? 'prop/rock' : null;
+    }
+    if (s.kind === 'rocks' && far < 3 && (!dx && !dy || hash(x, y, 67) < 0.12)) c.prop = 'prop/skerry';
+    if (s.kind === 'reef' && far < 5) c.reef = s;
+    if (s.kind === 'wreck' && !dx && !dy) c.prop = 'prop/wreck';
+  }
+
+  // depth is how many tiles it is to dry land, up to DEEP, and 0 on it.
+  depth(x, y) {
+    const c = this.cell(x, y);
+    if (c.depth !== undefined) return c.depth;
+    if (c.ground !== 'water') return (c.depth = 0);
+    for (let r = 1; r < DEEP; r++) {
+      for (let i = -r; i <= r; i++) {
+        for (const [a, b] of [[i, -r], [i, r], [-r, i], [r, i]]) if (this.cell(x + a, y + b).ground !== 'water') return (c.depth = r);
+      }
+    }
+    return (c.depth = DEEP);
+  }
+
+  // plain is a tile before the sea is dressed up.
+  plain(x, y) {
+    let c;
     const n = this.size, t = this.near(x, y);
     const land = this.near(x + (noise(x / 7, y / 7, 1) - 0.5) * 12, y + (noise(x / 7, y / 7, 2) - 0.5) * 12)?.terrain || 'plains';
     const road = this.road(x, y);
@@ -84,8 +142,6 @@ export class Terrain {
       if (land === 'swamp') p = far && r < 0.13 ? 'dead' : r > 0.82 ? 'reeds' : null;
       if (p) c.prop = `prop/${p}`;
     }
-    if (this.cells.size > 60000) this.cells.clear();
-    this.cells.set(id, c);
     return c;
   }
 
@@ -93,7 +149,36 @@ export class Terrain {
 
   has(cx, cy) { return this.chunks.has(`${cx},${cy}`); }
 
-  // chunk is the ground of one 8x8 block, clear where there's water. Borders
+  // tint is the water's own color over the waves at a pixel: pale in the shallows,
+  // dark a long way out, in steps with ragged edges. Nothing in between.
+  tint(px, py) {
+    const x = px / TILE - 0.5, y = py / TILE - 0.5, a = Math.floor(x), b = Math.floor(y);
+    const near = lerp(lerp(this.depth(a, b), this.depth(a + 1, b), x - a), lerp(this.depth(a, b + 1), this.depth(a + 1, b + 1), x - a), y - b);
+    const d = near + (noise(px / 90, py / 60, 34) - 0.5) * near * 0.9 + (((px & 1) + (py & 1) * 2) / 4 - 0.4) * 0.5;
+    if (d < 1.1) return [124, 212, 204, 120];
+    if (d < 2.1) return [96, 192, 204, 70];
+    if (d > 6.2) return [18, 44, 104, 110];
+    return d > 4.7 ? [24, 58, 122, 60] : null;
+  }
+
+  // coral is a reef's color at a pixel: round heads on a pale shelf, thinning out
+  // toward the edge. Null where there's only sea.
+  coral(s, px, py) {
+    const far = Math.hypot(px / TILE - 0.5 - s.x, (py / TILE - 0.5 - s.y) * 1.25) / (s.size + 1) + (noise(px / 14, py / 14, 37) - 0.5) * 0.7;
+    if (far > 1) return null;
+    for (let b = (py >> 3) - 1; b <= (py >> 3) + 1; b++) {
+      for (let a = (px >> 3) - 1; a <= (px >> 3) + 1; a++) {
+        if (hash(a, b, 38) < 0.25 + far * 0.6) continue;
+        const dx = px - a * 8 - hash(a, b, 39) * 7, dy = py - b * 8 - hash(a, b, 40) * 7, r = 1.8 + hash(a, b, 41) * 2.4, d = Math.hypot(dx, dy * 1.3);
+        if (d > r) continue;
+        const [red, green, blue] = CORAL[Math.floor(hash(a, b, 36) * CORAL.length)], lit = d > r - 1 && dy > 0 ? 0.6 : dx + dy < -r * 0.5 ? 1.25 : 1;
+        return [red * lit, green * lit, blue * lit, 165];
+      }
+    }
+    return far < 0.8 ? [96, 192, 204, 80] : null;
+  }
+
+  // chunk is the ground of one 8x8 block, see-through where there's water. Borders
   // between grounds wobble, so they look worn and not cut.
   chunk(cx, cy) {
     const id = `${cx},${cy}`;
@@ -121,6 +206,11 @@ export class Terrain {
           if (up !== k) put(i, 108, 90, 72);
           else if (kind(x, y - 2) !== k || kind(x, y - 3) !== k) put(i, 140, 116, 84);
           else if (kind(x, y - 4) !== k || left !== k || kind(x + 1, y) !== k || kind(x, y + 1) !== k) put(i, 212, 240, 236);
+          else {
+            const px = cx * SIDE + x, py = cy * SIDE + y;
+            const reef = this.cell(cx * CHUNK + (x >> 4), cy * CHUNK + (y >> 4)).reef, c = reef && this.coral(reef, px, py) || this.tint(px, py);
+            if (c) { put(i, c[0], c[1], c[2]); out[i + 3] = c[3]; }
+          }
           continue;
         }
         const tex = this.sprites.pixels(`ground/${k}`);

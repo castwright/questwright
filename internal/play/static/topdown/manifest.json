@@ -644,7 +644,7 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 781,
+   "x": 837,
    "y": 647
   },
   "battlepet/hawk": {
@@ -653,7 +653,7 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 857,
+   "x": 913,
    "y": 647
   },
   "battlepet/imp": {
@@ -662,8 +662,8 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 933,
-   "y": 647
+   "x": 0,
+   "y": 689
   },
   "battlepet/owlbear": {
    "fps": 2,
@@ -671,7 +671,7 @@
    "h": 31,
    "image": "sheet.png",
    "w": 38,
-   "x": 617,
+   "x": 673,
    "y": 647
   },
   "battlepet/wolf": {
@@ -680,15 +680,31 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 0,
+   "x": 76,
    "y": 689
+  },
+  "boat/end": {
+   "frames": 4,
+   "h": 22,
+   "image": "sheet.png",
+   "w": 44,
+   "x": 0,
+   "y": 744
+  },
+  "boat/side": {
+   "frames": 4,
+   "h": 22,
+   "image": "sheet.png",
+   "w": 44,
+   "x": 176,
+   "y": 744
   },
   "cave": {
    "frames": 1,
    "h": 36,
    "image": "sheet.png",
    "w": 46,
-   "x": 99,
+   "x": 155,
    "y": 647
   },
   "fight": {
@@ -696,8 +712,8 @@
    "h": 17,
    "image": "sheet.png",
    "w": 17,
-   "x": 938,
-   "y": 717
+   "x": 416,
+   "y": 744
   },
   "foe/aurendrax-the-world-wyrm": {
    "frames": 1,
@@ -800,7 +816,7 @@
    "h": 39,
    "image": "sheet.png",
    "w": 53,
-   "x": 46,
+   "x": 102,
    "y": 647
   },
   "foe/gnoll-pack-hunter": {
@@ -1064,7 +1080,7 @@
    "h": 22,
    "image": "sheet.png",
    "w": 18,
-   "x": 840,
+   "x": 960,
    "y": 717
   },
   "ground/coast": {
@@ -1072,15 +1088,15 @@
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 955,
-   "y": 717
+   "x": 433,
+   "y": 744
   },
   "ground/forest": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 0,
+   "x": 481,
    "y": 744
   },
   "ground/mountain": {
@@ -1088,7 +1104,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 48,
+   "x": 529,
    "y": 744
   },
   "ground/plains": {
@@ -1096,7 +1112,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 96,
+   "x": 577,
    "y": 744
   },
   "ground/plaza": {
@@ -1104,7 +1120,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 144,
+   "x": 625,
    "y": 744
   },
   "ground/road": {
@@ -1112,7 +1128,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 192,
+   "x": 673,
    "y": 744
   },
   "ground/swamp": {
@@ -1120,7 +1136,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 240,
+   "x": 721,
    "y": 744
   },
   "ground/water": {
@@ -1129,7 +1145,7 @@
    "h": 32,
    "image": "sheet.png",
    "w": 32,
-   "x": 397,
+   "x": 453,
    "y": 647
   },
   "pet/dire boar": {
@@ -1138,7 +1154,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 288,
+   "x": 769,
    "y": 744
   },
   "pet/hawk": {
@@ -1147,7 +1163,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 332,
+   "x": 813,
    "y": 744
   },
   "pet/imp": {
@@ -1156,7 +1172,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 376,
+   "x": 857,
    "y": 744
   },
   "pet/owlbear": {
@@ -1165,8 +1181,8 @@
    "h": 18,
    "image": "sheet.png",
    "w": 22,
-   "x": 878,
-   "y": 717
+   "x": 372,
+   "y": 744
   },
   "pet/wolf": {
    "fps": 4,
@@ -1174,7 +1190,7 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 420,
+   "x": 901,
    "y": 744
   },
   "prop/dead": {
@@ -1182,7 +1198,7 @@
    "h": 34,
    "image": "sheet.png",
    "w": 28,
-   "x": 179,
+   "x": 235,
    "y": 647
   },
   "prop/flower": {
@@ -1190,8 +1206,8 @@
    "h": 10,
    "image": "sheet.png",
    "w": 14,
-   "x": 1010,
-   "y": 689
+   "x": 1003,
+   "y": 744
   },
   "prop/house": {
    "frames": 1,
@@ -1222,7 +1238,7 @@
    "h": 36,
    "image": "sheet.png",
    "w": 34,
-   "x": 145,
+   "x": 201,
    "y": 647
   },
   "prop/peak": {
@@ -1246,7 +1262,7 @@
    "h": 18,
    "image": "sheet.png",
    "w": 16,
-   "x": 922,
+   "x": 1006,
    "y": 717
   },
   "prop/rock": {
@@ -1254,7 +1270,15 @@
    "h": 14,
    "image": "sheet.png",
    "w": 18,
-   "x": 1003,
+   "x": 945,
+   "y": 744
+  },
+  "prop/skerry": {
+   "frames": 1,
+   "h": 22,
+   "image": "sheet.png",
+   "w": 28,
+   "x": 978,
    "y": 717
   },
   "prop/temple": {
@@ -1270,7 +1294,7 @@
    "h": 34,
    "image": "sheet.png",
    "w": 30,
-   "x": 207,
+   "x": 263,
    "y": 647
   },
   "prop/well": {
@@ -1278,15 +1302,23 @@
    "h": 24,
    "image": "sheet.png",
    "w": 22,
-   "x": 666,
+   "x": 694,
    "y": 717
+  },
+  "prop/wreck": {
+   "frames": 1,
+   "h": 40,
+   "image": "sheet.png",
+   "w": 56,
+   "x": 46,
+   "y": 647
   },
   "room/altar": {
    "frames": 1,
    "h": 32,
    "image": "sheet.png",
    "w": 60,
-   "x": 525,
+   "x": 581,
    "y": 647
   },
   "room/bar": {
@@ -1294,7 +1326,7 @@
    "h": 34,
    "image": "sheet.png",
    "w": 116,
-   "x": 237,
+   "x": 293,
    "y": 647
   },
   "room/barrel": {
@@ -1302,7 +1334,7 @@
    "h": 30,
    "image": "sheet.png",
    "w": 24,
-   "x": 693,
+   "x": 749,
    "y": 647
   },
   "room/board": {
@@ -1310,15 +1342,15 @@
    "h": 26,
    "image": "sheet.png",
    "w": 34,
-   "x": 976,
-   "y": 689
+   "x": 989,
+   "y": 647
   },
   "room/bones": {
    "frames": 1,
    "h": 14,
    "image": "sheet.png",
    "w": 26,
-   "x": 464,
+   "x": 963,
    "y": 744
   },
   "room/candles": {
@@ -1334,8 +1366,8 @@
    "h": 26,
    "image": "sheet.png",
    "w": 32,
-   "x": 540,
-   "y": 717
+   "x": 992,
+   "y": 689
   },
   "room/coffin": {
    "frames": 1,
@@ -1350,7 +1382,7 @@
    "h": 24,
    "image": "sheet.png",
    "w": 44,
-   "x": 688,
+   "x": 716,
    "y": 717
   },
   "room/crate": {
@@ -1358,7 +1390,7 @@
    "h": 24,
    "image": "sheet.png",
    "w": 24,
-   "x": 732,
+   "x": 760,
    "y": 717
   },
   "room/elk": {
@@ -1374,7 +1406,7 @@
    "h": 30,
    "image": "sheet.png",
    "w": 64,
-   "x": 717,
+   "x": 773,
    "y": 647
   },
   "room/opened": {
@@ -1382,7 +1414,7 @@
    "h": 32,
    "image": "sheet.png",
    "w": 32,
-   "x": 585,
+   "x": 641,
    "y": 647
   },
   "room/pew": {
@@ -1390,7 +1422,7 @@
    "h": 24,
    "image": "sheet.png",
    "w": 66,
-   "x": 756,
+   "x": 784,
    "y": 717
   },
   "room/pillar": {
@@ -1406,7 +1438,7 @@
    "h": 26,
    "image": "sheet.png",
    "w": 94,
-   "x": 572,
+   "x": 600,
    "y": 717
   },
   "room/sack": {
@@ -1414,23 +1446,23 @@
    "h": 22,
    "image": "sheet.png",
    "w": 20,
-   "x": 858,
-   "y": 717
+   "x": 352,
+   "y": 744
   },
   "room/stool": {
    "frames": 1,
    "h": 14,
    "image": "sheet.png",
    "w": 14,
-   "x": 1009,
-   "y": 647
+   "x": 989,
+   "y": 744
   },
   "room/table": {
    "frames": 1,
    "h": 34,
    "image": "sheet.png",
    "w": 44,
-   "x": 353,
+   "x": 409,
    "y": 647
   },
   "room/throne": {
@@ -1446,7 +1478,31 @@
    "h": 24,
    "image": "sheet.png",
    "w": 18,
-   "x": 822,
+   "x": 850,
+   "y": 717
+  },
+  "sea/fish": {
+   "frames": 2,
+   "h": 10,
+   "image": "sheet.png",
+   "w": 14,
+   "x": 44,
+   "y": 766
+  },
+  "sea/gull": {
+   "frames": 2,
+   "h": 12,
+   "image": "sheet.png",
+   "w": 22,
+   "x": 0,
+   "y": 766
+  },
+  "sea/whale": {
+   "frames": 2,
+   "h": 24,
+   "image": "sheet.png",
+   "w": 46,
+   "x": 868,
    "y": 717
   },
   "walk/adventurer/down": {
@@ -1454,7 +1510,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 76,
+   "x": 152,
    "y": 689
   },
   "walk/adventurer/left": {
@@ -1462,7 +1518,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 136,
+   "x": 212,
    "y": 689
   },
   "walk/adventurer/up": {
@@ -1470,7 +1526,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 196,
+   "x": 272,
    "y": 689
   },
   "walk/bard/down": {
@@ -1478,7 +1534,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 256,
+   "x": 332,
    "y": 689
   },
   "walk/bard/left": {
@@ -1486,7 +1542,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 316,
+   "x": 392,
    "y": 689
   },
   "walk/bard/up": {
@@ -1494,7 +1550,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 376,
+   "x": 452,
    "y": 689
   },
   "walk/cleric/down": {
@@ -1502,7 +1558,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 436,
+   "x": 512,
    "y": 689
   },
   "walk/cleric/left": {
@@ -1510,7 +1566,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 496,
+   "x": 572,
    "y": 689
   },
   "walk/cleric/up": {
@@ -1518,7 +1574,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 556,
+   "x": 632,
    "y": 689
   },
   "walk/fighter/down": {
@@ -1526,7 +1582,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 616,
+   "x": 692,
    "y": 689
   },
   "walk/fighter/left": {
@@ -1534,7 +1590,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 676,
+   "x": 752,
    "y": 689
   },
   "walk/fighter/up": {
@@ -1542,7 +1598,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 736,
+   "x": 812,
    "y": 689
   },
   "walk/keeper/down": {
@@ -1550,7 +1606,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 796,
+   "x": 872,
    "y": 689
   },
   "walk/priest/down": {
@@ -1558,7 +1614,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 856,
+   "x": 932,
    "y": 689
   },
   "walk/ranger/down": {
@@ -1566,18 +1622,10 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 916,
-   "y": 689
-  },
-  "walk/ranger/left": {
-   "frames": 3,
-   "h": 27,
-   "image": "sheet.png",
-   "w": 20,
    "x": 0,
    "y": 717
   },
-  "walk/ranger/up": {
+  "walk/ranger/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
@@ -1585,7 +1633,7 @@
    "x": 60,
    "y": 717
   },
-  "walk/rogue/down": {
+  "walk/ranger/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
@@ -1593,7 +1641,7 @@
    "x": 120,
    "y": 717
   },
-  "walk/rogue/left": {
+  "walk/rogue/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
@@ -1601,7 +1649,7 @@
    "x": 180,
    "y": 717
   },
-  "walk/rogue/up": {
+  "walk/rogue/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
@@ -1609,7 +1657,7 @@
    "x": 240,
    "y": 717
   },
-  "walk/shopkeep/down": {
+  "walk/rogue/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
@@ -1617,7 +1665,7 @@
    "x": 300,
    "y": 717
   },
-  "walk/wizard/down": {
+  "walk/shopkeep/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
@@ -1625,7 +1673,7 @@
    "x": 360,
    "y": 717
   },
-  "walk/wizard/left": {
+  "walk/wizard/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
@@ -1633,12 +1681,20 @@
    "x": 420,
    "y": 717
   },
-  "walk/wizard/up": {
+  "walk/wizard/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
    "x": 480,
+   "y": 717
+  },
+  "walk/wizard/up": {
+   "frames": 3,
+   "h": 27,
+   "image": "sheet.png",
+   "w": 20,
+   "x": 540,
    "y": 717
   }
  }

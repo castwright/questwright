@@ -194,6 +194,8 @@ const PROP = {
   dead: () => new Px(28, 34).cap(14, 31, 13, 14, 3.2, 2, R.fur).cap(13, 20, 4, 11, 1.8, 0.8, R.fur).cap(13, 16, 21, 5, 1.8, 0.8, R.fur).cap(18, 9, 25, 9, 1.2, 0.6, R.fur).cap(7, 14, 7, 6, 1, 0.6, R.fur).edge('#161a22').bake(),
   reeds: () => { const p = new Px(16, 18); for (let i = 0; i < 6; i++) p.cap(3 + i * 2, 17, 2 + i * 2.4, 5 + (i % 3) * 3, 0.8, 0.6, R.green); return p.cap(5, 3, 5, 7, 1.2, 1.2, R.brown).cap(12, 5, 12, 9, 1.2, 1.2, R.brown).bake(); },
   flower: () => { const p = new Px(14, 10); for (const [x, y, c] of [[3, 4, '#f79070'], [9, 2, '#ffe890'], [7, 7, '#fffaf0']]) p.box(x - 1, y, 3, 1, c).box(x, y - 1, 1, 3, c).set(x, y, '#b87828').set(x, y + 2, '#1c5636'); return p.bake(); },
+  skerry: () => new Px(28, 22).ell(9, 15, 7, 6, R.rock).ell(18, 12, 8, 9, R.rock).ell(13, 17, 9, 5, R.rock).box(15, 5, 4, 1, '#e4f0ee').box(7, 10, 3, 1, '#e4f0ee').edge('#26243a').bake(),
+  wreck: () => { const p = new Px(56, 40); p.cap(20, 30, 28, 3, 1.6, 1.2, R.brown).poly([[27, 7], [44, 12], [38, 17], [42, 23], [24, 22]], R.cream, (x, y) => 0.8 - (x - 24) / 40); p.poly([[3, 20], [12, 27], [44, 30], [53, 38], [8, 38]], R.brown, (x, y) => (y % 5 === 0 ? 0.2 : 0.75 - (x - 3) / 90)); for (const [x, y] of [[15, 32], [32, 34]]) p.ell(x, y, 3, 2.4, ['#16161f']); return p.edge().bake(); },
   house: () => house(R.red), house2: () => house(R.blue), house3: () => house(R.green),
   temple: () => { const p = new Px(58, 60); p.box(6, 28, 46, 27, '#e8dcbc').box(6, 52, 46, 4, '#8c7a68').poly([[2, 29], [29, 8], [56, 29]], R.blue, (x, y) => 0.9 - (x - 2) / 70 - (y % 4 ? 0 : 0.25)); for (const x of [9, 19, 36, 46]) p.box(x, 30, 4, 23, '#fffaf0').box(x + 3, 30, 1, 23, '#a08c74'); p.box(25, 36, 8, 18, '#3a2420').box(27, 34, 4, 2, '#3a2420').ell(29, 21, 4, 4, R.gold).cap(29, 1, 29, 7, 1, 1, R.gold).box(27, 3, 5, 1, '#f0b444'); return p.edge().bake(); },
   well: () => new Px(22, 24).box(3, 6, 2, 12, '#603c2c').box(17, 6, 2, 12, '#3a2420').ell(11, 17, 9, 5, R.rock).ell(11, 15, 6, 2.6, ['#1e2a66', '#5676d0']).poly([[0, 8], [11, 1], [22, 8]], R.red, 0.6).edge().bake(),
@@ -256,7 +258,7 @@ for (const k in GROUND) TEX[k] = [0, 1, 2].map((v) => {
   }
   return p.d;
 });
-const SEA = [0, 1, 2, 3].map((f) => { const p = new Px(32, 32).box(0, 0, 32, 32, '#2f7cb0'); for (let i = 0; i < 13; i++) { const x = (hash(i, 41) * 32 + f * 2) % 32, y = hash(i, 42) * 32, w = 3 + (i + f) % 4; for (let j = 0; j < w; j++) p.set((x + j) % 32, y, i % 3 ? '#4898c4' : '#8ccce0'); for (let j = 1; j < w; j++) p.set((x + j) % 32, y + 1, '#26689c'); } return p.bake(); });
+const SEA = [0, 1, 2, 3].map((f) => { const p = new Px(32, 32).box(0, 0, 32, 32, '#2f7cb0'); for (let i = 0; i < 7; i++) { const x = (hash(i, 41) * 32 + f * 2) % 32, y = hash(i, 42) * 32, w = 3 + (i + f) % 4; for (let j = 0; j < w; j++) p.set((x + j) % 32, y, i % 3 ? '#4898c4' : '#8ccce0'); for (let j = 1; j < w; j++) p.set((x + j) % 32, y + 1, '#26689c'); } return p.bake(); });
 const SKY = { plains: ['#4c98d0', '#c8ecec', '#5c9c7c', '#3c7c5c', 'plains'], forest: ['#285c64', '#88b898', '#24584c', '#1a4440', 'forest'], coast: ['#3c80c0', '#f8dcac', '#3c74a8', '#2c5c94', 'coast'], mountain: ['#5c7cb4', '#f0e8f0', '#9ca4c4', '#6c7498', 'mountain'], swamp: ['#2c3448', '#7c8c68', '#38483c', '#283830', 'swamp'] };
 const W = 320, H = 224, backs = {}, prop = (n) => PROP[n]();
 function backdrop(b, boss) {
@@ -379,6 +381,21 @@ const EXTRA = {
   grave: () => new Px(18, 22).box(3, 5, 12, 15, '#7c7c8c').ell(9, 6, 6, 5, R.rock).box(8, 7, 2, 8, '#38344a').box(6, 9, 6, 2, '#38344a').box(1, 19, 16, 2, '#2f7442').edge().bake(),
   cave: () => new Px(46, 36).ell(23, 22, 21, 17, R.rock).ell(23, 26, 11, 11, ['#0a1218']).box(12, 28, 22, 8, '#0a1218').edge('#26243a').bake(),
   fight: () => new Px(17, 17).cap(3, 3, 11, 11, 1.2, 1.2, R.steel).cap(13, 3, 5, 11, 1.2, 1.2, R.steel).box(9, 12, 5, 1, '#f0b444').box(3, 12, 5, 1, '#f0b444').box(12, 13, 2, 2, '#8c5c3a').box(3, 13, 2, 2, '#8c5c3a').edge('#6e1f2c').bake(),
+};
+
+// ---- At sea. A boat is what's behind the hero, then what's in front, twice: the oars move.
+const SEALIFE = {
+  'sea/fish': () => [new Px(14, 10).cap(4, 6, 9, 4, 2.4, 1.6, R.steel).poly([[9, 4], [13, 0], [13, 6]], R.steel, 0.4).set(3, 5, '#16161f').edge('#1e2a66').bake(),
+    new Px(14, 10).cap(4, 4, 9, 6, 2.4, 1.6, R.steel).poly([[9, 6], [13, 3], [13, 9]], R.steel, 0.4).set(3, 4, '#16161f').edge('#1e2a66').bake()],
+  'sea/gull': () => [[2, 5], [7, 5]].map(([tip, mid]) => new Px(22, 12).cap(11, 6, 3, tip, 1.4, 0.7, R.cream.slice(1)).cap(11, 6, 19, tip, 1.4, 0.7, R.cream.slice(1)).cap(8, 6, 14, 6, 1.8, 1.4, R.cream.slice(1)).box(2, tip, 2, 1, '#39465a').box(18, tip, 2, 1, '#39465a').box(6, mid + 1, 2, 1, '#f0b444').edge('#39465a').bake()),
+  'sea/whale': () => [new Px(46, 24).ell(22, 24, 20, 11, R.krak.slice(0, 1).concat(R.blue)).box(8, 19, 2, 2, '#16161f').edge('#16161f').bake(),
+    new Px(46, 24).cap(23, 24, 23, 12, 5, 2.6, R.blue).cap(23, 12, 9, 5, 3, 1.6, R.blue).cap(23, 12, 37, 5, 3, 1.6, R.blue).edge('#16161f').bake()],
+  'boat/side': () => [0, 1].flatMap((f) => [
+    new Px(44, 22).ell(22, 11, 17, 4, R.brown.slice(0, 2)).edge().bake(),
+    new Px(44, 22).poly([[2, 8], [6, 11], [38, 11], [42, 8], [37, 19], [8, 19]], R.brown, (x, y) => (y % 4 === 3 ? 0.35 : 0.85 - (y - 8) / 26)).box(5, 11, 34, 1, R.brown[3]).cap(24, 10, f ? 15 : 32, 20, 0.9, 1.4, R.gold.slice(0, 3)).edge().bake()]),
+  'boat/end': () => [0, 1].flatMap((f) => [
+    new Px(44, 22).ell(22, 11, 11, 5, R.brown.slice(0, 2)).edge().bake(),
+    new Px(44, 22).poly([[10, 9], [15, 12], [29, 12], [34, 9], [28, 20], [16, 20]], R.brown, (x, y) => (y % 4 === 3 ? 0.35 : 0.85 - Math.abs(x - 22) / 24)).box(13, 12, 18, 1, R.brown[3]).cap(12, 11, 3, f ? 19 : 13, 0.9, 1.4, R.gold.slice(0, 3)).cap(32, 11, 41, f ? 19 : 13, 0.9, 1.4, R.gold.slice(0, 3)).edge().bake()]),
 };
 
 // ---- Indoors: a baked room each, what stands in it, and where. The page lights it.
@@ -531,6 +548,7 @@ function sheet() {
   for (const k in EXTRA) add(k, [EXTRA[k]()]);
   for (const k in TEX) add(`ground/${k}`, TEX[k].map((d) => { const p = new Px(16, 16); p.d = d; return p.bake(); }));
   add('ground/water', SEA, 3);
+  for (const k in SEALIFE) add(k, SEALIFE[k]());
   for (const k of KEEPERS) add(`walk/${k}/down`, walker(k).down);
   for (const props of [ROOMPROP, SHOPPROP, HOLYPROP, CRYPTPROP]) for (const k in props) add(`room/${k}`, [props[k]()]);
   const size = (j) => [j.frames[0].width * j.frames.length, j.frames[0].height];
