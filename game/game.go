@@ -352,12 +352,12 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 	if _, enrolled := sheet["level"]; !enrolled {
 		m.enroll(ctx, pkey)
 		m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
-		m.out.Say(msg.Network, msg.Channel, "welcome to the grind, "+msg.Nick+". you're level 0 — roll for stats and hush. (!rpg sheet)")
+		m.out.Say(msg.Network, msg.Channel, m.rules.Welcome(msg.Nick))
 		return
 	}
 	m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
-	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("%s — level %d, %s to the next. (stop talking, it hurts.)",
-		m.charLine(ctx, msg.Nick, pkey, sheet), sheet["level"], dur(sheet["ttl"])))
+	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("%s — level %d, %s to the next. (%s)",
+		m.charLine(ctx, msg.Nick, pkey, sheet), sheet["level"], dur(sheet["ttl"]), m.rules.StatusNote()))
 }
 
 // charDesc builds a character's title, e.g. "evil dwarf fighter" — alignment, then

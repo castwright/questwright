@@ -39,3 +39,26 @@ func indexOf(s, sub string) int {
 	}
 	return -1
 }
+
+// Everyone online in the world speeds a stream world up, so that's the bonus
+// !rpg who shows, though it lists only the network it's asked on. Classic shows
+// what it always has.
+func TestWhoShowsTheWorldsFellowship(t *testing.T) {
+	for _, tc := range []struct {
+		rules Ruleset
+		want  string
+	}{{&Stream{}, "+10%"}, {Classic{}, "+5%"}} {
+		m, _, _ := newMgr()
+		m.SetRuleset(tc.rules)
+		for _, nick := range []string{"alice", "bob"} {
+			m.Handle(chanMsg(nick, "!rpg"))
+		}
+		far := chanMsg("carol", "!rpg")
+		far.Network = "far"
+		m.Handle(far)
+		got := m.who(chanMsg("alice", "!rpg who"))
+		if !contains(got, "idling now (2)") || contains(got, "carol") || !contains(got, tc.want) {
+			t.Errorf("%s: who = %q; want alice and bob, and %s", tc.rules.Name(), got, tc.want)
+		}
+	}
+}
