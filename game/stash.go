@@ -12,10 +12,10 @@ import (
 
 // The stash is a per-character inventory: bank an equipped item to free its slot,
 // and equip a stashed one back later (swapping the current one in). It's a JSON
-// list under a single key — the single game bot coordinates read-modify-write, so
-// no cross-bot races. Coexists with salvage: auto-upgrades still scrap the old
-// item for gold; the stash is for *deliberate* banking (e.g. holding a legendary
-// while you experiment).
+// list under a single key, read and written back whole, so change it only with smu
+// held. Coexists with salvage: auto-upgrades still scrap the old item for gold;
+// the stash is for *deliberate* banking (e.g. holding a legendary while you
+// experiment).
 
 const stashCap = 12 // most items a character can bank
 
@@ -62,41 +62,41 @@ func stashLabel(it stashItem) string {
 
 // stash handles !rpg stash [slot] — list the stash, or bank an equipped item.
 func (m *Manager) stash(msg chat.Message, fields []string) {
-	ctx := context.Background()
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
+	m.out.Say(msg.Network, msg.Channel, m.bank(msg.Nick, pkey, fields))
+}
+
+func (m *Manager) bank(nick, pkey string, fields []string) string {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	ctx := context.Background()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
 	if len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+		return "you're not playing. !rpg to start the grind."
 	}
 	items := m.readStash(ctx, pkey)
 
 	if len(fields) < 3 { // list the stash
 		if len(items) == 0 {
-			m.out.Say(msg.Network, msg.Channel, msg.Nick+"'s stash is empty. !rpg stash <slot> to bank an equipped item.")
-			return
+			return nick + "'s stash is empty. !rpg stash <slot> to bank an equipped item."
 		}
 		parts := make([]string, len(items))
 		for i, it := range items {
 			parts[i] = fmt.Sprintf("%d) %s", i+1, stashLabel(it))
 		}
-		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("🎒 %s's stash (%d/%d): %s — !rpg equip <#>",
-			msg.Nick, len(items), stashCap, strings.Join(parts, " · ")))
-		return
+		return fmt.Sprintf("🎒 %s's stash (%d/%d): %s — !rpg equip <#>",
+			nick, len(items), stashCap, strings.Join(parts, " · "))
 	}
 
 	slot := strings.ToLower(fields[2])
 	if !isItemSlot(slot) {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg stash <slot>. slots: "+strings.Join(itemSlots, ", "))
-		return
+		return "usage: !rpg stash <slot>. slots: " + strings.Join(itemSlots, ", ")
 	}
 	if sheet[itemField(slot)] <= 0 {
-		m.out.Say(msg.Network, msg.Channel, msg.Nick+" has no "+slot+" equipped to bank.")
-		return
+		return nick + " has no " + slot + " equipped to bank."
 	}
 	if len(items) >= stashCap {
-		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("%s's stash is full (%d). equip something first.", msg.Nick, stashCap))
-		return
+		return fmt.Sprintf("%s's stash is full (%d). equip something first.", nick, stashCap)
 	}
 	name, _ := m.store.GetStr(ctx, nameKey(pkey, slot))
 	items = append(items, stashItem{Slot: slot, Level: sheet[itemField(slot)], Rarity: sheet[rarityField(slot)], Affix: sheet[affixField(slot)], Name: name})
@@ -105,28 +105,31 @@ func (m *Manager) stash(msg chat.Message, fields []string) {
 	_ = m.store.HSet(ctx, sheetKey(pkey), rarityField(slot), 0)
 	_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), 0)
 	_ = m.store.Del(ctx, nameKey(pkey, slot))
-	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("🎒 %s banks their %s (%d/%d stashed).", msg.Nick, slot, len(items), stashCap))
+	return fmt.Sprintf("🎒 %s banks their %s (%d/%d stashed).", nick, slot, len(items), stashCap)
 }
 
 // equip handles !rpg equip <#> — equip a stashed item, swapping the current one
 // in that slot back into the stash.
 func (m *Manager) equip(msg chat.Message, fields []string) {
-	ctx := context.Background()
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
+	m.out.Say(msg.Network, msg.Channel, m.wear(msg.Nick, pkey, fields))
+}
+
+func (m *Manager) wear(nick, pkey string, fields []string) string {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	ctx := context.Background()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
 	if len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+		return "you're not playing. !rpg to start the grind."
 	}
 	if len(fields) < 3 {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg equip <#> — see !rpg stash for the numbers.")
-		return
+		return "usage: !rpg equip <#> — see !rpg stash for the numbers."
 	}
 	n, err := strconv.Atoi(fields[2])
 	items := m.readStash(ctx, pkey)
 	if err != nil || n < 1 || n > len(items) {
-		m.out.Say(msg.Network, msg.Channel, "no such stash item. !rpg stash to see yours.")
-		return
+		return "no such stash item. !rpg stash to see yours."
 	}
 	it := items[n-1]
 	items = append(items[:n-1], items[n:]...) // remove the chosen item
@@ -146,5 +149,5 @@ func (m *Manager) equip(msg chat.Message, fields []string) {
 	} else {
 		_ = m.store.Del(ctx, nameKey(pkey, it.Slot))
 	}
-	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("🎒 %s equips the %s from the stash.", msg.Nick, stashLabel(it)))
+	return fmt.Sprintf("🎒 %s equips the %s from the stash.", nick, stashLabel(it))
 }

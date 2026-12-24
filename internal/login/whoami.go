@@ -13,6 +13,9 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// errNoChannel is the one failed lookup that trying again won't fix.
+var errNoChannel = errors.New("that Google account has no YouTube channel")
+
 func (s *Service) whoami(ctx context.Context, p Provider, tok *oauth2.Token) (id, display string, err error) {
 	who, err := p.WhoAmI(ctx, s.client, tok)
 	return who.ID, who.Display, err
@@ -86,7 +89,7 @@ func (p Provider) WhoAmI(ctx context.Context, client *http.Client, tok *oauth2.T
 			return Person{}, err
 		}
 		if len(out.Items) == 0 {
-			return Person{}, errors.New("that Google account has no YouTube channel")
+			return Person{}, errNoChannel
 		}
 		return Person{ID: out.Items[0].ID, Display: out.Items[0].Snippet.Title, Channel: out.Items[0].ID}, nil
 	case "kick":

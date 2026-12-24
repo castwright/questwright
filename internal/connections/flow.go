@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/castwright/questwright/internal/ratelimit"
 )
 
 // Endpoint is a provider's OAuth endpoints and the scopes each kind of grant
@@ -127,7 +129,11 @@ type Flow struct {
 	// Connected hears about a grant once it's stored, so whatever uses it can
 	// start. The page doesn't wait for it. nil means nothing needs telling.
 	Connected func(Target)
+	// TrustForwarded counts addresses by the proxy's X-Forwarded-For.
+	TrustForwarded bool
 }
+
+const adminRate = 10 // tries at the admin token a minute per address
 
 func (f *Flow) handshake() *Handshake {
 	return &Handshake{
@@ -140,7 +146,7 @@ func (f *Flow) handshake() *Handshake {
 func (f *Flow) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /connect", f.form)
-	mux.HandleFunc("POST /connect/start", f.start)
+	mux.HandleFunc("POST /connect/start", f.limited(&ratelimit.ByAddress{Max: adminRate}, f.start))
 	mux.HandleFunc("GET /connect/callback", f.callback)
 	return noStore(mux)
 }
@@ -204,6 +210,19 @@ func (f *Flow) target(v string) (Target, bool) {
 		return short[0], true
 	}
 	return Target{}, false
+}
+
+// limited says no to an address that's asked too often. The right token counts as
+// well, or a 429 would say which one it was.
+func (f *Flow) limited(l *ratelimit.ByAddress, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if wait, ok := l.Take(ratelimit.ClientIP(r, f.TrustForwarded), f.handshake().now()); !ok {
+			ratelimit.SetRetryAfter(w.Header(), wait)
+			f.page(w, http.StatusTooManyRequests, "Slow down", "That's a lot of tries. Give it a minute.")
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (f *Flow) start(w http.ResponseWriter, r *http.Request) {

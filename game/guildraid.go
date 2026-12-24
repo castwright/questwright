@@ -47,17 +47,10 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 		return nick + " belongs to no guild."
 	}
 	m.gmu.Lock()
-	if g.Raid != nil {
-		name := g.Raid.Name
+	if why := cantRaid(g); why != "" {
 		m.gmu.Unlock()
-		return fmt.Sprintf("%s is already fighting %s.", g.Name, name)
+		return why
 	}
-	if g.Vault < guildRaidCost {
-		vault, gname := g.Vault, g.Name
-		m.gmu.Unlock()
-		return fmt.Sprintf("calling a raid costs %dg from the vault — %s holds %dg.", guildRaidCost, gname, vault)
-	}
-	g.Vault -= guildRaidCost
 	members := append([]string(nil), g.Members...)
 	gname := g.Name
 	m.gmu.Unlock()
@@ -81,6 +74,11 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 		LastPct:  100,
 	}
 	m.gmu.Lock()
+	if why := cantRaid(g); why != "" { // another member got there first
+		m.gmu.Unlock()
+		return why
+	}
+	g.Vault -= guildRaidCost
 	g.Raid = r
 	m.gmu.Unlock()
 	m.saveGuilds(ctx)
@@ -88,6 +86,17 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 	m.drama(network, channel,
 		"🛡️⚔️ %s calls a GUILD RAID — %s answers with %d HP! only %s may strike it.",
 		gname, r.Name, hp, gname)
+	return ""
+}
+
+// cantRaid is why g can't call a raid now, or "". Callers must hold gmu.
+func cantRaid(g *guild) string {
+	if g.Raid != nil {
+		return fmt.Sprintf("%s is already fighting %s.", g.Name, g.Raid.Name)
+	}
+	if g.Vault < guildRaidCost {
+		return fmt.Sprintf("calling a raid costs %dg from the vault — %s holds %dg.", guildRaidCost, g.Name, g.Vault)
+	}
 	return ""
 }
 

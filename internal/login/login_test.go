@@ -502,6 +502,51 @@ func TestCallbackRejectsBadState(t *testing.T) {
 	}
 }
 
+// platformDown answers every account lookup with body, or not at all.
+type platformDown struct{ body string }
+
+func (p platformDown) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodPost { // the code exchange
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	if p.body == "" {
+		return nil, errors.New("dial 10.0.0.7: refused")
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(p.body)), Request: r}, nil
+}
+
+func TestFailedAccountLookupSaysSomethingPlain(t *testing.T) {
+	for name, tc := range map[string]struct{ platform, body, says string }{
+		"unreachable":        {"twitch", "", "read your twitch account. Try again."},
+		"nonsense":           {"twitch", "<html>", "read your twitch account. Try again."},
+		"nobody":             {"twitch", `{"data":[]}`, "read your twitch account. Try again."},
+		"no YouTube channel": {"youtube", `{"items":[]}`, "That Google account has no YouTube channel"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.idp.add("c", user{"1234", "Bob"})
+			h.svc.client = &http.Client{Transport: platformDown{tc.body}}
+			var log strings.Builder
+			h.svc.log = slog.New(slog.NewTextHandler(&log, nil))
+			resp := h.signIn(browser(t), tc.platform, "c", "")
+			page, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			body := string(page)
+			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, tc.says) {
+				t.Errorf("%d %s", resp.StatusCode, body)
+			}
+			for _, raw := range []string{"10.0.0.7", "invalid character", "in the response"} {
+				if strings.Contains(body, raw) {
+					t.Errorf("the page shows %q", raw)
+				}
+			}
+			if !strings.Contains(log.String(), "err=") {
+				t.Errorf("logged %q", log.String())
+			}
+		})
+	}
+}
+
 func TestUnknownProvider(t *testing.T) {
 	h := newHarness(t)
 	resp, _ := browser(t).Get(h.srv.URL + "/login/myspace")

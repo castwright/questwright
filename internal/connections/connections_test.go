@@ -381,3 +381,41 @@ func TestEmptyAdminTokenLocksTheDoor(t *testing.T) {
 		t.Fatalf("empty admin token = %d; want 403", resp.StatusCode)
 	}
 }
+
+// Guesses at the admin token are counted by address, and by the proxy's word for
+// it only if we're told to trust that.
+func TestConnectLimitsGuesses(t *testing.T) {
+	for _, trust := range []bool{false, true} {
+		now := time.Unix(1000, 0)
+		f, _ := newFlow(t, newFakeProvider(t), func() time.Time { return now })
+		f.TrustForwarded = trust
+		h := f.Handler()
+		start := func(admin, forwarded string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "/connect/start", strings.NewReader(url.Values{"admin": {admin}, "target": {"tw|default"}}.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("X-Forwarded-For", forwarded)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		for i := range 10 {
+			if w := start("guess", "1.2.3.4"); w.Code != http.StatusForbidden {
+				t.Fatalf("guess %d = %d", i+1, w.Code)
+			}
+		}
+		if w := start(f.AdminToken, "1.2.3.4"); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "60" {
+			t.Errorf("trust %v: after ten guesses, the right token = %d, Retry-After %q", trust, w.Code, w.Header().Get("Retry-After"))
+		}
+		want := http.StatusTooManyRequests
+		if trust {
+			want = http.StatusSeeOther
+		}
+		if w := start(f.AdminToken, "5.6.7.8"); w.Code != want {
+			t.Errorf("trust %v: from another address behind the proxy = %d; want %d", trust, w.Code, want)
+		}
+		now = now.Add(time.Minute)
+		if w := start(f.AdminToken, "1.2.3.4"); w.Code != http.StatusSeeOther {
+			t.Errorf("trust %v: a minute later = %d", trust, w.Code)
+		}
+	}
+}
