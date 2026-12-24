@@ -191,6 +191,13 @@ one-line summary (and your title).
   worth half again), or a **Storm of Fate** (the gods meddle far more often).
   Announced when it falls and when it passes; `!rpg info` and the play page show
   the active one and its time left.
+- **Midwinter.** From 18 December to 5 January (UTC), worlds on the `stream` ruleset
+  get a holiday. Snow lies over most of the map and falls on about two days in
+  three — it doesn't slow the road, unlike the rest of the year's. About half the
+  world bosses are **Old Frostbite, the Snowman Who Stayed**: bring him down and
+  everyone who struck him gets a present, rolled as if they were 12 levels higher
+  (or gold, if they already own better), and the **Midwinter Champion** feat. It goes
+  by the calendar, so there's nothing to turn on or off. `classic` doesn't have it.
 - **The wandering merchant.** Sometimes a passing trader finds you and gifts a
   purse of gold, a healing draught, or a shortcut toward your next level — a little
   kindness amid the monsters.
@@ -271,11 +278,11 @@ Three long-term tracks build alongside your level:
   → Eternal (100) → Immortal (150).
   Your most prestigious earned title shows in your status, on the leaderboard, and
   on your hero sheet. It's derived from your sheet — nothing to opt into.
-- **Feats.** Eleven one-time achievements: First Blood (first kill), Centurion
+- **Feats.** Twelve one-time achievements: First Blood (first kill), Centurion
   (100 kills), Warlord (1000), Exterminator (5000), Giant-Slayer (a boss falls),
   Treasure Hunter (a legendary), Deep Pockets (1000 gold), Dragon-Hoard (10,000),
-  Delver (a dungeon cleared), Guildmaster (a guild founded) and Naturalist (every
-  species slain). Each is announced the moment you earn it; `!rpg feats` lists yours
+  Delver (a dungeon cleared), Guildmaster (a guild founded), Naturalist (every
+  species slain) and Midwinter Champion (the snowman melted — in season only). Each is announced the moment you earn it; `!rpg feats` lists yours
   and they show on your hero sheet.
 - **Bestiary.** `!rpg bestiary` counts the species you've slain and what you hunt
   most.

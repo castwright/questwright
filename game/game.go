@@ -575,6 +575,11 @@ func (m *Manager) info() string {
 	}
 	m.emu.Unlock()
 
+	season := ""
+	if s := m.Season(); s != nil {
+		season = fmt.Sprintf(" · ❄️ %s — %s", s.Name, s.Desc)
+	}
+
 	raid := ""
 	m.bmu.Lock()
 	if b := m.boss; b != nil {
@@ -586,7 +591,7 @@ func (m *Manager) info() string {
 	}
 	m.bmu.Unlock()
 
-	return fmt.Sprintf("the realm: %d idling now · top idler %s · %s%s%s.", online, lead, quest, wev, raid)
+	return fmt.Sprintf("the realm: %d idling now · top idler %s · %s%s%s%s.", online, lead, quest, season, wev, raid)
 }
 
 // questStatus describes the active quest, or says there isn't one.

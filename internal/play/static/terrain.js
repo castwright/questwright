@@ -2,6 +2,8 @@
 // terrain is nearest; the rest is made up here from fixed noise, so it comes out
 // the same for everyone, every time. One map unit is one tile.
 export const TILE = 16;
+// How much of each ground the snow leaves bare in midwinter, 0 to 1.
+const BARE = { mountain: 0.2, forest: 0.32, plains: 0.32, swamp: 0.45, coast: 0.55, road: 0.68, plaza: 0.72 };
 const CHUNK = 8; // tiles a side: ground is drawn once per chunk and kept
 const SIDE = CHUNK * TILE;
 
@@ -145,7 +147,10 @@ export class Terrain {
     return c;
   }
 
-  prop(x, y) { return this.built.get(`${x},${y}`) || this.cell(x, y).prop; }
+  prop(x, y) {
+    const p = this.built.get(`${x},${y}`) || this.cell(x, y).prop;
+    return this.winter && p === 'prop/flower' ? null : p;
+  }
 
   has(cx, cy) { return this.chunks.has(`${cx},${cy}`); }
 
@@ -176,6 +181,13 @@ export class Terrain {
       }
     }
     return far < 0.8 ? [96, 192, 204, 80] : null;
+  }
+
+  // freeze lays midwinter's snow on the ground, or clears it.
+  freeze(winter) {
+    if (winter === !!this.winter) return;
+    this.winter = winter;
+    this.chunks.clear();
   }
 
   // chunk is the ground of one 8x8 block, see-through where there's water. Borders
@@ -217,6 +229,12 @@ export class Terrain {
         const v = Math.floor(hash(cx * CHUNK + (x >> 4), cy * CHUNK + (y >> 4), 33) * tex.frames);
         const j = ((y & 15) * tex.width + v * TILE + (x & 15)) * 4;
         const lit = k === 'road' ? (up !== k || left !== k ? 0.82 : 1) : up === 'road' || left === 'road' ? 1.12 : 1;
+        const px = cx * SIDE + x, py = cy * SIDE + y;
+        if (this.winter && noise(px / 26, py / 20, 71) + (noise(px / 5, py / 5, 72) - 0.5) * 0.22 > BARE[k]) { // the ground still shows through, faintly
+          const l = (tex.data[j] + tex.data[j + 1] + tex.data[j + 2]) / 765 * lit;
+          put(i, 196 + l * 56, 210 + l * 44, 230 + l * 25);
+          continue;
+        }
         put(i, tex.data[j] * lit, tex.data[j + 1] * lit, tex.data[j + 2] * lit);
       }
     }

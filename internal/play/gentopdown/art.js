@@ -307,6 +307,18 @@ FOES.drake = () => {
   for (let x = 6; x < 18; x += 4) p.box(x, 27, 1, 3, '#fffff0');
   return p.box(18, 16, 5, 3, '#ffe890').box(18, 16, 2, 3, '#16161f').box(4, 23, 2, 1, '#16161f').edge().bake();
 };
+FOES.snowman = () => {
+  const p = new Px(92, 92), S = ['#6c8cb4', '#a4c0dc', '#d4e6f4', '#f4fbff', '#ffffff'], T = ['#16161f', '#262838', '#40465c'], W = R.brown;
+  p.cap(28, 48, 9, 34, 2.4, 1.8, W).cap(9, 34, 3, 28, 1.6, 1, W).cap(9, 34, 5, 40, 1.6, 1, W).cap(12, 36, 11, 27, 1.4, 1, W);
+  p.cap(64, 48, 83, 38, 2.4, 1.8, W).cap(83, 38, 90, 33, 1.6, 1, W).cap(83, 38, 89, 44, 1.6, 1, W).cap(80, 40, 82, 30, 1.4, 1, W);
+  p.ell(46, 73, 27, 17, S).ell(46, 50, 20, 16, S).ell(46, 29, 14, 13, S);
+  p.cap(33, 40, 59, 40, 3.4, 3.4, R.red).cap(57, 41, 62, 58, 3.4, 2.8, R.red).box(60, 58, 5, 2, '#ffe890');
+  p.ell(46, 18, 18, 3.6, T).poly([[35, 2], [57, 2], [58, 18], [34, 18]], T, (x) => 0.95 - (x - 34) / 28).box(34, 13, 24, 3, '#a8323a').box(50, 11, 5, 6, '#2f7442');
+  p.ell(39, 27, 3, 3.4, ['#16161f']).ell(51, 27, 3, 3.4, ['#16161f']).box(38, 27, 2, 2, '#98f0c8').box(50, 27, 2, 2, '#98f0c8').cap(35, 22, 42, 24, 1, 1, ['#16161f']).cap(55, 22, 48, 24, 1, 1, ['#16161f']);
+  p.cap(45, 31, 30, 33, 2.8, 0.8, ['#b85a1c', '#f08c34', '#ffb860']);
+  for (const [x, y] of [[37, 35], [41, 37], [46, 38], [51, 37], [55, 35]]) p.box(x, y, 2, 2, '#16161f');
+  return p.ell(46, 49, 2, 2, T).ell(46, 57, 2, 2, T).ell(46, 68, 2.2, 2.2, T).edge('#33507a').bake();
+};
 FOES.bandit = () => flip(fighterFor('rogue', 0));
 
 // Which body, at what size, with which ramps swapped. Keys are the game's own names.
@@ -356,6 +368,7 @@ const BEASTS = {
   'the Worldsmÿður, Devourer of Stars': ['wisp', 2.4, [['wisp', 'gold']]],
   'Gorvulk, Drummer of the Dead': ['orc', 1.8, [['orc', 'bone']]],
   'the Mind Beneath the Marsh': ['kraken', 1.15, [['krak', 'orc']]],
+  'Old Frostbite, the Snowman Who Stayed': ['snowman', 1.4],
   lord: ['lord', 1], // whoever keeps the last room of a dungeon
 };
 function beast([body, size, swaps = []]) {

@@ -382,6 +382,7 @@ func TestBrowser(t *testing.T) {
 		{"the map fits a phone", phoneViewer, browserMap},
 		{"heroes walk where the game says", "Bob", browserWalk},
 		{"the sea has things in it", "Bob", browserSea},
+		{"it snows in midwinter", "Bob", browserSnow},
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
 		{"dungeons and towns have scenes", "Bob", browserScenes},
@@ -804,6 +805,38 @@ func browserWalk(_ *testing.T, _ *playWorld, b *tab) {
 	const want = "b 2 100,100down 100,100right 105,100right 110,100right 300,300down a"
 	if got := b.must(`window.walked`); got != want {
 		b.t.Errorf("walked %q; want %q", got, want)
+	}
+}
+
+// Midwinter puts snow on the ground and takes the flowers in, and it all goes
+// back afterwards.
+func browserSnow(_ *testing.T, _ *playWorld, b *tab) {
+	b.scenery()
+	b.must(`(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js');
+		const { map } = await (await fetch('api/world')).json(), c = document.createElement('canvas');
+		c.style.cssText = 'width:600px;height:400px';
+		document.body.append(c);
+		const v = new TopDown(c, await loadSprites(), map), town = map.towns.find((t) => t.terrain === 'plains');
+		v.stop();
+		v.resize();
+		const look = (winter) => {
+			v.set({ weather: winter ? 'snow' : 'clear', winter, lead: { key: 'a', name: 'A', class: 'bard', online: true, hp: 5, x: town.x + 9, y: town.y + 9 }, party: [] });
+			v.step(0.1);
+			let white = 0, all = 0, flowers = 0;
+			for (let y = town.y - 24; y < town.y + 24; y += 8) for (let x = town.x - 24; x < town.x + 24; x += 8) {
+				const k = v.land.chunk(x >> 3, y >> 3), d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data;
+				for (let i = 0; i < d.length; i += 4) { all++; if (d[i] > 190 && d[i + 2] > 225) white++; }
+			}
+			for (let y = town.y - 40; y < town.y + 40; y++) for (let x = town.x - 40; x < town.x + 40; x++) if (v.land.prop(x, y) === 'prop/flower') flowers++;
+			return [white / all > 0.4, flowers > 0].join();
+		};
+		window.snowed = [look(false), look(true), look(false)].join(' ');
+		c.remove();
+	})().catch((e) => { window.snowed = String(e.stack || e); }), ''`)
+	b.until("the snow", `!!window.snowed`)
+	if got := b.must(`window.snowed`); got != "false,true true,false false,true" {
+		b.t.Errorf("snow, flowers before, during and after: %v", got)
 	}
 }
 

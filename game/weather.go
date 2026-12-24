@@ -112,8 +112,12 @@ func (m *Manager) weatherTick(ctx context.Context) {
 		return
 	}
 	next := &weatherState{Biomes: map[string]string{}, Deadline: m.now().Unix() + weatherRotate}
+	winter := m.midwinter()
 	for biome, kinds := range biomeWeather {
 		next.Biomes[biome] = kinds[m.roll(len(kinds))]
+		if winter && m.roll(3) != 0 {
+			next.Biomes[biome] = "snow"
+		}
 	}
 	m.wmu.Lock()
 	m.weather = next
@@ -130,6 +134,16 @@ func travelSlow(kind string) int {
 		return snowSlow
 	}
 	return 0
+}
+
+// roadSlow is how much the sky over a biome slows the road there. Midwinter snow
+// doesn't: it's nearly everywhere, and a holiday shouldn't cost anyone.
+func (m *Manager) roadSlow(biome string) int {
+	kind := m.weatherAt(biome)
+	if kind == "snow" && m.midwinter() {
+		return 0
+	}
+	return travelSlow(kind)
 }
 
 // weatherStatus answers !rpg weather — the sky over every biome.
