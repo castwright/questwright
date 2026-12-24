@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/castwright/questwright/compare/v0.42.0...v0.43.0) (2026-12-24)
+
+
+### Features
+
+* **play:** size world bosses to who's online ([ff3c9aa](https://github.com/castwright/questwright/commit/ff3c9aa5b1f4a7c8536149677134e251ba1aab59))
+
 ## [0.42.0](https://github.com/castwright/questwright/compare/v0.41.0...v0.42.0) (2026-12-24)
 
 
