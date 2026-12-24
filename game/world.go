@@ -78,7 +78,7 @@ func (m *Manager) moveOnMap(ctx context.Context, p player) {
 		if m.mountOf(ctx, p.key) != "" {
 			step += mountBonus
 		}
-		step -= travelSlow(m.weatherAt(biomeOf(x, y))) // rain and snow slow the road
+		step -= m.roadSlow(biomeOf(x, y)) // rain and snow slow the road
 		if step < 2 {
 			step = 2
 		}

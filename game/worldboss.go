@@ -36,8 +36,8 @@ var worldBosses = []string{
 	"the Mind Beneath the Marsh",
 }
 
-// WorldBosses lists every colossus there is.
-func WorldBosses() []string { return slices.Clone(worldBosses) }
+// WorldBosses lists every colossus there is, the midwinter one last.
+func WorldBosses() []string { return append(slices.Clone(worldBosses), midwinterBoss) }
 
 // RaidEnd is how a world boss's visit ended.
 type RaidEnd struct {
@@ -166,7 +166,7 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 	}
 	hp := 200 + (lvlSum+raiders)*40 // beatable by the present crowd over many ticks
 	b := &worldBoss{
-		Name:     worldBosses[m.roll(len(worldBosses))],
+		Name:     m.pickWorldBoss(),
 		HP:       hp,
 		MaxHP:    hp,
 		Deadline: m.now().Unix() + worldBossDuration,
@@ -247,6 +247,9 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 	share := b.MaxHP/(n*2) + 100
 	m.big(b.Network, b.Channel,
 		"🏆 %s is SLAIN by %s! the spoils are shared — +%dg and a great leap forward to each.", b.Name, slayers(b), share)
+	if b.Name == midwinterBoss {
+		m.big(b.Network, b.Channel, "🎁 the snow settles, and there's a present for everyone who fought!")
+	}
 	topKey, topDmg := topDamager(b.Damage)
 	for key, nick := range b.Players {
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", share)
@@ -255,6 +258,9 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "ttl", -reward)
 		p := player{network: b.Network, nick: nick, channel: b.Channel, key: key}
 		m.checkCombatFeats(ctx, p, true) // a world boss counts toward Giant-Slayer
+		if b.Name == midwinterBoss {
+			m.giveGift(ctx, p)
+		}
 	}
 	m.bumpStat("bosses", 1)
 	m.bumpStat("gold", share*n)

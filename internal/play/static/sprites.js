@@ -27,7 +27,7 @@ export async function loadSprites() {
   const res = await fetch(new URL('manifest.json', base));
   if (!res.ok) throw new Error('no sprite manifest');
   const { sprites, foes, backdrops, rooms } = await res.json();
-  const images = {}, read = {};
+  const images = {}, read = {}, white = {};
   await Promise.all([...new Set(Object.values(sprites).map((s) => s.image).concat(Object.values(backdrops), Object.values(rooms).map((r) => r.image)))].map(async (name) => {
     images[name] = await picture(new URL(name, base));
   }));
@@ -47,6 +47,27 @@ export async function loadSprites() {
       return (read[name] = { data: g.getImageData(0, 0, wide, s.h).data, width: wide, frames: s.frames });
     },
     get: (name) => sprites[name],
+    // snowy is a sprite's first frame with snow lying on whatever faces up.
+    snowy(name) {
+      if (white[name]) return white[name];
+      const s = sprites[name], c = document.createElement('canvas'), deep = Math.min(6, s.h * 0.16);
+      c.width = s.w;
+      c.height = s.h;
+      const g = c.getContext('2d');
+      g.drawImage(images[s.image], s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+      const im = g.getImageData(0, 0, s.w, s.h), d = im.data;
+      for (let x = 0; x < s.w; x++) {
+        let top = 0;
+        while (top < s.h && !d[(top * s.w + x) * 4 + 3]) top++;
+        const end = Math.min(s.h, top + 1 + Math.round(deep * (0.75 + Math.sin(x * 1.9) * 0.25))); // its outline stays
+        for (let y = top + 1; y < end; y++) {
+          const i = (y * s.w + x) * 4;
+          if (d[i + 3]) [d[i], d[i + 1], d[i + 2]] = y === end - 1 ? [184, 204, 228] : [244, 250, 255];
+        }
+      }
+      g.putImageData(im, 0, 0);
+      return (white[name] = c);
+    },
     // draw puts a sprite's feet at y, its left edge at x.
     draw(g, name, x, y, t = 0, frame = null) {
       const s = sprites[name];

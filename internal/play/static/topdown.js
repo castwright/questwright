@@ -151,7 +151,8 @@ export class TopDown {
     this.h = this.art.height = Math.max(1, Math.ceil(ch / this.scale));
   }
 
-  set({ weather, lead, party }) {
+  set({ weather, winter = false, lead, party }) {
+    this.land.freeze(winter);
     this.state = { weather, lead, party };
     const here = new Set();
     for (const p of lead ? [...party, lead] : party) {
@@ -242,7 +243,7 @@ export class TopDown {
         const built = land.built.has(`${x},${y}`), s = sprites.get(name);
         const px = x * TILE + 8 + (built ? 0 : (hash(x, y, 51) - 0.5) * 7) - cx, py = y * TILE + 14 + (built ? 0 : (hash(x, y, 52) - 0.5) * 5) - cy;
         const afloat = land.cell(x, y).ground === 'water';
-        things.push({ y: py, draw: () => { if (afloat) this.foam(px, py, s.w); else if (!FLAT.has(name)) this.shadow(px, py, s.w); g.globalAlpha = hides(px, py, s) ? 0.45 : 1; sprites.draw(g, name, px - s.w / 2, py + 1); g.globalAlpha = 1; } });
+        things.push({ y: py, draw: () => { if (afloat) this.foam(px, py, s.w); else if (!FLAT.has(name)) this.shadow(px, py, s.w); g.globalAlpha = hides(px, py, s) ? 0.45 : 1; if (land.winter && !afloat) g.drawImage(sprites.snowy(name), Math.round(px - s.w / 2), Math.round(py + 1 - s.h)); else sprites.draw(g, name, px - s.w / 2, py + 1); g.globalAlpha = 1; } });
       }
     }
     for (const p of this.people.values()) this.person(p, cx, cy, things);
@@ -418,11 +419,13 @@ export class TopDown {
     if (kind === 'storm' || kind === 'rain') { g.fillStyle = kind === 'storm' ? '#1c243380' : '#1c2c4840'; g.fillRect(0, 0, w, h); }
     if (kind === 'fog') { g.fillStyle = '#dfe6e24d'; g.fillRect(0, 0, w, h); for (let i = 0; i < 4; i++) g.fillRect(0, Math.round(h * (0.1 + i * 0.25) + Math.sin(t * 0.4 + i) * 4), w, 18); }
     if (kind !== 'rain' && kind !== 'storm' && kind !== 'snow') return;
-    const snow = kind === 'snow';
+    const snow = kind === 'snow', big = snow && this.land.winter; // on white ground a flake needs its shadow
     g.fillStyle = snow ? '#ffffffdd' : '#bcd8ec99';
     for (const d of this.drops) {
       const y = (d.y + t * d.v * (snow ? 0.12 : 1.4)) % 1, x = (d.x + (snow ? Math.sin(t + d.y * 9) * 0.01 : -t * 0.12 * d.v)) % 1;
-      g.fillRect(Math.round((x < 0 ? x + 1 : x) * w), Math.round(y * h), 1, snow ? 1 : 4);
+      const px = Math.round((x < 0 ? x + 1 : x) * w), py = Math.round(y * h);
+      if (big) { g.fillStyle = '#7f9ac4'; g.fillRect(px, py + 1, 2, 2); g.fillStyle = '#ffffff'; }
+      g.fillRect(px, py, big ? 2 : 1, big ? 2 : snow ? 1 : 4);
     }
   }
 

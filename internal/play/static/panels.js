@@ -44,8 +44,9 @@ export function feed(root, lines) {
     : [el('li', { class: 'sub' }, 'Quiet so far. Fights, loot and level-ups show up here.')]));
 }
 
-export function quest(root, q, event) {
+export function quest(root, q, event, season) {
   const out = [];
+  if (season) out.push(el('p', { class: 'quest' }, el('strong', {}, season.name), `: ${season.desc}. ${dur(season.left)} left`));
   if (event) out.push(el('p', { class: 'quest' }, el('strong', {}, event.name), ` ${event.desc}, ${dur(event.left)} left`));
   if (q) {
     const progress = q.kind === 'hunt' ? `${num(q.progress)} of ${num(q.target)} slain`

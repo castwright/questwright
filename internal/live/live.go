@@ -625,6 +625,7 @@ type worldView struct {
 
 	Weather []game.WeatherView   `json:"weather"`          // the sky over each biome
 	Event   *game.WorldEventView `json:"event"`            // the realm-wide modifier, if one's on
+	Season  *game.SeasonView     `json:"season,omitempty"` // the time of year, when it's a special one
 	Stream  *StreamInfo          `json:"stream,omitempty"` // where to watch, and whether it's live
 }
 
@@ -647,6 +648,7 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 	out.Feed, _ = game.ReadFeed(ctx, a.c.Store, 30)
 	out.Weather, _ = game.ReadWeather(ctx, a.c.Store)
 	out.Event, _ = game.ReadWorldEvent(ctx, a.c.Store, time.Now().Unix())
+	out.Season = a.c.Game.Season()
 	if a.c.Stream != nil {
 		info := a.c.Stream()
 		out.Stream = &info
