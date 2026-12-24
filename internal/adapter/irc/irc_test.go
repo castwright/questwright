@@ -30,6 +30,8 @@ type fakeIRCd struct {
 	nick  string
 	lines []string
 	conns int
+
+	adapter adapter.Adapter // the client, once startWorld has built it
 }
 
 func newFakeIRCd(t *testing.T) *fakeIRCd {
@@ -180,7 +182,12 @@ http:
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(cfg, adapter.Types{"irc": irc.New(func(string) string { return "" })}, quietLog())
+	build := irc.New(func(string) string { return "" })
+	srv, err := server.New(cfg, adapter.Types{"irc": func(name string, decode func(any) error, log *slog.Logger) (adapter.Adapter, error) {
+		a, err := build(name, decode, log)
+		ircd.adapter = a
+		return a, err
+	}}, quietLog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +375,7 @@ func TestChannelsChangeWhileConnected(t *testing.T) {
 	if err := srv.RemoveWorld(ctx, "one"); err != nil {
 		t.Fatal(err)
 	}
-	ircd.waitSent("PART", "#New")
+	ircd.waitSent("PART", "#new") // IRC channel names ignore case
 	ircd.send(":questwright!qw@host PART #New")
 	ircd.forget()
 	add("two")
@@ -383,5 +390,19 @@ func TestChannelsChangeWhileConnected(t *testing.T) {
 	defer ircd.mu.Unlock()
 	if ircd.conns != 1 {
 		t.Errorf("%d connections; want 1", ircd.conns)
+	}
+}
+
+// A channel that left and came back before the adapter got to it is one we're
+// still in, so there's no JOIN to bring NAMES: it has to ask.
+func TestRebindingAJoinedChannelAsksWhosThere(t *testing.T) {
+	ircd, srv := startWorld(t, "stream")
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	ircd.waitSent("PRIVMSG #idle", "welcome")
+	ircd.forget()
+	ircd.adapter.(adapter.Rebinder).Rebind("#IDLE")
+	ircd.waitSent("NAMES #idle")
+	if strings.Contains(ircd.sent(), "JOIN") || !srv.World("default").Game.IsOnline("testnet|alice") {
+		t.Errorf("rebinding a joined channel disturbed it:\n%s", ircd.sent())
 	}
 }
