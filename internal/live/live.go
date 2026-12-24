@@ -59,6 +59,9 @@ type Config struct {
 	// Enlist makes a hero for a signed-in account that has none here. nil turns
 	// the endpoint off: in classic worlds you join the channel instead.
 	Enlist func(account string)
+	// NoAdmins leaves the admin commands out of the help: nobody here can use
+	// them.
+	NoAdmins bool
 	// Stream describes the world for its client. nil leaves it out.
 	Stream func() StreamInfo
 	// TrustForwarded takes the client address from the last X-Forwarded-For
@@ -440,8 +443,8 @@ func (a *API) boards(w http.ResponseWriter, r *http.Request) {
 }
 
 type helpView struct {
-	Groups     []game.HelpGroup `json:"groups"` // what !rpg help lists
-	Admin      game.HelpGroup   `json:"admin"`  // only the bot's admins can use these
+	Groups     []game.HelpGroup `json:"groups"`         // what !rpg help lists
+	Admin      game.HelpGroup   `json:"admin,omitzero"` // only the world's admins can use these; left out if it has none
 	Classes    []game.ClassInfo `json:"classes"`
 	Races      []game.RaceInfo  `json:"races"`
 	Pets       []game.PetInfo   `json:"pets"`
@@ -450,11 +453,15 @@ type helpView struct {
 }
 
 func (a *API) help(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, helpView{
-		Groups: game.CommandHelp(), Admin: game.AdminHelp(),
+	v := helpView{
+		Groups:  game.CommandHelp(),
 		Classes: game.Classes(), Races: game.Races(), Pets: game.Pets(),
 		Alignments: game.Alignments(), Affixes: game.Affixes(),
-	})
+	}
+	if !a.c.NoAdmins {
+		v.Admin = game.AdminHelp()
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 type hallView struct {
