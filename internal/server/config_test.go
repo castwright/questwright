@@ -94,6 +94,31 @@ func TestParseSQLiteStore(t *testing.T) {
 	}
 }
 
+func TestParsePostgresStore(t *testing.T) {
+	cfg, err := Parse([]byte("store: {postgres_url_env: QUESTWRIGHT_POSTGRES_URL}\nworlds:\n  - id: default\n"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if s := cfg.Store; s.PostgresURLEnv != "QUESTWRIGHT_POSTGRES_URL" || s.Memory || s.Prefix != "" {
+		t.Errorf("store = %+v; want only postgres_url_env", s)
+	}
+}
+
+// The likely mistakes put the URL itself in the config. The error is what ends
+// up in a log, so it can't repeat it.
+func TestPostgresURLInTheConfigIsNotRepeated(t *testing.T) {
+	for _, store := range []string{
+		`"postgres://u:hunter2@db/q"`,
+		`{postgres_url_env: "postgres://u:hunter2@db/q"}`,
+		`{postgres_url: "postgres://u:hunter2@db/q"}`,
+	} {
+		_, err := Parse([]byte("store: " + store + "\nworlds:\n  - id: a\n"))
+		if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "postgres_url") {
+			t.Errorf("store: %s: %v; want an error about postgres_url_env, without the password", store, err)
+		}
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	cases := map[string]struct{ yaml, want string }{
 		"unknown ruleset":    {"store: memory\nworlds:\n  - id: a\n    ruleset: chaos\n", "chaos"},
@@ -104,7 +129,11 @@ func TestParseRejects(t *testing.T) {
 		"redis without addr": {"store:\n  prefix: x\nworlds:\n  - id: a\n", "redis_addr"},
 		"sqlite and redis":   {"store: {sqlite_path: q.db, redis_addr: r:6379}\nworlds:\n  - id: a\n", "redis_addr is a Redis setting"},
 		"sqlite and prefix":  {"store: {sqlite_path: q.db, prefix: x}\nworlds:\n  - id: a\n", "prefix is a Redis setting"},
-		"empty store":        {"store: {}\nworlds:\n  - id: a\n", "sqlite_path or redis_addr"},
+		"postgres and redis": {"store: {postgres_url_env: X, redis_addr: r:6379}\nworlds:\n  - id: a\n", "redis_addr can't be combined with postgres_url_env"},
+		"postgres, password": {"store: {postgres_url_env: X, redis_password_env: P}\nworlds:\n  - id: a\n", "redis_password_env can't be combined with postgres_url_env"},
+		"postgres, prefix":   {"store: {postgres_url_env: X, prefix: x}\nworlds:\n  - id: a\n", "prefix can't be combined with postgres_url_env"},
+		"postgres, sqlite":   {"store: {postgres_url_env: X, sqlite_path: q.db}\nworlds:\n  - id: a\n", "sqlite_path can't be combined with postgres_url_env"},
+		"empty store":        {"store: {}\nworlds:\n  - id: a\n", "sqlite_path, redis_addr or postgres_url_env"},
 		"sqlite typo":        {"store: {sqlite_file: q.db}\nworlds:\n  - id: a\n", "sqlite_file"},
 		"bad store scalar":   {"store: postgres\nworlds:\n  - id: a\n", "postgres"},
 		"bad duration":       {"store: memory\nworlds:\n  - id: a\n    interval: soon\n", "soon"},

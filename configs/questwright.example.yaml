@@ -9,6 +9,8 @@
 #                 the server starts. It holds sign-ins, so it's readable by its
 #                 owner only (on Windows, by whoever can read the folder).
 #   redis_addr  — a Redis you already run.
+#   postgres_url_env — a Postgres you already run. The URL has a password in it,
+#                 so this names the environment variable that holds it.
 store: memory
 # store:
 #   sqlite_path: "questwright.db"
@@ -16,6 +18,8 @@ store: memory
 #   redis_addr: "redis:6379"
 #   redis_password_env: "REDIS_PASSWORD"
 #   prefix: "questwright:"    # every key starts with this (default questwright:)
+# store:
+#   postgres_url_env: "QUESTWRIGHT_POSTGRES_URL"   # postgres://user:password@host/database
 
 # Chat connections. Each adapter's name is the network its messages carry;
 # worlds bind its channels below. Types: irc, discord, twitch, youtube and

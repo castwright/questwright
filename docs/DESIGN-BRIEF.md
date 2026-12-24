@@ -139,7 +139,7 @@ Spritewright renders heroes from the engine's event feed. Castwright triggers
   kustomize/Flux layout for a home cluster.
 - **Hosted network:** multi-tenant worlds, a streamer dashboard for enrollment,
   a public API (no shared Redis access for third parties), and storage that suits
-  many worlds (Postgres is the likely choice).
+  many worlds (Postgres).
 
 ## 5. Work items
 

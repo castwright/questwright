@@ -15,7 +15,7 @@ func TestEverythingWeShipIsCovered(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"The Go standard library", "github.com/redis/go-redis/v9 ", "modernc.org/sqlite ", "(LICENSE-SQLITE)",
+		"The Go standard library", "github.com/redis/go-redis/v9 ", "github.com/jackc/pgx/v5 ", "github.com/jackc/puddle/v2 ", "modernc.org/sqlite ", "(LICENSE-SQLITE)",
 		"go.yaml.in/yaml/v3 ", "(NOTICE)", // Apache-2.0 asks for the NOTICE by name
 	} {
 		if !strings.Contains(out.String(), want) {

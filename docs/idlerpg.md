@@ -370,7 +370,8 @@ http:
 - **Store** is where everything lives, sign-ins included. `memory` forgets it all
   on restart. `store: {sqlite_path: "questwright.db"}` keeps it in one file with
   nothing else to run, and `store: {redis_addr: "redis:6379"}` uses a Redis you
-  already have. Pick one — setting both is an error.
+  already have. `store: {postgres_url_env: NAME}` uses
+  [Postgres](self-hosting.md#using-postgres). Pick one — setting two is an error.
 - **The SQLite file** is created readable by its owner only (on Windows it takes
   the folder's permissions). Keep it on a local disk, not a network share. While
   the server runs, `-wal` and `-shm` files sit beside it and are part of it, so

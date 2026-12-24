@@ -64,6 +64,38 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: go test -race -tags browser -run TestBrowser -v -timeout 5m ./internal/server
 
+  # The Postgres store against a real Postgres. The other jobs skip these tests.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      QUESTWRIGHT_TEST_POSTGRES: postgres://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # A skipped test here means the job isn't testing what it says. The runner
+      # image has the Postgres programs that the stop-and-restart test needs.
+      - shell: bash # for pipefail
+        run: |
+          go test -race -v ./store/postgres | tee "$RUNNER_TEMP/out.txt"
+          go test -race -v -run TestPostgresStore ./internal/server | tee -a "$RUNNER_TEMP/out.txt"
+          if grep -e '--- SKIP' "$RUNNER_TEMP/out.txt"; then
+            echo "Those should have run."; exit 1
+          fi
+
   # The same tests on the other systems and CPUs the binaries ship for.
   go-other-os:
     runs-on: ${{ matrix.os }}

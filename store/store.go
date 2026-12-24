@@ -2,7 +2,7 @@
 // sets, integer hashes, strings and capped lists. The Redis implementation
 // shares state between every process that points at the same Redis, even on
 // other hosts; the in-memory one is for tests and single-process use. Package
-// store/sqlite keeps state in a file.
+// store/sqlite keeps state in a file, and store/postgres in a Postgres database.
 package store
 
 import (
