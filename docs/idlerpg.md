@@ -123,10 +123,10 @@ one-line summary (and your title).
   the mountains, dire wolves and hags in the woods, bog zombies and will-o'-wisps
   in the marsh, bandits and manticores on the plains. **Where you wander shapes
   what you fight.**
-- **Bosses.** Rarely, a named legend rises instead — the Tarrasque, the Kraken,
-  the Lich-King, Tiamat, Asmodeus. They're level-gated and brutally tough (you'll
-  often lose), and some are territorial (the Kraken only at the coast, Tiamat only
-  in the peaks). But a kill is a windfall: a fortune in gold, several kills toward
+- **Bosses.** Rarely, a named legend rises instead — the Unmoved Mountain,
+  the Kraken, Old Vathrek, Skarnveth, Malgrath. They're level-gated and brutally tough (you'll
+  often lose), and some are territorial (the Kraken only at the coast, Skarnveth
+  only in the peaks). But a kill is a windfall: a fortune in gold, several kills toward
   your titles, a big jump toward the next level, **two rolls for loot** as if you
   were 30 levels higher, and sometimes a companion. As with any find, you only keep
   what beats your own gear.
@@ -199,7 +199,7 @@ one-line summary (and your title).
   +damage to your monster fights. Stack it before you go hunting a boss. `!rpg
   sheet` flags it (🕊️).
 - **World bosses.** Rarely the whole realm is called to arms: a colossus —
-  Bahamut, the Kraken Sovereign, Acererak — rises with a vast shared HP pool and
+  Aurendrax, the Kraken Sovereign, Ossivar — rises with a vast shared HP pool and
   a time limit. **Every** online idler automatically strikes it each tick, and the
   play page shows a live HP bar. Bring it down before it departs and *all*
   participants share the spoils (gold, a great leap toward the next level, a kill).

@@ -21,15 +21,15 @@ const (
 
 // worldBosses are the colossi a raid draws from.
 var worldBosses = []string{
-	"Bahamut the World-Wyrm",
+	"Aurendrax the World-Wyrm",
 	"the Kraken Sovereign",
-	"Acererak the Devourer",
-	"the Tarrasque Ascendant",
-	"Lolth, Demon Queen of Spiders",
-	"Vecna, the Whispered One",
+	"Ossivar the Hollow",
+	"the Mountain That Woke",
+	"Ithrissa, the Spinner Below",
+	"the Unlit Archivist",
 	"the Worldsmÿður, Devourer of Stars",
-	"Orcus, Prince of the Undead",
-	"the Elder Brain of Xul'tharas",
+	"Gorvulk, Drummer of the Dead",
+	"the Mind Beneath the Marsh",
 }
 
 func bossKey() string { return "rpg:wboss" }
