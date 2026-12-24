@@ -48,8 +48,7 @@ go run ./cmd/questwright --config questwright.yaml --console default
 ```
 
 Not importable: `internal/server`, `internal/play` (the play client),
-`internal/live`, `internal/publicapi`, `internal/rpgweb` (the old dashboard, on its way out), and the
-standalone `cmd/dashboard` (deprecated).
+`internal/live` (its API) and `internal/publicapi`.
 
 Game rules and running the server are documented in
 [docs/idlerpg.md](docs/idlerpg.md), and viewer sign-in and identity linking in

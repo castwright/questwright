@@ -9,7 +9,7 @@ import (
 
 // The activity feed is a capped, newest-first log of the realm's dramatic
 // moments — level-ups, monster and boss kills, deaths, duels, feats, godsends.
-// The bots write it as those events fire; the web dashboard reads it to show a
+// The bots write it as those events fire; the play page reads it to show a
 // live "what's happening" panel, giving the game a memory beyond ephemeral chat.
 
 const (

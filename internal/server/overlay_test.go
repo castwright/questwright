@@ -225,10 +225,11 @@ func TestPublicPagesKeepLinksPrivate(t *testing.T) {
 	if code, body := postTip(t, web, "default", "t1"); code != http.StatusOK || !strings.Contains(body, `"accepted":true`) {
 		t.Fatalf("tip: %d %s", code, body) // puts her in the feed
 	}
+	w.Game.Tick() // puts her on the map
 	id := game.HeroID(t.Context(), w.Store, "twitch|77")
 	pages := map[string]string{
-		"/w/default/api/boards": id, "/w/default/api/hall": id, "/w/default/api/world": id, "/w/default/api/hero/" + id: id,
-		"/w/default/classic/": id, "/w/default/classic/hall": id, "/w/default/classic/map": "", "/w/default/classic/p/" + id: "linda_tv",
+		"/w/default/api/boards": id, "/w/default/api/hall": id, "/w/default/api/hero/" + id: `"name":"linda_tv"`,
+		"/w/default/api/world": `"players":[{"key":"` + id + `"`,
 	}
 	// Every public API route, so a new one can't skip this. Not all of them
 	// name heroes.
@@ -255,7 +256,7 @@ func TestPublicPagesKeepLinksPrivate(t *testing.T) {
 		}
 	}
 	for _, path := range []string{
-		"/w/default/api/hero/twitch%7C77", "/w/default/classic/p/twitch%7C77",
+		"/w/default/api/hero/twitch%7C77",
 		"/api/v1/worlds/default/heroes/twitch%7C77", "/api/v1/worlds/default/heroes/linda_tv",
 	} {
 		resp, err := http.Get(web.URL + path)

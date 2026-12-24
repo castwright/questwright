@@ -22,7 +22,6 @@ import (
 	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/internal/play"
 	"github.com/castwright/questwright/internal/publicapi"
-	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 	"github.com/castwright/questwright/store/sqlite"
@@ -224,8 +223,8 @@ func (s *Server) deliverTo(w *World, msg chat.Message) {
 	w.Game.Handle(msg)
 }
 
-// Handler serves /healthz and each world at /w/<id>/: the play client, its API
-// under api/, and the old read-only dashboard under classic/.
+// Handler serves /healthz and each world at /w/<id>/: the play client, and its
+// API under api/.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -235,14 +234,6 @@ func (s *Server) Handler() http.Handler {
 	for _, w := range s.worlds {
 		prefix := "/w/" + w.ID
 		mux.Handle(prefix+"/", http.StripPrefix(prefix, play.Handler(w.platforms()...)))
-		classic := prefix + "/classic"
-		mux.Handle(classic+"/", http.StripPrefix(classic, rpgweb.NewAt(w.Store, classic).Handler()))
-		// The dashboard's pages used to sit right under the world.
-		for _, page := range []string{"/map", "/hall", "/help", "/bestiary", "/p/"} {
-			mux.HandleFunc("GET "+prefix+page, func(rw http.ResponseWriter, r *http.Request) {
-				http.Redirect(rw, r, classic+strings.TrimPrefix(r.URL.EscapedPath(), prefix), http.StatusFound)
-			})
-		}
 		mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
 	}
 	if s.cfg.HTTP.PublicAPI {

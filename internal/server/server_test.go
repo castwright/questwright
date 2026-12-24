@@ -107,32 +107,16 @@ func TestHandlerMountsWorldsAndHealthz(t *testing.T) {
 		"/w/default/":               http.StatusOK,
 		"/w/default/static/main.js": http.StatusOK,
 		"/w/default/nope":           http.StatusNotFound,
-		"/w/other/classic/map":      http.StatusOK,
+		"/w/default/api/world":      http.StatusOK,
+		"/w/other/api/world":        http.StatusOK,
+		"/w/nope/api/world":         http.StatusNotFound,
+		"/w/other/classic/":         http.StatusNotFound, // the old dashboard, gone
 		"/w/nope/":                  http.StatusNotFound,
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("GET %s = %d; want %d", path, rec.Code, want)
-		}
-	}
-}
-
-// Links to the old dashboard's pages keep working.
-func TestOldDashboardLinksRedirect(t *testing.T) {
-	srv, err := New(testConfig("classic", "stream"), nil, quietLog())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	for path, want := range map[string]string{
-		"/w/other/map":              "/w/other/classic/map",
-		"/w/other/p/twitch%7C1%2F2": "/w/other/classic/p/twitch%7C1%2F2",
-	} {
-		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
-			t.Errorf("GET %s = %d %q; want %q", path, rec.Code, rec.Header().Get("Location"), want)
 		}
 	}
 }
@@ -184,7 +168,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 // End to end: a console player enrolls in a stream world, chats, levels up,
-// and shows up on that world's dashboard — the Phase 1 acceptance harness.
+// and shows up on that world's leaderboard — the Phase 1 acceptance harness.
 func TestConsolePlaysAStreamWorld(t *testing.T) {
 	out := &syncBuffer{}
 	inR, inW := io.Pipe()
@@ -215,14 +199,14 @@ func TestConsolePlaysAStreamWorld(t *testing.T) {
 
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
-	resp, err := http.Get(ts.URL + "/w/default/classic/")
+	resp, err := http.Get(ts.URL + "/w/default/api/boards")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if !strings.Contains(string(body), "hero") {
-		t.Fatalf("dashboard /w/default/classic/ doesn't show the hero:\n%s", body)
+	if !strings.Contains(string(body), `"name":"hero"`) {
+		t.Fatalf("/w/default/api/boards doesn't show the hero:\n%s", body)
 	}
 
 	cancel()

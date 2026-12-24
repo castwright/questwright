@@ -9,7 +9,7 @@ import (
 // The catalog surfaces the fixed sets a player chooses from — classes, races,
 // alignments — plus the companion roster (earned, not chosen). It's derived from
 // the live game data (the classes/races/petKinds tables), so the in-channel
-// `!rpg help`, the dashboard reference, and the docs can't drift from reality.
+// `!rpg help`, the play page, and the docs can't drift from reality.
 
 // ClassInfo describes a pickable class for the reference.
 type ClassInfo struct {

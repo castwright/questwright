@@ -1,5 +1,5 @@
 // Package server runs questwright: one game per configured world, the
-// per-world dashboards, and the presence sources that feed them. Platform
+// per-world pages and APIs, and the presence sources that feed them. Platform
 // adapters (Phase 2) deliver chat into it; until then the console adapter does.
 package server
 
@@ -215,7 +215,7 @@ type PresenceConfig struct {
 	ChatActivityWindow Duration `yaml:"chat_activity_window"`
 }
 
-// HTTPConfig is where the dashboards and /healthz listen.
+// HTTPConfig is where the worlds and /healthz listen.
 type HTTPConfig struct {
 	Addr string `yaml:"addr"`
 	// PublicURL is how browsers and platforms reach this server

@@ -18,7 +18,7 @@ import (
 // Either way, finishing speeds the whole party's clock; if any quester talks,
 // parts, quits, is kicked, or changes nick, the quest collapses and the party is
 // shoved backward. Only one quest runs at a time. State persists as a JSON blob in
-// the shared store, so an active quest survives a bot restart and the web dashboard
+// the shared store, so an active quest survives a bot restart and the play page
 // can draw it.
 
 const (
