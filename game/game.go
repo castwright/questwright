@@ -93,11 +93,15 @@ type Manager struct {
 	gmu    sync.Mutex
 	guilds *guildBook // every guild in the realm
 
-	// smu is held to spend a hero's gold or potions, or change their items, from
-	// looking at what they have until it's all written. Two linked chats can send
+	// smu is held to spend a hero's gold or potions, or change their items or
+	// level, from looking at what they have until it's all written. Two linked chats can send
 	// one hero's commands at once, and a tick hands out loot meanwhile. Take it
 	// before gmu, and don't say anything while holding it.
 	smu sync.Mutex
+
+	// fmu is held to add a feat to the ones a hero has. Feats are earned all over,
+	// so take it last, and take nothing else while holding it.
+	fmu sync.Mutex
 
 	rmu sync.Mutex
 	rng *rand.Rand
@@ -1090,7 +1094,6 @@ func (m *Manager) Tick() {
 	step = step * fellowshipPct(len(roster)) / 100 // idling together speeds everyone up
 	for _, p := range roster {
 		ctx := context.Background()
-		key := sheetKey(p.key)
 		if m.inDungeon(ctx, p.key) {
 			m.dungeonTick(ctx, p) // delving: push into the next room instead of roaming
 		} else {
@@ -1102,23 +1105,10 @@ func (m *Manager) Tick() {
 			continue // downed and recovering — no progress this tick
 		}
 		pstep := step * (m.guildPct(p.key, roster) + m.guildSwiftness(p.key)) / 100 // guildmates + vault perks
-		ttl, err := m.store.HIncr(ctx, key, "ttl", -pstep)
-		if err != nil {
+		lvl, ok := m.advance(ctx, p.key, pstep)
+		if !ok {
 			continue
 		}
-		if ttl > 0 {
-			continue
-		}
-		lvl, err := m.store.HIncr(ctx, key, "level", 1)
-		if err != nil {
-			continue
-		}
-		reb := int64(0)
-		if s, _ := m.store.HGetAll(ctx, key); s != nil {
-			reb = s["reb"]
-		}
-		_ = m.store.HSet(ctx, key, "ttl", m.ttlForReb(lvl, reb))
-		m.rank(ctx, p.key, lvl)
 		m.drama(p.network, p.channel, "✨ %s has attained level %d! the idle is strong with this one.", p, lvl)
 		m.publish(Event{Kind: EventLevel, Hero: p.key, Level: lvl})
 		m.findItem(ctx, p, lvl)
@@ -1127,6 +1117,25 @@ func (m *Manager) Tick() {
 	for _, p := range roster { // every online sheet moved this tick
 		m.publish(Event{Kind: EventHero, Hero: p.key})
 	}
+}
+
+// advance takes secs off a hero's time to level. When that runs out they gain a
+// level, and it returns the new one.
+func (m *Manager) advance(ctx context.Context, key string, secs int64) (level int64, ok bool) {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	ttl, err := m.store.HIncr(ctx, sheetKey(key), "ttl", -secs)
+	if err != nil || ttl > 0 {
+		return 0, false
+	}
+	level, err = m.store.HIncr(ctx, sheetKey(key), "level", 1)
+	if err != nil {
+		return 0, false
+	}
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlForReb(level, sheet["reb"]))
+	m.rank(ctx, key, level)
+	return level, true
 }
 
 const battleSec = 8 // seconds-per-level swing in a fight

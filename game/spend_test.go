@@ -44,6 +44,15 @@ type gapStore struct {
 	drinking  *together // once whoever is drinking has been looked at
 	sheetRead func()    // called once, after ann's sheet has next been read
 	mu        sync.Mutex
+
+	writing map[string]*together // before a sheet's field is written
+}
+
+func (s *gapStore) HSet(ctx context.Context, key, field string, v int64) error {
+	if g := s.writing[field]; g != nil && isSheet(key) {
+		g.wait()
+	}
+	return s.Store.HSet(ctx, key, field, v)
 }
 
 func (s *gapStore) GetStr(ctx context.Context, key string) (string, error) {
@@ -60,6 +69,9 @@ func (s *gapStore) GetStr(ctx context.Context, key string) (string, error) {
 func (s *gapStore) HIncr(ctx context.Context, key, field string, delta int64) (int64, error) {
 	if s.paying != nil && field == "gold" && delta < 0 {
 		s.paying.wait()
+	}
+	if g := s.writing[field]; g != nil && isSheet(key) {
+		g.wait()
 	}
 	return s.Store.HIncr(ctx, key, field, delta)
 }
@@ -400,7 +412,7 @@ func TestNothingIsSaidWhileSpending(t *testing.T) {
 	}
 	run("shop", "buy weapon", "buy potion", "buy mount", "enchant weapon", "enchant weapon", "enchant weapon", "enchant weapon", "enchant weapon",
 		"stash", "stash weapon", "stash weapon", "equip 1", "equip 99", "equip 1", "give zed 5", "give zed item 1", "give zed item 9",
-		"quaff", "quaff", "guild create g", "guild deposit 5000", "guild raid", "guild raid", "gold ann -5", "rest")
+		"quaff", "quaff", "guild create g", "guild deposit 5000", "guild raid", "guild raid", "gold ann -5", "rest", "rebirth", "rebirth", "setlevel ann 50")
 	for _, tn := range towns {
 		if tn.Service == "temple" {
 			_ = gap.HSet(ctx, sheetKey("net|ann"), "mx", int64(tn.X))
@@ -424,13 +436,14 @@ func TestNothingIsSaidWhileSpending(t *testing.T) {
 func TestSpendingNeverGetsStuck(t *testing.T) {
 	x, y := market()
 	m, _, _ := spender(t, map[string]int64{"level": 50, "gold": 1 << 40, "mx": x, "my": y, "pots": 1 << 20, "dmg": 9})
+	m.SetAuthz(func(chat.Message) bool { return true })
 	m.Handle(chanMsg("ann", "!rpg guild create g"))
 	m.Handle(chanMsg("zed", "!rpg guild join g"))
 	var wg sync.WaitGroup
 	for _, cmds := range [][]string{
 		{"buy weapon", "enchant weapon", "stash weapon", "equip 1", "give zed item 1"},
 		{"guild deposit 2000", "guild raid", "guild perk might", "guild leave", "guild create g"},
-		{"quaff", "buy potion", "give zed 10", "stash", "guild"},
+		{"quaff", "buy potion", "give zed 10", "stash", "guild", "rebirth", "setlevel ann 50"},
 	} {
 		wg.Go(func() {
 			for range 40 {
@@ -452,5 +465,59 @@ func TestSpendingNeverGetsStuck(t *testing.T) {
 	case <-done:
 	case <-time.After(30 * time.Second):
 		t.Fatal("stuck")
+	}
+}
+
+func TestOneRebirthCountsOnce(t *testing.T) {
+	ctx := context.Background()
+	m, gap, out := spender(t, map[string]int64{"level": 55})
+	_, _ = gap.ZIncr(ctx, boardKey(), "net|ann", 55)
+	gap.writing = map[string]*together{"reb": newTogether()}
+	atOnce(m, "ann", "!rpg rebirth", "ann", "!rpg rebirth")
+	sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann"))
+	score, _ := gap.ZScore(ctx, boardKey(), "net|ann")
+	if sheet["reb"] != 1 || sheet["level"] != 0 || score != 0 {
+		t.Errorf("reborn %d times, level %d, %d on the board; want once, 0 and 0\n%q", sheet["reb"], sheet["level"], score, out.r.lines[3:])
+	}
+}
+
+// A tick levels a hero up while they're being reborn.
+func TestRebirthMeetsALevelUp(t *testing.T) {
+	ctx := context.Background()
+	m, gap, out := spender(t, map[string]int64{"level": 55, "ttl": 1})
+	_, _ = gap.ZIncr(ctx, boardKey(), "net|ann", 55)
+	met := newTogether()
+	gap.writing = map[string]*together{"level": met}
+	var wg sync.WaitGroup
+	wg.Go(m.Tick)
+	wg.Go(func() { m.Handle(chanMsg("ann", "!rpg rebirth")) })
+	wg.Wait()
+	sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann"))
+	score, _ := gap.ZScore(ctx, boardKey(), "net|ann")
+	// The rest of the tick can take them from 0 to 1.
+	if sheet["level"] > 1 || score != sheet["level"] || sheet["reb"] != 1 || sheet["ttl"] > 2*m.ttlForReb(1, 1) {
+		t.Errorf("level %d, %d on the board, %ds to go; want a fresh start\n%q", sheet["level"], score, sheet["ttl"], out.r.lines[3:])
+	}
+}
+
+func TestFeatsEarnedAtOnce(t *testing.T) {
+	ctx := context.Background()
+	ann := player{network: "net", nick: "ann", channel: "#chan", key: "net|ann"}
+	for name, bits := range map[string][2]int64{"two": {1 << 0, 1 << 3}, "the same one": {1 << 0, 1 << 0}} {
+		t.Run(name, func(t *testing.T) {
+			m, gap, out := spender(t, nil)
+			gap.writing = map[string]*together{"feats": newTogether()}
+			was := len(out.r.lines)
+			var wg sync.WaitGroup
+			for _, bit := range bits {
+				wg.Go(func() { m.awardFeat(ctx, ann, bit) })
+			}
+			wg.Wait()
+			want := bits[0] | bits[1]
+			sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann"))
+			if said := len(out.r.lines) - was; sheet["feats"] != want || said != len(featList(want)) {
+				t.Errorf("feats %b, want %b, announced %d times\n%q", sheet["feats"], want, said, out.r.lines[was:])
+			}
+		})
 	}
 }

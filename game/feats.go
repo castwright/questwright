@@ -56,12 +56,20 @@ func featList(mask int64) []string {
 
 // awardFeat sets a feat bit if it isn't already, announcing the unlock once.
 func (m *Manager) awardFeat(ctx context.Context, p player, bit int64) {
-	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
-	if _, ok := sheet["level"]; !ok || sheet["feats"]&bit != 0 {
-		return // wiped since the fight, or already earned
+	if m.addFeat(ctx, p.key, bit) {
+		m.drama(p.network, p.channel, "🎖️ %s earns a feat — %s!", p, featName(bit))
 	}
-	_ = m.store.HSet(ctx, sheetKey(p.key), "feats", sheet["feats"]|bit)
-	m.drama(p.network, p.channel, "🎖️ %s earns a feat — %s!", p, featName(bit))
+}
+
+// addFeat reports whether the feat is new to them.
+func (m *Manager) addFeat(ctx context.Context, key string, bit int64) bool {
+	m.fmu.Lock()
+	defer m.fmu.Unlock()
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	if _, ok := sheet["level"]; !ok || sheet["feats"]&bit != 0 {
+		return false // wiped since the fight, or already earned
+	}
+	return m.store.HSet(ctx, sheetKey(key), "feats", sheet["feats"]|bit) == nil
 }
 
 // checkCombatFeats awards the kill/gold/boss milestones after a winning fight.
