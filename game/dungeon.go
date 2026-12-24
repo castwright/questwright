@@ -157,5 +157,5 @@ func (m *Manager) dungeonStatus(msg chat.Message) string {
 	if sheet["dgn"] <= 0 {
 		return msg.Nick + " is not delving. wander the wilds and you may find a way down."
 	}
-	return fmt.Sprintf("🏚 %s is delving %s — %d room(s) to go.", msg.Nick, m.dungeonOf(ctx, pkey), sheet["dgn"])
+	return fmt.Sprintf("🏚 %s is delving %s — %s to go.", msg.Nick, m.dungeonOf(ctx, pkey), count(sheet["dgn"], "room", "rooms"))
 }

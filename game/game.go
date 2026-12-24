@@ -705,7 +705,7 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 		if secs > 0 {
 			dir = "away from"
 		}
-		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("✋ the gods shove %s %ds %s the next level.", fields[2], abs64(secs), dir))
+		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("✋ the gods shove %s %s %s the next level.", fields[2], dur(abs64(secs)), dir))
 	case "hog":
 		// !rpg hog [name] — invoke the Hand of God on a named player or a random one.
 		var p player
@@ -1249,8 +1249,8 @@ func (m *Manager) battle(ctx context.Context, p player, level int64) {
 	if crit {
 		critStr = " a CRITICAL"
 	}
-	m.aside(p.network, p.channel, "🗡️ %s [%d] challenged %s [%d] in combat and %s%s — %ds %s.",
-		p, myPow, opp, oppPow, verb, critStr, amt, dir)
+	m.aside(p.network, p.channel, "🗡️ %s [%d] challenged %s [%d] in combat and %s%s — %s %s.",
+		p, myPow, opp, oppPow, verb, critStr, dur(amt), dir)
 	if downed {
 		m.aside(p.network, p.channel, "💢 %s is beaten down to 0 HP and must recover before pressing on.", p)
 	}
@@ -1302,7 +1302,7 @@ func (m *Manager) pctOfTTL(ctx context.Context, key string, lo, hi int) int64 {
 func (m *Manager) godsend(ctx context.Context, p player) {
 	amt := m.pctOfTTL(ctx, p.key, 5, 12)
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -amt)
-	m.drama(p.network, p.channel, "🍀 godsend! the gods smile on %s — %ds closer to the next level.", p, amt)
+	m.drama(p.network, p.channel, "🍀 godsend! the gods smile on %s — %s closer to the next level.", p, dur(amt))
 }
 
 func (m *Manager) calamity(ctx context.Context, p player) {
@@ -1315,7 +1315,7 @@ func (m *Manager) calamity(ctx context.Context, p player) {
 	}
 	amt := m.pctOfTTL(ctx, p.key, 5, 12)
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", amt)
-	m.drama(p.network, p.channel, "💀 calamity! disaster befalls %s — %ds further from the next level.", p, amt)
+	m.drama(p.network, p.channel, "💀 calamity! disaster befalls %s — %s further from the next level.", p, dur(amt))
 }
 
 // dullItem takes a tenth off the level of one of key's items, and returns which
@@ -1345,11 +1345,11 @@ func (m *Manager) handOfGodAs(ctx context.Context, p player, say voice) {
 	amt := m.pctOfTTL(ctx, p.key, 15, 30)
 	if m.roll(2) == 0 {
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -amt)
-		say(p.network, p.channel, "✋ the Hand of God carries %s %ds forward!", p, amt)
+		say(p.network, p.channel, "✋ the Hand of God carries %s %s forward!", p, dur(amt))
 		return
 	}
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", amt)
-	say(p.network, p.channel, "✋ the Hand of God flings %s %ds backward!", p, amt)
+	say(p.network, p.channel, "✋ the Hand of God flings %s %s backward!", p, dur(amt))
 }
 
 // randomOnline picks any online player.
@@ -1530,10 +1530,34 @@ func (m *Manager) snapshot() []player {
 	return m.rosterLocked()
 }
 
-// dur renders a seconds count as a compact human duration.
+// dur says a number of seconds in words, in its two largest units: "30 minutes",
+// "1 hour 5 minutes", "2 days 3 hours".
 func dur(secs int64) string {
-	if secs < 0 {
-		secs = 0
+	secs = max(secs, 0)
+	units := []struct {
+		secs int64
+		name string
+	}{{86400, "day"}, {3600, "hour"}, {60, "minute"}, {1, "second"}}
+	for i, u := range units {
+		n := secs / u.secs
+		if n == 0 {
+			continue
+		}
+		out := count(n, u.name, u.name+"s")
+		if i+1 < len(units) {
+			if next := units[i+1]; secs%u.secs >= next.secs {
+				out += " " + count(secs%u.secs/next.secs, next.name, next.name+"s")
+			}
+		}
+		return out
 	}
-	return (time.Duration(secs) * time.Second).Round(time.Second).String()
+	return "0 seconds"
+}
+
+// count is a number with the right word after it: "1 room", "3 rooms".
+func count(n int64, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
