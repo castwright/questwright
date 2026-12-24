@@ -15,7 +15,9 @@ import (
 // still the account, and still the hero of everyone who stayed. So every
 // identity has a home, the key it plays under when it's on nobody else's
 // account. It starts as the identity itself. When an identity walks out of its
-// own home and others stay, the home is theirs and it gets a fresh one.
+// own home and others stay, the home is theirs and it gets a fresh one. If just
+// one stays, the home is as good as its own: it's where that identity goes when
+// it leaves whatever it's on next.
 
 // changing is held while links change: take it with begin. It's one lock for the
 // process because every world has a Manager of its own, all over the same store.
@@ -25,9 +27,13 @@ var changing sync.Mutex
 // anything else changes. Call done when finished, unless there's an error.
 func (m *Manager) begin(ctx context.Context) (done func(), err error) {
 	changing.Lock()
+	defer func() {
+		if done == nil { // it failed, or panicked
+			changing.Unlock()
+		}
+	}()
 	broken, err := m.resume(ctx)
 	if err != nil {
-		changing.Unlock()
 		return nil, err
 	}
 	return func() {
@@ -41,8 +47,12 @@ func (m *Manager) begin(ctx context.Context) (done func(), err error) {
 // homeKey holds an identity's home once it isn't the identity itself.
 func homeKey(ident string) string { return "acct:home:" + ident }
 
-// leftKey counts the identities that have left an account, so a link code made
-// before one did stops working.
+// keptKey holds the account an identity had to itself when it last moved on,
+// if that isn't its home already. It goes back there, unless somebody else has it.
+func keptKey(ident string) string { return "acct:kept:" + ident }
+
+// leftKey counts the identities that have left an account, merges included, so
+// a link code made before one did stops working.
 func leftKey(acct string) string { return "acct:left:" + acct }
 
 // nextHome is the home after key: the identity, then identity#2, #3 and so on.
@@ -79,9 +89,51 @@ func (m *Manager) members(ctx context.Context, acct string) ([]string, error) {
 	return ids, nil
 }
 
-// home is the key ident plays under on its own, picking a fresh one if somebody
-// else has the last. The caller holds changing.
+// home is the key ident plays under on its own. The caller holds changing.
 func (m *Manager) home(ctx context.Context, ident string) (string, error) {
+	kept, err := m.store.GetStr(ctx, keptKey(ident))
+	if err != nil {
+		return "", err
+	}
+	if kept != "" {
+		if taken, err := m.taken(ctx, kept, ident); err != nil {
+			return "", err
+		} else if !taken {
+			return kept, nil
+		}
+		if err := m.store.Del(ctx, keptKey(ident)); err != nil { // theirs for good
+			return "", err
+		}
+	}
+	return m.ownHome(ctx, ident)
+}
+
+// keep makes acct the home of the one identity on it, if there's just one. Call
+// it before that changes. A password account isn't anybody's: whoever knows the
+// password can get in. The caller holds changing.
+func (m *Manager) keep(ctx context.Context, acct string) error {
+	ids, err := m.members(ctx, acct)
+	if err != nil || len(ids) != 1 {
+		return err
+	}
+	if h, err := m.store.GetStr(ctx, pwKey(acct)); err != nil || h != "" {
+		return err
+	}
+	if home, err := m.home(ctx, ids[0]); err != nil || home == acct {
+		return err
+	}
+	// Whoever it's named after left it. If that was before homes were kept, it
+	// may still be down as theirs, and this is the last chance to tell.
+	first, _, _ := strings.Cut(acct, "#")
+	if _, err := m.ownHome(ctx, first); err != nil {
+		return err
+	}
+	return m.store.SetStr(ctx, keptKey(ids[0]), acct)
+}
+
+// ownHome is ident's home among the keys named after it, picking a fresh one if
+// somebody else has the last. The caller holds changing.
+func (m *Manager) ownHome(ctx context.Context, ident string) (string, error) {
 	key, err := m.store.GetStr(ctx, homeKey(ident))
 	if err != nil {
 		return "", err

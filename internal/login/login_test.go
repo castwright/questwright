@@ -123,10 +123,11 @@ func (h *fakeHeroes) Heroes(_ context.Context, key string) map[string]int64 {
 	return h.levels[key]
 }
 
-func (h *fakeHeroes) Retire(_ context.Context, key string) {
+func (h *fakeHeroes) Retire(_ context.Context, key string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.retired = append(h.retired, key)
+	return nil
 }
 
 type harness struct {
