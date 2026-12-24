@@ -41,7 +41,27 @@ own hero.
 | `online` | everyone | `{key, name, online}` — a hero came online or went offline |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
 | `hero` | only that hero's own viewer | the full sheet, on connect and every tick while online |
+| `fight` | everyone | a hero just fought: see [Fights](#fights) |
 | `reset` | one stream | you resumed from too far back, or from before a restart: refetch the snapshots |
+
+### Fights
+
+The game settles a fight in one go, then says how it went, so a client can act it
+out:
+
+```json
+{"key": "9f2c…", "name": "maplewick", "foe": "a dire wolf", "boss": false, "biome": "forest",
+ "hp": 84, "max_hp": 96, "foe_hp": 14, "result": "won", "gold": 6, "closer": 122,
+ "rounds": [{"dealt": 9, "taken": 4, "hp": 80, "foe_hp": 5},
+            {"dealt": 12, "taken": 0, "crit": true, "hp": 80, "foe_hp": 0}]}
+```
+
+- `hp` and `foe_hp` are where each side started; each round says where it left them.
+- `result` is `won`, `fled` (neither fell) or `lost` (the hero was felled).
+- `closer` is how many seconds came off the next level.
+- `boss` is a named boss or a dungeon's lord. `dungeon` is there underground.
+
+A fight isn't kept for resume. The feed line about it is.
 
 **Resume.** Public events carry an `id`. A browser's `EventSource` sends
 `Last-Event-ID` on reconnect and gets what it missed from the last 256 public

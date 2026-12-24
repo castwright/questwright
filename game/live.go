@@ -20,6 +20,7 @@ const (
 	EventOnline  = "online"  // a hero came online (Hero)
 	EventOffline = "offline" // a hero went offline (Hero)
 	EventHero    = "hero"    // a hero's sheet changed (Hero); private to that hero's viewer
+	EventFight   = "fight"   // a hero fought something (Hero, Fight)
 )
 
 // Event is one structured game event.
@@ -28,6 +29,7 @@ type Event struct {
 	Hero  string // character key, when the event is about one hero
 	Text  string // the feed line, for EventFeed
 	Level int64  // the new level, for EventLevel
+	Fight *Fight // how it went, for EventFight
 	Ts    int64  // unix seconds
 }
 
