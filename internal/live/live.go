@@ -284,6 +284,18 @@ type fightData struct {
 	*game.Fight
 }
 
+type delveData struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+	*game.Delve
+}
+
+type townData struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+	*game.Visit
+}
+
 func (a *API) handle(ctx context.Context, e game.Event) {
 	switch e.Kind {
 	case game.EventFeed:
@@ -302,6 +314,10 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		a.private(ctx, e.Hero)
 	case game.EventFight:
 		a.passing("fight", fightData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Fight: e.Fight})
+	case game.EventDelve:
+		a.passing("delve", delveData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Delve: e.Delve})
+	case game.EventTown:
+		a.passing("town", townData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Visit: e.Visit})
 	}
 }
 
