@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/castwright/questwright/compare/v0.33.0...v0.34.0) (2026-12-24)
+
+
+### Features
+
+* **game:** give the big bosses names of our own ([68106b9](https://github.com/castwright/questwright/commit/68106b92301a3810fe6a91e1f561808ed0dc91da))
+
 ## [0.33.0](https://github.com/castwright/questwright/compare/v0.32.0...v0.33.0) (2026-12-24)
 
 
