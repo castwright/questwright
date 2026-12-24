@@ -386,16 +386,12 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	plan, err := s.accts.PlanLink(ctx, sess.Account, ident)
-	switch {
-	case errors.Is(err, account.ErrAlreadyLinked):
+	if errors.Is(err, account.ErrAlreadyLinked) {
 		http.Redirect(w, r, st.Next, http.StatusSeeOther)
 		return
-	case errors.Is(err, account.ErrLinkedElsewhere):
-		s.message(w, http.StatusConflict, "Already someone else's",
-			"That "+st.Platform+" account is linked to another questwright account. Sign in with it and unlink it there first.")
-		return
-	case err != nil:
-		s.message(w, http.StatusInternalServerError, "Something broke", "Linking failed. Try again.")
+	}
+	if err != nil {
+		s.linkFailed(w, ident, err)
 		return
 	}
 	if len(plan.Retire) > 0 {
@@ -405,10 +401,31 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.link(ctx, &sess, plan); err != nil {
-		s.message(w, http.StatusConflict, "Couldn't link", err.Error())
+		s.linkFailed(w, plan.Identity, err)
 		return
 	}
 	http.Redirect(w, r, st.Next, http.StatusSeeOther)
+}
+
+// linkFailed tells the viewer why ident wasn't linked. What the store said goes
+// to the log.
+func (s *Service) linkFailed(w http.ResponseWriter, ident string, err error) {
+	platform, _, _ := strings.Cut(ident, "|")
+	switch {
+	case errors.Is(err, account.ErrLinkedElsewhere):
+		s.message(w, http.StatusConflict, "Already someone else's",
+			"That "+platform+" account is linked to another questwright account. Sign in with it and unlink it there first.")
+	case errors.Is(err, account.ErrAlreadyLinked):
+		s.message(w, http.StatusConflict, "Already linked", "That "+platform+" account is already linked to yours.")
+	case errors.Is(err, account.ErrStalePlan):
+		s.message(w, http.StatusConflict, "Couldn't link", "Things changed since this link was planned. Try again.")
+	case errors.Is(err, account.ErrHeroesUnread):
+		s.log.Error("login: link failed", "err", err)
+		s.message(w, http.StatusServiceUnavailable, "Couldn't link", "Couldn't check every world for heroes just now. Try again.")
+	default:
+		s.log.Error("login: link failed", "err", err)
+		s.message(w, http.StatusInternalServerError, "Something broke", "Linking failed. Try again.")
+	}
 }
 
 func (s *Service) link(ctx context.Context, sess *Session, plan account.LinkPlan) error {
@@ -436,9 +453,11 @@ func (s *Service) confirm(w http.ResponseWriter, r *http.Request) {
 			sess.Pending = nil
 			_ = s.save(r.Context(), sess)
 		} else if err := s.link(r.Context(), &sess, plan); err != nil {
-			sess.Pending = nil
-			_ = s.save(r.Context(), sess)
-			s.message(w, http.StatusConflict, "Couldn't link", err.Error())
+			if !errors.Is(err, account.ErrHeroesUnread) { // that one can be confirmed again
+				sess.Pending = nil
+				_ = s.save(r.Context(), sess)
+			}
+			s.linkFailed(w, plan.Identity, err)
 			return
 		}
 	}

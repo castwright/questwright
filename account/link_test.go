@@ -13,14 +13,15 @@ type fakeHeroes struct {
 	levels  map[string]map[string]int64
 	retired []string
 	reading func()       // called on every read
+	unread  error        // what reading says went wrong
 	retire  func() error // called on every Retire
 }
 
-func (f *fakeHeroes) Heroes(_ context.Context, key string) map[string]int64 {
+func (f *fakeHeroes) Heroes(_ context.Context, key string) (map[string]int64, error) {
 	if f.reading != nil {
 		f.reading()
 	}
-	return f.levels[key]
+	return f.levels[key], f.unread
 }
 
 func (f *fakeHeroes) Retire(_ context.Context, key string) error {
