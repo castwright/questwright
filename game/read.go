@@ -9,8 +9,8 @@ import (
 	"github.com/castwright/questwright/store"
 )
 
-// This file exposes a read-only projection of the game state for out-of-process
-// readers (the web dashboard). It deliberately lives in the idlerpg package so
+// This file exposes a read-only projection of the game state for readers
+// outside the package (the live API). It deliberately lives in the idlerpg package so
 // the Redis key schema (sheetKey/boardKey/classKey/itemField) stays in one place
 // — a consumer never reconstructs raw keys.
 
@@ -77,7 +77,7 @@ type QuestView struct {
 	Deadline int64    `json:"deadline"` // unix seconds the quest resolves ("time" quests)
 
 	// Map quests: the party's position, the two waypoints, the current leg, and
-	// the grid size — everything the dashboard needs to draw the journey.
+	// the grid size — everything the play page needs to draw the journey.
 	X       int `json:"x"`
 	Y       int `json:"y"`
 	X1      int `json:"x1"`
@@ -111,7 +111,7 @@ type Town struct {
 	Terrain string `json:"terrain"`
 }
 
-// WorldView is everything the dashboard needs to draw the world map: every placed
+// WorldView is everything the play page needs to draw the world map: every placed
 // player's position and the static towns.
 type WorldView struct {
 	Players []MapDot `json:"players"`

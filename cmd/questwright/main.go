@@ -1,5 +1,5 @@
 // Command questwright runs the game: every world in the config, each world's
-// dashboard at /w/<id>/, and /healthz.
+// play page at /w/<id>/, and /healthz.
 //
 //	questwright --config questwright.yaml
 //	questwright --config questwright.yaml --console default   # play a world from the terminal

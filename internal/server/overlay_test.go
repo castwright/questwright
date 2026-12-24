@@ -223,10 +223,11 @@ func TestPublicPagesKeepLinksPrivate(t *testing.T) {
 	if code, body := postTip(t, web, "default", "t1"); code != http.StatusOK || !strings.Contains(body, `"accepted":true`) {
 		t.Fatalf("tip: %d %s", code, body) // puts her in the feed
 	}
+	w.Game.Tick() // puts her on the map
 	id := game.HeroID(t.Context(), w.Store, "twitch|77")
 	for path, shows := range map[string]string{
-		"api/boards": id, "api/hall": id, "api/world": id, "api/hero/" + id: id,
-		"classic/": id, "classic/hall": id, "classic/map": "", "classic/p/" + id: "linda_tv",
+		"api/boards": id, "api/hall": id, "api/hero/" + id: `"name":"linda_tv"`,
+		"api/world": `"players":[{"key":"` + id + `"`,
 	} {
 		resp, err := http.Get(web.URL + "/w/default/" + path)
 		if err != nil {
@@ -244,14 +245,12 @@ func TestPublicPagesKeepLinksPrivate(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"api/hero/twitch%7C77", "classic/p/twitch%7C77"} {
-		resp, err := http.Get(web.URL + "/w/default/" + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusNotFound {
-			t.Errorf("%s: %d; want 404, or it confirms whose hero is whose", path, resp.StatusCode)
-		}
+	resp, err := http.Get(web.URL + "/w/default/api/hero/twitch%7C77")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a hero by raw key: %d; want 404, or it confirms whose hero is whose", resp.StatusCode)
 	}
 }

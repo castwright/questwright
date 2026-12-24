@@ -24,7 +24,6 @@ about it. Everything below happens on its own.
 - [Rebirth (prestige)](#rebirth-prestige)
 - [Leaderboards](#leaderboards)
 - [The play page](#the-play-page)
-- [The web dashboard](#the-web-dashboard)
 - [One character everywhere](#one-character-everywhere)
 - [Admin / Dungeon-Master controls](#admin--dungeon-master-controls)
 - [Running questwright](#running-questwright)
@@ -117,7 +116,7 @@ one-line summary (and your title).
 - **Companions.** Slay a boss and a beast may take to you — a wolf, dire boar,
   hawk, imp, or owlbear. Your companion fights at your side in every monster
   encounter, adding a small passive bonus to your attack and damage. `!rpg pet`
-  shows yours; it also rides on your dashboard page.
+  shows yours; it also shows on your hero sheet.
 - **PvP battles.** Leveling up pits you against a random online player, weighted by
   power, with a chance of a critical hit. Win and your clock speeds up; lose and it
   slows (and takes HP). This is automatic — it just happens on level-up.
@@ -137,7 +136,7 @@ one-line summary (and your title).
 - **Weather.** Each biome has its own sky, rotating every so often: **fog** makes
   blows harder to land there (-attack), a **storm** steadies your foes (+their
   attack), and **rain** or **snow** slow the road through it. `!rpg weather` shows
-  the sky everywhere; the dashboard map carries a legend.
+  the sky everywhere; the play page lists it under the map.
 - **Guilds.** `!rpg guild create <name>` founds a band of heroes for 500g; others
   `!rpg guild join <name>`. A guild's level is the sum of its members' levels, its
   vault is a shared purse (`!rpg guild deposit <gold>`), and whenever guildmates
@@ -169,11 +168,11 @@ one-line summary (and your title).
   guaranteed treasure — and the **Delver** feat. Get downed inside and you're dragged
   out, the delve lost.
   You stop wandering while underground. `!rpg dungeon` shows your progress, and it
-  appears on your dashboard page.
+  appears on your hero sheet.
 - **World events.** Now and then the whole realm shifts for a while: a **Blood
   Moon** (monsters prowl far more often), the **Harvest Festival** (every coin is
   worth half again), or a **Storm of Fate** (the gods meddle far more often).
-  Announced when it falls and when it passes; `!rpg info` and the dashboard show
+  Announced when it falls and when it passes; `!rpg info` and the play page show
   the active one and its time left.
 - **The wandering merchant.** Sometimes a passing trader finds you and gifts a
   purse of gold, a healing draught, or a shortcut toward your next level — a little
@@ -185,7 +184,7 @@ one-line summary (and your title).
 - **World bosses.** Rarely the whole realm is called to arms: a colossus —
   Bahamut, the Kraken Sovereign, Acererak — rises with a vast shared HP pool and
   a time limit. **Every** online idler automatically strikes it each tick, and the
-  dashboard shows a live HP bar. Bring it down before it departs and *all*
+  play page shows a live HP bar. Bring it down before it departs and *all*
   participants share the spoils (gold, a great leap toward the next level, a kill). The **top damage-dealer** also claims a champion's purse — so it pays to hit hard.
   Admins can summon one on demand with `!rpg raid`.
 - **Poison.** Some foes are venomous — will-o'-wisps, green hags, bog zombies,
@@ -193,7 +192,7 @@ one-line summary (and your title).
   a damage-over-time that saps a little HP each tick until it wears off — or until
   you heal to full (a quaffed draught, an inn rest, or a temple revive all purge
   it). It makes the swamp and forest genuinely dangerous. `!rpg sheet` flags it
-  (`HP 40/40☠️`), as does your dashboard page.
+  (`HP 40/40☠️`), as does your hero sheet on the play page.
 
 ## Loot, gear & power
 
@@ -246,18 +245,18 @@ Two long-term tracks build alongside your level:
   to your name — combat renown (the Brave → Slayer → Bloodied → Dragonslayer →
   Annihilator) and legend (the Seasoned → Veteran → Ascended → Mythic → Eternal).
   Your most prestigious earned title shows in your status, on the leaderboard, and
-  on your dashboard page. It's derived from your sheet — nothing to opt into.
+  on your hero sheet. It's derived from your sheet — nothing to opt into.
 - **Feats.** One-time achievements you cross exactly once — First Blood (first
   kill), Centurion (100 kills), Warlord (1000), Giant-Slayer (a boss falls),
   Treasure Hunter (a legendary), Deep Pockets (1000 gold). Each is announced the
-  moment you earn it; `!rpg feats` lists yours and they badge your dashboard page.
+  moment you earn it; `!rpg feats` lists yours and they show on your hero sheet.
 
 ## Rebirth (prestige)
 
 Reached level 50? `!rpg rebirth` lets you **ascend**: your level and leaderboard
 rank reset to 0, but you **keep** your gold, gear, kills, feats, and titles — and
 gain a **permanent +5% leveling speed** per rebirth (up to +50%), plus prestige
-stars (★) that ride by your name in channel and on the dashboard. It's a
+stars (★) that ride by your name in channel and on your hero sheet. It's a
 new-game-plus for the truly dedicated: give up your rank for a faster, stronger
 climb the next time around.
 
@@ -265,7 +264,7 @@ climb the next time around.
 
 The realm is a 500×500 map. Every online player wanders a step each tick (it's
 cosmetic — movement doesn't affect leveling, but it *does* decide your
-[biome](#combat--the-wilds)). The [dashboard map](#the-web-dashboard) draws
+[biome](#combat--the-wilds)). The [play page](#the-play-page)'s map draws
 everyone as a dot, with the towns and their terrain marked.
 
 Every so often the gods draft a party of online idlers onto a **quest**
@@ -275,11 +274,11 @@ Every so often the gods draft a party of online idlers onto a **quest**
   whole party's clock jumps forward.
 - **Hunt quest** — the party must *collectively slay a target number of monsters*
   before the timer runs out. Every monster any member fells counts toward the
-  shared total; `!rpg quest` and the dashboard show live progress. Reach it in
+  shared total; `!rpg quest` and the play page show live progress. Reach it in
   time to win; run out the clock and the hunt fails.
 - **Map quest** — the party *journeys* to two waypoints in sequence, moving a step
-  each tick. Reaching the end wins; the dashboard draws the route and the party's
-  moving position.
+  each tick. Reaching the end wins; the play page's map draws the route from
+  wherever the party is now.
 
 Either way it's a shared, fragile pact: if *any* quester talks, parts, quits, is
 kicked, or changes nick, the quest collapses and the **entire party** is shoved
@@ -295,8 +294,8 @@ someone to duel, trade with, or party up.
 
 
 `!rpg top` ranks by level. Add a category to rank differently:
-`!rpg top kills`, `!rpg top gold`, or `!rpg top duels`. The web dashboard shows
-the level leaderboard with titles, and a realm-wide stats overview.
+`!rpg top kills`, `!rpg top gold`, or `!rpg top duels`. The play page has
+the level leaderboard with titles, and all five boards in its Hall of Fame.
 
 ## The play page
 
@@ -322,18 +321,6 @@ the leaderboard. It updates live.
 It works on phones, stops moving if your system asks for reduced motion, and
 needs nothing installed. The sprites are placeholders, listed with their license
 in [`CREDITS.md`](../internal/play/static/sprites/CREDITS.md).
-
-## The web dashboard
-
-The old read-only pages moved to `/w/<id>/classic/` for one more release, then
-they're gone. Old links redirect there.
-
-- **Home** — realm stats, the leaderboard, the active quest and the feed.
-- **Map (`map`)** — every player, the towns and their biomes.
-- **Character (`p/<id>`)** — a hero's full page.
-- **Hall of Fame (`hall`)** — top by level, kills, gold, duel wins and rebirths.
-- **How to play (`help`)** — the full command reference (same source as
-  `!rpg help`).
 
 ## One character everywhere
 

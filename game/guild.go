@@ -46,7 +46,7 @@ type guildBook struct {
 	Guilds map[string]*guild `json:"guilds"`
 }
 
-// GuildView is the dashboard's read-only view of a guild.
+// GuildView is a read-only view of a guild.
 type GuildView struct {
 	Name    string `json:"name"`
 	Founder string `json:"founder"`
@@ -209,8 +209,8 @@ func ReadGuilds(ctx context.Context, store store.Store) ([]GuildView, error) {
 	return out, nil
 }
 
-// guildNameFor reads a player's guild name straight from the store — for the
-// dashboard, which has no Manager.
+// guildNameFor reads a player's guild name straight from the store, for
+// readers with no Manager.
 func guildNameFor(ctx context.Context, store store.Store, key string) string {
 	blob, err := store.GetStr(ctx, guildsKey())
 	if err != nil || blob == "" {

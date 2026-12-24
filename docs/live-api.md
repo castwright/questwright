@@ -22,7 +22,7 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 | `GET /api/bestiary` | Every species, how many have fallen realm-wide, and `seen` of `total`. A species nobody has slain has an empty `name`. |
 | `GET /api/world` | The map, who's online, the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
 
-A hero is the sheet the dashboard shows (`level`, `ttl`, `hp`, `items`, `location`, …) plus `online`.
+A hero is the sheet the play page shows (`level`, `ttl`, `hp`, `items`, `location`, …) plus `online`.
 `key` is an opaque ID: it stays the same across restarts, and it doesn't say which
 account a hero belongs to. `name` is the chat name of the account that first named
 the hero, whichever linked one they're using now.
