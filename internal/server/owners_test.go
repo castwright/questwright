@@ -498,3 +498,39 @@ func TestStreamerTokensDontGuessFromTabs(t *testing.T) {
 		t.Errorf("and their gate = %q", got)
 	}
 }
+
+// Someone in two chats is on both overlays, whichever list was read last.
+func TestViewerInTwoChatsIsOnBothOverlays(t *testing.T) {
+	n := mustNetwork(t)
+	defer n.Close()
+	ctx := t.Context()
+	ann, bob := signIn(t, n, "twitch|id-ann"), signIn(t, n, "twitch|id-bob")
+	must(t, n.AddWorld(ctx, slow("shared", theirs("ann"), theirs("bob"))))
+	web := httptest.NewServer(n.Handler())
+	defer web.Close()
+	annToken, err := n.NewStreamToken(ctx, "shared", ann)
+	must(t, err)
+	bobToken, err := n.NewStreamToken(ctx, "shared", bob)
+	must(t, err)
+	see := func(when string, atAnn, atBob int) {
+		t.Helper()
+		_, _, a := getOverlay(t, web, "shared", annToken)
+		_, _, b := getOverlay(t, web, "shared", bobToken)
+		if len(a) != atAnn || len(b) != atBob {
+			t.Errorf("%s: ann sees %d and bob sees %d; want %d and %d", when, len(a), len(b), atAnn, atBob)
+		}
+	}
+	tw := n.hub("tw")
+	tw.Deliver(line("ann", "fan", "!rpg"))
+	see("chats at ann", 1, 0)
+	list := func(c string) { tw.Presence(c).Present("", "fan", "id-fan", c) }
+	list("ann")
+	list("bob")
+	see("bob's list was last", 1, 1)
+	list("ann")
+	see("ann's list was last", 1, 1)
+	tw.Presence("ann").Absent("", "fan", "id-fan", presence.Part)
+	see("left ann", 0, 1)
+	tw.Presence("bob").Absent("", "fan", "id-fan", presence.Part)
+	see("left bob", 0, 0)
+}

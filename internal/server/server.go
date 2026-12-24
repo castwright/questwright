@@ -103,7 +103,7 @@ type Server struct {
 	people   *account.Manager   // knows whose platform identities are whose; see owners.go
 	accounts []*account.Manager // every account front end, all over the one global store
 	login    *login.Service     // nil without login configured
-	studio   *studio.Service    // nil with enrollment off
+	studio   *studio.Service    // nil without connections. It only serves /studio with enrollment on
 
 	heartbeat *presence.Heartbeat // open game tabs, across every world
 }
@@ -364,7 +364,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/login/", h)
 		mux.Handle("/logout", h)
 	}
-	if s.studio != nil {
+	if s.cfg.Network.on() {
 		h := s.studio.Handler()
 		mux.Handle("/studio", h)
 		mux.Handle("/studio/", h)
@@ -395,6 +395,9 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	wg.Go(func() { _ = s.heartbeat.Run(ctx) })
 	wg.Go(func() { s.followOwners(ctx) })
+	if s.studio != nil {
+		wg.Go(func() { s.studio.Run(ctx) })
+	}
 	for _, na := range s.adapters {
 		wg.Go(func() { s.supervise(ctx, na) })
 	}

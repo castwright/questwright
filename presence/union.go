@@ -119,6 +119,20 @@ func (u *Union) Where(network string) map[string]string {
 	return out
 }
 
+// In is every channel the sources have each person on network in, by
+// SharedNicks.Key.
+func (u *Union) In(network string) map[string][]string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	out := map[string][]string{}
+	for k, h := range u.held {
+		if h.network == network {
+			out[k] = slices.Compact(slices.Sorted(maps.Values(h.by)))
+		}
+	}
+	return out
+}
+
 // letGo takes source off the person under k and reports whether that was the
 // last one. Caller holds u.mu.
 func (u *Union) letGo(k, source string) bool {

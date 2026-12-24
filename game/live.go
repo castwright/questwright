@@ -1,6 +1,7 @@
 package game
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -72,14 +73,18 @@ func (m *Manager) Online() []string {
 	return out
 }
 
-// OnlineIn is Online for the heroes who are here through chat in one of the
-// channels in picks. An open game tab doesn't say whose viewer someone is: where
-// their news goes is a guess. So a hero with one counts only if inChat, which
-// gets their key, knows they're in one of those chats too.
-func (m *Manager) OnlineIn(in func(network, channel string) bool, inChat func(key string) bool) []string {
+// OnlineIn is Online for the heroes who are here through chat somewhere in picks.
+// It gets a person, by presence.SharedNicks.Key, and the last channel we saw them
+// in. An open game tab doesn't say whose viewer someone is: where their news goes
+// is a guess. So a hero with one counts only if inChat, which gets their key, knows
+// they're in one of the right chats too.
+func (m *Manager) OnlineIn(in func(who, network, channel string) bool, inChat func(key string) bool) []string {
+	m.mu.Lock()
+	online := maps.Clone(m.online)
+	m.mu.Unlock()
 	var out []string
-	for _, p := range m.entries() {
-		if p.web && inChat(p.key) || !p.web && in(p.network, p.channel) {
+	for who, p := range online {
+		if p.web && inChat(p.key) || !p.web && in(who, p.network, p.channel) {
 			out = append(out, p.key)
 		}
 	}

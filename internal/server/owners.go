@@ -266,10 +266,14 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 	if len(mine) == 0 {
 		return live.Streamer{}, false
 	}
+	among := func(network, channel string) bool {
+		key := bindingKey(network, channel)
+		return slices.ContainsFunc(mine, func(c worldChannel) bool { return c.key == key })
+	}
 	viewers := func() []string {
-		return w.Game.OnlineIn(func(network, channel string) bool {
-			key := bindingKey(network, channel)
-			return slices.ContainsFunc(mine, func(c worldChannel) bool { return c.key == key })
+		listed := w.listedIn(mine)
+		return w.Game.OnlineIn(func(who, network, channel string) bool {
+			return among(network, channel) || slices.ContainsFunc(listed[who], func(in string) bool { return among(network, in) })
 		}, func(hero string) bool { return w.inChatOn(ctx, hero, mine) })
 	}
 	return live.Streamer{

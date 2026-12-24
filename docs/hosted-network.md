@@ -156,7 +156,8 @@ works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
 [tips](live-api.md#tips) endpoints, and the page shows you both addresses.
 
 - In the shared world it only reaches **your** viewers. The overlay lists heroes in
-  your chats, and a tip helps one of them.
+  your chats, and a tip helps one of them. Someone who's in another streamer's
+  chat too is on both overlays.
 - You see it once. Making another replaces it.
 - It can show that two chat accounts are the same person, so treat it like a
   password and keep it off screen.
@@ -174,8 +175,8 @@ works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
   gave is deleted here and cancelled with the platform. A world of your own goes
   with its last channel, and so does your token.
 
-If the platform couldn't be reached, the page says so. You can always cancel access
-there yourself: [Twitch](https://www.twitch.tv/settings/connections),
+If the platform couldn't be reached, the page says so, and the server keeps trying for
+a day. You can always cancel access there yourself: [Twitch](https://www.twitch.tv/settings/connections),
 [Google](https://myaccount.google.com/permissions) or
 [Kick](https://kick.com/settings/connections). On Google that ends everything you've
 allowed this server to do, not just the channel.
