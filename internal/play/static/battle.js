@@ -115,7 +115,7 @@ export class Battle {
     }
     view.shadow(x, floor, 34);
     if (f.result === 'lost' && ended) view.figure('grave', Math.round(hx), floor, false, 0, 0);
-    else view.figure(`battle/${cls}`, Math.round(x), floor - cheer, fled > 0, mine && k > 0.3 && k < 0.75 ? 1 : 0, 0);
+    else view.fighter(cls, Math.round(x), floor - cheer, fled > 0, mine ? k : null, calm ? null : t);
     if (mine && ranged && k > 0.25 && k < 0.5) this.shot(g, cls, hx + 20, floor - 34, fx - 10, floor - foe.h * 0.45, (k - 0.25) / 0.25);
     g.restore();
 

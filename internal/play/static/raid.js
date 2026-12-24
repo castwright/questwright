@@ -60,9 +60,9 @@ export class Raid {
     const wide = Math.min(170, w * 0.62);
     this.party.map((p, i) => ({ p, i, x: 24 + (i % 3) * (wide / 3) + (i > 2 ? wide / 6 : 0), y: floor + (i > 2 ? -22 : 4) })).sort((a, b) => a.y - b.y).forEach(({ p, i, x: px, y: py }) => {
       const mine = busy && n === i, go = mine ? Math.sin(k * Math.PI) * Math.max(10, Math.min(60, fx - foe.w * 0.4 - px)) : 0;
-      const hop = this.done && f.won && ended && !calm && Math.floor(t * 4 + i * 0.7) % 2 ? 4 : 0, cls = sprites.get(`battle/${p.cls}`) ? p.cls : 'adventurer';
+      const hop = this.done && f.won && ended && !calm && Math.floor(t * 4 + i * 0.7) % 2 ? 4 : 0;
       view.shadow(px + go, py, 32);
-      view.figure(`battle/${cls}`, Math.round(px + go), py - hop, false, mine && k > 0.3 && k < 0.8 ? 1 : 0, 0);
+      view.fighter(p.cls, Math.round(px + go), py - hop, false, mine ? k : null, calm ? null : t + i * 0.3);
     });
     g.restore();
 

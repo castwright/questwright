@@ -20,6 +20,7 @@ import (
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/pack"
 	"github.com/castwright/questwright/internal/play"
 	"github.com/castwright/questwright/internal/publicapi"
 	"github.com/castwright/questwright/internal/studio"
@@ -44,6 +45,7 @@ type World struct {
 	watch    *watch             // stream state for the heartbeat; nil in classic worlds
 	live     *live.API          // the world's JSON + SSE API
 	handler  http.Handler       // everything under /w/<id>/
+	sprites  *pack.Pack         // what its heroes look like in fights; nil for the built-in art
 
 	streamToken string            // for stream overlays and tips; empty turns them off
 	netPlatform map[string]string // network → adapter type
@@ -264,6 +266,12 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 	if w.watch != nil {
 		lc.Enlist = w.enlist
 	}
+	if wc.SpritePack != "" {
+		var err error
+		if w.sprites, err = pack.Load(wc.SpritePack, heroLooks()); err != nil {
+			log.Error("sprite pack skipped: heroes keep the built-in art", "world", w.ID, "pack", wc.SpritePack, "err", err)
+		}
+	}
 	w.live = live.New(lc)
 	w.handler = w.pages()
 	return w, nil
@@ -329,7 +337,18 @@ func (w *World) pages() http.Handler {
 		play.Handler(w.platforms()...).ServeHTTP(rw, r) // which players to allow changes with its channels
 	})))
 	mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
+	mux.Handle(prefix+"/pack/", http.StripPrefix(prefix+"/pack", w.sprites.Handler()))
 	return mux
+}
+
+// heroLooks are the avatars a sprite pack can have: one a class, and one for
+// anybody without.
+func heroLooks() []string {
+	looks := []string{"adventurer"}
+	for _, c := range game.Classes() {
+		looks = append(looks, c.Name)
+	}
+	return looks
 }
 
 // serveWorld finds the world a request is for. It's looked up every time,

@@ -71,6 +71,9 @@ worlds:
     #   strict: true      # Twitch viewers need the tab AND a spot in chat (needs a Twitch channel)
     # Lets your stream overlay ask who's online and which chatters they are.
     # stream_token_env: QUESTWRIGHT_STREAM_TOKEN   # `openssl rand -hex 32`
+    # What heroes look like in the play page's fights: a folder with a Spritewright
+    # sprite pack. The same one you put in Spritewright's packs/ folder works.
+    # sprite_pack: packs/questwright
     # The channels this world plays in. A channel belongs to one world.
     # channels:
     #   - network: libera

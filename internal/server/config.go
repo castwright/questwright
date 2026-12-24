@@ -145,6 +145,9 @@ type WorldConfig struct {
 	// StreamTokenEnv names the variable holding this world's stream token,
 	// which the streamer's own tools (an overlay) sign their requests with.
 	StreamTokenEnv string `yaml:"stream_token_env"`
+	// SpritePack is a folder with a Spritewright sprite pack: what this world's
+	// heroes look like in the play page's fights. Empty is the built-in art.
+	SpritePack string `yaml:"sprite_pack"`
 	// Channels this world plays in. A channel belongs to one world only.
 	Channels []ChannelBinding `yaml:"channels"`
 	// Admins may use the Dungeon Master commands in this world.

@@ -2,7 +2,7 @@ import { get, post, login, stream } from './api.js';
 import { el, $, dur, ago } from './dom.js';
 import { Heartbeat } from './heartbeat.js';
 import { Watch } from './player.js';
-import { loadSprites } from './sprites.js';
+import { loadPack, loadSprites } from './sprites.js';
 import { TopDown } from './topdown.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
@@ -105,7 +105,9 @@ function drawScene() {
 }
 
 async function setupScene() {
-  const sprites = await loadSprites();
+  const [sprites, pack] = await Promise.all([loadSprites(), loadPack().catch((e) => { console.warn(e); return null; })]);
+  sprites.pack = pack;
+  if (pack) $('credit').replaceChildren(`Heroes in fights: ${pack.name} by ${pack.author}, ${pack.license}. `, pack.homepage ? el('a', { href: pack.homepage, rel: 'noopener noreferrer' }, 'Where it came from') : '');
   scene = new TopDown($('scene'), sprites, state.world.map);
   scene.onchange = fightsChanged;
   raidButton();
