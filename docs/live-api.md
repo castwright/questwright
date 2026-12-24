@@ -73,11 +73,11 @@ One `delve` per room, once it's settled:
 
 ```json
 {"key": "9f2c…", "name": "maplewick", "dungeon": "the Sunken Crypt", "room": "chest",
- "left": 3, "gold": 41, "hp": 60, "max_hp": 96}
+ "left": 3, "rooms": 6, "gold": 41, "hp": 60, "max_hp": 96}
 ```
 
 - `room` is `found` (they've just come across the dungeon), `foe`, `chest`, `trap` or `lord` — the last one.
-- `left` is how many rooms are still ahead.
+- `left` is how many rooms are still ahead, `rooms` how many there were to start with.
 - `gold` is what was lying there, `damage` is what a trap did, `foe` is who they met. The `fight` itself comes just before.
 - `end` is there once it's over: `cleared` or `lost` (felled, and dragged out).
 
@@ -92,7 +92,10 @@ And one `town` when someone gets something done — not for asking the price:
 - `did` is `rest`, `buy`, `enchant`, `bless` or `revive`.
 - `item` is a slot, `potion` or `mount`.
 
-Neither is kept for resume.
+Neither is kept for resume. Anyone who's underground also has `dungeon`, `rooms`
+(still ahead) and `rooms_total` wherever online heroes are listed, so a page that
+loads halfway through a delve can pick it up. A delve already under way when you
+update from a version without `rooms_total` counts from the rooms it had left.
 
 **Resume.** Public events carry an `id`. A browser's `EventSource` sends
 `Last-Event-ID` on reconnect and gets what it missed from the last 256 public

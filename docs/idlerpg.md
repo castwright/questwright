@@ -360,9 +360,11 @@ the leaderboard. It updates live.
   They follow the same rules as the `!rpg` commands, and chat doesn't hear
   about it.
 - **Fights play out as battles.** Crossed swords over someone else mean there's
-  one to watch. Dungeon rooms, stops in town and world bosses get a scene of
-  their own too. The page only acts out what already happened — watching or not
-  changes nothing.
+  one to watch. Stops in town and world bosses get a scene of their own too. The
+  page only acts out what already happened — watching or not changes nothing.
+- **Dungeons have a map.** Once your hero goes in, the view stays in there with
+  them: rooms and corridors, dark until they reach them, with the lord's hall
+  last. The small map in the corner says how far there is to go.
 
 It works on phones, stops moving if your system asks for reduced motion, and
 needs nothing installed. The sprites are placeholders, listed with their license

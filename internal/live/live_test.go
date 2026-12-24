@@ -613,7 +613,7 @@ func TestStreamPlaces(t *testing.T) {
 		want string
 	}{
 		{game.Event{Kind: game.EventDelve, Delve: &game.Delve{Dungeon: "the Test Cellar", Room: game.RoomChest, Left: 2, Gold: 40, HP: 9, MaxHP: 10}},
-			`"dungeon":"the Test Cellar","room":"chest","left":2,"gold":40,"hp":9,"max_hp":10}`},
+			`"dungeon":"the Test Cellar","room":"chest","left":2,"rooms":0,"gold":40,"hp":9,"max_hp":10}`},
 		{game.Event{Kind: game.EventTown, Visit: &game.Visit{Town: "Idlecrest", Service: "inn", Did: game.DidRest}},
 			`"town":"Idlecrest","service":"inn","did":"rest"}`},
 	} {
