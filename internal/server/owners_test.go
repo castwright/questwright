@@ -177,7 +177,6 @@ func TestOwnershipFollowsTheIdentity(t *testing.T) {
 	if got := n.Holder(ctx, "twitch|id-ann"); got != other {
 		t.Fatalf("after a merge, ann's channel belongs to %q; want %q", got, other)
 	}
-	n.RefreshOwners(ctx)
 	for _, ch := range []string{"ann", "ann2"} {
 		if c, _ := n.Channel("tw", ch); c.Owner != other {
 			t.Errorf("%s's owner = %q; want %q", ch, c.Owner, other)
@@ -196,6 +195,9 @@ func TestOwnershipFollowsTheIdentity(t *testing.T) {
 	unlink(n, "ann")
 	if got := n.Holder(ctx, "twitch|id-ann"); got == other {
 		t.Fatal("the old account still holds an identity that left it")
+	}
+	if c, _ := n.Channel("tw", "ann"); c.Owner == other {
+		t.Error("the game still counts the channel as the old account's stream")
 	}
 	if _, body, heroes := getOverlay(t, web, "shared", token); len(heroes) != 1 || heroes[0].Name != "ann2fan" {
 		t.Errorf("overlay after ann's identity left = %s; want just ann2fan", body)

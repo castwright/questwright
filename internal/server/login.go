@@ -35,6 +35,7 @@ func (s *Server) newAccounts() *account.Manager {
 // leftAccount is an identity having been unlinked from acct: whatever is open
 // for it in any world has to check again whose it is.
 func (s *Server) leftAccount(acct string) {
+	s.RefreshOwners(context.Background())
 	for _, w := range s.topo.Load().worlds {
 		w.calls.do(func() {
 			w.Game.Recheck(acct)

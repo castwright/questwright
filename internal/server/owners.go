@@ -29,8 +29,9 @@ import (
 // the same way, through its founder.
 //
 // The game asks whose stream a channel is far too often to look it up each time,
-// so a binding remembers the last answer. followOwners keeps those fresh, and
-// anything that decides what someone may see or do looks it up itself.
+// so a binding remembers the last answer. leftAccount looks again as soon as an
+// identity leaves an account or two are merged, followOwners does every so often
+// in case one was missed, and anything that decides what someone may see or do looks it up itself.
 
 // ownersEvery is how often remembered owners are looked up again.
 const ownersEvery = time.Minute
@@ -53,8 +54,9 @@ func (s *Server) Holder(ctx context.Context, ident string) string {
 	if !ok || id == "" || !account.IsPlatform(platform) {
 		return ""
 	}
-	acct := s.people.Current(ctx, s.people.Resolve(platform, id, ""))
-	if !slices.Contains(s.people.Identities(ctx, acct), ident) {
+	// Not Resolve: that gives an identity an account to play on, and this only asks.
+	acct, ok := s.people.SessionAccount(ctx, "", ident)
+	if !ok || !slices.Contains(s.people.Identities(ctx, acct), ident) {
 		return ""
 	}
 	return acct
