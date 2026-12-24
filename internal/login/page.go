@@ -18,7 +18,7 @@ var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"titl
 <title>questwright — sign in</title><style>` + style + `</style>
 {{if not .SignedIn}}
 <h1>Sign in to play</h1>
-<p>Use the account you watch on. Your hero follows you to every stream that runs questwright.</p>
+<p>Use the account you watch on. You have one hero in each world on this server, the same one in chat and in the game.</p>
 <p>{{range .Platforms}}<a class="btn" href="/login/{{.}}">{{title .}}</a>{{end}}</p>
 {{else}}
 <h1>Signed in as {{.Display}}</h1>
