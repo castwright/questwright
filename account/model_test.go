@@ -19,7 +19,8 @@ type model struct {
 	h     *fakeHeroes
 	rng   *rand.Rand
 	group map[string]int
-	names map[string]int // password account → its group, deadName once it's merged away
+	names map[string]int    // password account → its group, deadName once it's merged away
+	kept  map[string]string // the last key each identity had to itself, unless others have it now
 	next  int
 	codes []*modelCode
 	log   []string
@@ -107,6 +108,9 @@ func (w *model) step() (moved []string, err error) {
 		w.logf("%s unlinks from %s", x, from)
 		if len(w.mates(x)) > 1 || hasPassword {
 			w.split(x, w.fresh())
+			if home, on := w.kept[x], resolve(w.m, x); home != "" && home != from && on != home {
+				return nil, fmt.Errorf("%s is on %s, but %s was theirs alone", x, on, home)
+			}
 			return []string{x}, nil
 		}
 	case 4:
@@ -181,7 +185,7 @@ func TestAccountsMatchTheModel(t *testing.T) {
 	}
 	for seed := range int64(runs) {
 		m, _, h := newPlatformMgr()
-		w := &model{m: m, pw: string(pw), h: h, rng: rand.New(rand.NewSource(seed)), group: map[string]int{}, names: map[string]int{}}
+		w := &model{m: m, pw: string(pw), h: h, rng: rand.New(rand.NewSource(seed)), group: map[string]int{}, names: map[string]int{}, kept: map[string]string{}}
 		for _, id := range modelIDs {
 			w.group[id] = w.fresh()
 		}
@@ -194,9 +198,25 @@ func TestAccountsMatchTheModel(t *testing.T) {
 			if err == nil {
 				err = w.check(was, moved)
 			}
+			w.keep()
 			if err != nil {
 				t.Fatalf("seed %d: %v\n  %s", seed, err, strings.Join(w.log, "\n  "))
 			}
+		}
+	}
+}
+
+// keep notes who has a key to themselves now. Nobody else has any claim to it.
+func (w *model) keep() {
+	for _, id := range modelIDs {
+		on := resolve(w.m, id)
+		for other, key := range w.kept {
+			if other != id && key == on {
+				delete(w.kept, other)
+			}
+		}
+		if _, hasPassword := w.names[on]; !hasPassword && len(w.mates(id)) == 1 {
+			w.kept[id] = on
 		}
 	}
 }
