@@ -229,7 +229,7 @@ func (s *Server) supervise(ctx context.Context, na namedAdapter) {
 			return
 		}
 		if asked {
-			log.Info("adapter restarting: its channels changed")
+			log.Info("adapter restarting: its channels or its bot account changed")
 			continue
 		}
 		if err == nil {
@@ -243,6 +243,9 @@ func (s *Server) supervise(ctx context.Context, na namedAdapter) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-na.restart: // what it was missing may be here now
+			delay = s.restartBase
+			continue
 		case <-time.After(delay):
 		}
 		delay = nextBackoff(delay, s.restartMax)

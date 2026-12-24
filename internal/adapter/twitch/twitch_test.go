@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -44,6 +45,8 @@ type fakeTwitch struct {
 	deleted  []string // subscription IDs
 	usersOK  bool     // GET /users works
 	revoked  map[string]bool
+	made     map[string]string // session, type and broadcaster → subscription ID
+	closed   map[string]bool   // broadcaster ID → its chat takes a grant it hasn't given
 }
 
 var identities = map[string]identity{
@@ -54,7 +57,8 @@ var identities = map[string]identity{
 }
 
 func newFakeTwitch(t *testing.T) *fakeTwitch {
-	f := &fakeTwitch{t: t, sessions: map[string]*websocket.Conn{}, owner: map[string]string{}, usersOK: true, revoked: map[string]bool{}}
+	f := &fakeTwitch{t: t, sessions: map[string]*websocket.Conn{}, owner: map[string]string{}, usersOK: true, revoked: map[string]bool{},
+		made: map[string]string{}, closed: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth2/validate", func(w http.ResponseWriter, r *http.Request) {
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "OAuth ")
@@ -126,18 +130,34 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		who := body.Condition["broadcaster_user_id"]
+		key := body.Transport.SessionID + " " + body.Type + " " + who
 		f.mu.Lock()
+		status := 0
+		switch {
+		case f.made[key] != "":
+			status = http.StatusConflict
+		case body.Type == "channel.chat.message" && f.closed[who]:
+			status = http.StatusForbidden
+		}
+		if status != 0 {
+			f.mu.Unlock()
+			w.WriteHeader(status)
+			return
+		}
+		f.made[key] = body.Type + "/" + who
 		f.subs = append(f.subs, body.Type+"@"+tok)
 		f.owner[body.Transport.SessionID] = tok
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
-		if who := body.Condition["broadcaster_user_id"]; who != "100" { // Twitch always answers with an ID; the first channel checks we cope without
+		if who != "100" { // Twitch always answers with an ID; the first channel checks we cope without
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": body.Type + "/" + who}}})
 		}
 	})
 	mux.HandleFunc("DELETE /helix/eventsub/subscriptions", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.deleted = append(f.deleted, r.URL.Query().Get("id"))
+		maps.DeleteFunc(f.made, func(_, id string) bool { return id == r.URL.Query().Get("id") })
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})

@@ -419,11 +419,25 @@ func (s *Server) nudge(cs ...ChannelSpec) {
 				r.Rebind(c.Channel)
 				continue
 			}
-			select {
-			case na.restart <- struct{}{}:
-			default: // one's already due, and it'll see this change too
-			}
+			na.askRestart()
 		}
+	}
+}
+
+// restartAdapter gives an adapter a fresh run, for a change to more than its
+// channels.
+func (s *Server) restartAdapter(name string) {
+	for _, na := range s.adapters {
+		if na.name == name {
+			na.askRestart()
+		}
+	}
+}
+
+func (na namedAdapter) askRestart() {
+	select {
+	case na.restart <- struct{}{}:
+	default: // one's already due, and it'll see this change too
 	}
 }
 

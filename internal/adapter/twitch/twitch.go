@@ -145,7 +145,7 @@ type channel struct {
 	stop    context.CancelFunc // ends events
 	events  sync.WaitGroup     // reading its events and chatters
 	inChat  bool               // subscribed on the chat session
-	chatSub []string           // those subscriptions' IDs
+	chatSub map[string]string  // event type → that subscription's ID
 
 	mu      sync.Mutex
 	liveSet time.Time // when an event last said whether it's live
@@ -285,10 +285,9 @@ func (r *connection) loop(ctx context.Context) {
 		bound := logins(r.hub.Channels())
 		var in []string
 		for _, l := range todo {
-			if c := r.a.channel(l); c != nil {
-				r.leave(ctx, c)
-			}
-			if slices.Contains(bound, l) && !slices.Contains(in, l) {
+			if !slices.Contains(bound, l) {
+				r.leave(ctx, r.a.channel(l))
+			} else if !slices.Contains(in, l) {
 				in = append(in, l)
 			}
 		}
@@ -304,13 +303,20 @@ func (r *connection) loop(ctx context.Context) {
 	}
 }
 
-// join starts the channels with these logins. If it fails, none started.
+// join starts the channels with these logins, or starts them over if we're in
+// them already. If it fails, nothing changed.
 func (r *connection) join(ctx context.Context, logins []string) error {
 	found, bad, err := r.botAPI.knownUsers(ctx, logins)
 	if err != nil {
 		return fmt.Errorf("looking up channels: %w", err)
 	}
 	for _, l := range logins {
+		old := r.a.channel(l)
+		if old != nil && found[l].ID == old.id {
+			r.startOver(ctx, old)
+			continue
+		}
+		r.leave(ctx, old) // someone else has the name now, or nobody
 		if slices.Contains(bad, l) {
 			r.a.log.Warn("Twitch says that can't be a channel's name; skipping it", "channel", l)
 			continue
@@ -320,9 +326,7 @@ func (r *connection) join(ctx context.Context, logins []string) error {
 			r.a.log.Warn("no Twitch channel by that name; skipping it", "channel", l)
 			continue
 		}
-		c := &channel{login: l, id: u.ID}
-		cctx, stop := context.WithCancel(ctx)
-		c.stop = stop
+		c := &channel{login: l, id: u.ID, chatSub: map[string]string{}}
 		r.a.mu.Lock()
 		r.a.chans[l] = c
 		r.a.mu.Unlock()
@@ -331,7 +335,7 @@ func (r *connection) join(ctx context.Context, logins []string) error {
 		} else if r.chatID.Load() != nil {
 			r.joinChat(ctx, c)
 		}
-		c.events.Go(func() { r.followEvents(cctx, c) })
+		r.startEvents(ctx, c)
 	}
 	select {
 	case r.lookLive <- struct{}{}:
@@ -340,9 +344,30 @@ func (r *connection) join(ctx context.Context, logins []string) error {
 	return nil
 }
 
+func (r *connection) startEvents(ctx context.Context, c *channel) {
+	ctx, c.stop = context.WithCancel(ctx)
+	c.events.Go(func() { r.followEvents(ctx, c) })
+}
+
+// startOver puts a channel we're in on its current grant. Chat is read on the
+// bot's sign-in, so what's coming in keeps coming in, and only what we couldn't
+// subscribe to before is new.
+func (r *connection) startOver(ctx context.Context, c *channel) {
+	c.stop()
+	c.events.Wait()
+	if r.chatID.Load() != nil {
+		c.inChat = false
+		r.joinChat(ctx, c)
+	}
+	r.startEvents(ctx, c)
+}
+
 // leave stops one channel, and the chat session with the last one: Twitch
-// hangs up on a session with nothing to say.
+// hangs up on a session with nothing to say. nil is a channel we aren't in.
 func (r *connection) leave(ctx context.Context, c *channel) {
+	if c == nil {
+		return
+	}
 	r.a.mu.Lock()
 	delete(r.a.chans, c.login)
 	last := len(r.a.chans) == 0
@@ -396,7 +421,8 @@ func (r *connection) startChat(ctx context.Context) {
 	r.stopChat = func() { cancel(); <-done }
 }
 
-// joinChat subscribes the chat session to one channel.
+// joinChat subscribes the chat session to one channel. What it's subscribed to
+// already stays as it is: Twitch won't make a second one on the same session.
 func (r *connection) joinChat(ctx context.Context, c *channel) {
 	if c.inChat {
 		return
@@ -409,7 +435,7 @@ func (r *connection) joinChat(ctx context.Context, c *channel) {
 			id, err = r.botAPI.subscribe(ctx, typ, "1", cond, *now)
 		}
 		if id != "" {
-			c.chatSub = append(c.chatSub, id)
+			c.chatSub[typ] = id
 		}
 		return err
 	}
