@@ -62,7 +62,7 @@ spec:
         - name: questwright
           # The release this base is from. Releases bump it, so moving your
           # overlay's `?ref=` moves the image too.
-          image: ghcr.io/castwright/questwright:0.35.0 # x-release-please-version
+          image: ghcr.io/castwright/questwright:0.36.0 # x-release-please-version
           ports:
             - name: http
               containerPort: 8080

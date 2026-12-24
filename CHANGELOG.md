@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/castwright/questwright/compare/v0.35.0...v0.36.0) (2026-12-24)
+
+
+### Features
+
+* **play:** draw dungeon rooms and town visits ([3100a39](https://github.com/castwright/questwright/commit/3100a39692195be145554ad008194f38f1217535))
+
 ## [0.35.0](https://github.com/castwright/questwright/compare/v0.34.0...v0.35.0) (2026-12-24)
 
 
