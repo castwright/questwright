@@ -807,12 +807,18 @@ func (m *Manager) dropHero(key string) {
 
 // HeroLevel is the level of the hero under key, and whether there is one.
 func (m *Manager) HeroLevel(key string) (int64, bool) {
-	sheet, err := m.store.HGetAll(context.Background(), sheetKey(key))
-	if err != nil {
-		return 0, false
-	}
-	lvl, ok := sheet["level"]
+	lvl, ok, _ := ReadHeroLevel(context.Background(), m.store, key)
 	return lvl, ok
+}
+
+// ReadHeroLevel is HeroLevel for a world that isn't running, from its store.
+func ReadHeroLevel(ctx context.Context, st store.Store, key string) (level int64, ok bool, err error) {
+	sheet, err := st.HGetAll(ctx, sheetKey(key))
+	if err != nil {
+		return 0, false, err
+	}
+	level, ok = sheet["level"]
+	return level, ok, nil
 }
 
 // wipeAll erases every character and clears the active quest. Returns the count.
@@ -922,8 +928,12 @@ var absentQuestReason = map[presence.AbsentReason]string{
 
 // Absent takes a player offline. The ruleset decides what leaving costs: in
 // classic, part, quit and kick add a penalty and break any quest the player was
-// on, and a timeout just stops progress.
+// on, and a timeout just stops progress. In a world several streamers share, a
+// part or a kick is free while the hero is still here on another network.
 func (m *Manager) Absent(network, nick, account string, reason presence.AbsentReason) {
+	if m.streams != nil && (reason == presence.Part || reason == presence.Kick) && m.inAnotherChat(network, nick, account) {
+		reason = presence.Timeout
+	}
 	delta, fails := m.rules.OnAbsent(m.heroFor(network, nick, account), reason)
 	m.penalizeOnline(network, nick, account, delta) // only bites if they were online
 	if fails {
@@ -940,10 +950,29 @@ func (m *Manager) Absent(network, nick, account string, reason presence.AbsentRe
 	}
 }
 
+// inAnotherChat reports whether this person's hero is also online through
+// another chat identity.
+func (m *Manager) inAnotherChat(network, nick, account string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.shared.Key(network, nick, account)
+	p, ok := m.online[entry]
+	if !ok {
+		return false
+	}
+	for e, o := range m.online {
+		if e != entry && o.key == p.key && !o.web {
+			return true
+		}
+	}
+	return false
+}
+
 // LeaveChannel is the world no longer playing in a channel. Whoever was online
 // there goes offline, whatever the ruleset charges for leaving: they didn't. A
-// hero with the game open stays, with nowhere to be announced.
-func (m *Manager) LeaveChannel(network, channel string) {
+// hero with the game open stays, with nowhere to be announced. So does anyone in
+// elsewhere, which is the channel they're still in, by presence.SharedNicks.Key.
+func (m *Manager) LeaveChannel(network, channel string, elsewhere map[string]string) {
 	var gone []string
 	m.mu.Lock()
 	for entry, p := range m.online {
@@ -951,6 +980,9 @@ func (m *Manager) LeaveChannel(network, channel string) {
 		case p.network != network || !strings.EqualFold(p.channel, channel):
 		case p.web:
 			p.network, p.channel = "", ""
+			m.online[entry] = p
+		case elsewhere[entry] != "":
+			p.channel = elsewhere[entry]
 			m.online[entry] = p
 		default:
 			delete(m.online, entry)

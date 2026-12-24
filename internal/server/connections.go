@@ -65,7 +65,7 @@ func (s *Server) setupConnections() error {
 func (s *Server) grant(ctx context.Context, adapter, key string) (oauth2.TokenSource, error) {
 	p, ok := s.providers[adapter]
 	if !ok || s.vault == nil {
-		return nil, fmt.Errorf("adapter %s: no OAuth provider configured under connections.providers", adapter)
+		return nil, fmt.Errorf("adapter %s: no OAuth provider configured under connections.providers: %w", adapter, connections.ErrReconnect)
 	}
 	cfg := &oauth2.Config{
 		ClientID: p.ClientID, ClientSecret: p.ClientSecret,
@@ -79,7 +79,8 @@ func (h *hub) BotGrant(ctx context.Context) (oauth2.TokenSource, error) {
 }
 
 // ChannelGrant prefers the channel's own grant. A config world may still have
-// one from when a grant was for the whole world.
+// one from when a grant was for the whole world, which counts unless this
+// channel's was deleted since.
 func (h *hub) ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSource, error) {
 	b := h.binding(channel)
 	if b == nil {
@@ -87,8 +88,16 @@ func (h *hub) ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSou
 	}
 	key := connections.ChannelKey(h.name, channel)
 	if b.w.fixed && h.s.vault != nil {
-		if _, ok, err := h.s.vault.Get(ctx, key); err == nil && !ok {
-			key = connections.WorldKey(b.w.ID, h.name)
+		if _, ok, err := h.s.vault.Get(ctx, key); err != nil {
+			return nil, err
+		} else if !ok {
+			gone, err := h.s.vault.Withdrawn(ctx, key)
+			if err != nil {
+				return nil, err
+			}
+			if !gone {
+				key = connections.WorldKey(b.w.ID, h.name)
+			}
 		}
 	}
 	return h.s.grant(ctx, h.name, key)

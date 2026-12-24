@@ -42,8 +42,28 @@ func (w *World) listSink(channelKey string) presence.Sink {
 	return w.present.From("list:" + channelKey)
 }
 
+// leavingSink tells chat activity when a list says someone left, so having
+// spoken in a channel doesn't keep them in it. It's for worlds whose channels
+// can change: in the config's, leaving any channel is leaving the world.
+type leavingSink struct {
+	presence.Sink
+	a       *presence.Activity
+	channel string
+}
+
+func (s leavingSink) Absent(network, nick, account string, reason presence.AbsentReason) {
+	switch reason {
+	case presence.Part, presence.Kick:
+		s.a.Left(network, nick, account, s.channel)
+	case presence.Quit:
+		s.a.Left(network, nick, account, "")
+	}
+	s.Sink.Absent(network, nick, account, reason)
+}
+
 // leaveChannel forgets whatever w knew from b, which is no longer bound.
-// Whoever was only here through it goes offline.
+// Whoever was only here through it goes offline. Anyone another of its channels
+// still has, in chat or on its list, stays.
 func (w *World) leaveChannel(b *binding) {
 	if w.watch != nil {
 		w.watch.forget(b.key)
@@ -52,7 +72,9 @@ func (w *World) leaveChannel(b *binding) {
 		w.activity.Forget(b.network, b.channel)
 	}
 	w.present.Release("list:" + b.key)
-	w.Game.LeaveChannel(b.network, b.channel) // anyone who got in by a command, not a source
+	// The game only knows the last channel it saw someone in, so say who's still
+	// in another. That leaves the ones who got in by a command, not a source.
+	w.Game.LeaveChannel(b.network, b.channel, w.present.Where(b.network))
 }
 
 // watch is what a stream world knows about being watched: which of its

@@ -186,7 +186,9 @@ one-line summary (and your title).
   a time limit. **Every** online idler automatically strikes it each tick, and the
   play page shows a live HP bar. Bring it down before it departs and *all*
   participants share the spoils (gold, a great leap toward the next level, a kill). The **top damage-dealer** also claims a champion's purse — so it pays to hit hard.
-  Admins can summon one on demand with `!rpg raid`.
+  Admins can summon one on demand with `!rpg raid`. When several streamers share a
+  world the boss is still everyone's — a raid on one of them needs one of their own
+  viewers around to raise it, then the whole world fights and shares the spoils.
 - **Poison.** Some foes are venomous — will-o'-wisps, green hags, bog zombies,
   sahuagin, wyverns, manticores. When one draws blood it leaves you **poisoned**,
   a damage-over-time that saps a little HP each tick until it wears off — or until

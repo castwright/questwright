@@ -559,6 +559,64 @@ func TestGrantsPerChannel(t *testing.T) {
 	if got := grant("somestreamer"); got != "newer" {
 		t.Errorf("reconnected = %q", got)
 	}
+	// Deleting it doesn't dig up the old one, which another channel may be on.
+	must(t, srv.DeleteChannelGrant(ctx, "tw", "SomeStreamer"))
+	if got := grant("somestreamer"); !strings.Contains(got, "needs reconnecting") {
+		t.Errorf("deleted, with an old per-world grant behind it = %q", got)
+	}
+	if _, ok, _ := srv.vault.Get(ctx, connections.WorldKey("default", "tw")); !ok {
+		t.Error("the world's other channels lost the old grant")
+	}
+	must(t, srv.PutChannelGrant(ctx, "tw", "somestreamer", fresh("again")))
+	if got := grant("somestreamer"); got != "again" {
+		t.Errorf("connected again = %q", got)
+	}
+}
+
+func TestChannelNames(t *testing.T) {
+	s := &Server{platforms: map[string]string{"tw": "twitch", "k": "kick", "yt": "youtube", "dc": "discord", "net": "irc"}}
+	for _, c := range []struct {
+		network, channel string
+		ok               bool
+	}{
+		{"tw", "Some_Streamer1", true}, {"tw", "bad!name", false}, {"tw", "#ann", false}, {"tw", "a-b", false},
+		{"tw", strings.Repeat("a", 25), true}, {"tw", strings.Repeat("a", 26), false},
+		{"k", "some-streamer_1", true}, {"k", "a/b", false}, {"k", "a?b", false},
+		{"yt", "UCabcdefghijklmnopqrstu-", true}, {"yt", "@handle", false}, {"yt", "UCshort", false},
+		{"dc", "123456789012345678", true}, {"dc", "general", false},
+		{"net", "#ann", true}, {"net", "&local", true}, {"net", "+modeless", true}, {"net", "!12345safe", true},
+		{"net", "0", false}, {"net", "ann", false}, {"net", "#", false}, {"net", "#a:b", false}, {"net", "#a\aQUIT", false},
+	} {
+		if err := s.checkChannel(ChannelSpec{Network: c.network, Channel: c.channel}); (err == nil) != c.ok {
+			t.Errorf("%s %q: %v; ok should be %v", c.network, c.channel, err, c.ok)
+		}
+	}
+}
+
+// The store closes once Run returns, so a world removed just before still has to
+// finish its tick first.
+func TestRunWaitsForARemovedWorld(t *testing.T) {
+	n := mustNetwork(t)
+	must(t, n.AddWorld(t.Context(), slow("ann")))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ran, removed := make(chan struct{}), make(chan struct{})
+	go func() { _ = n.Run(ctx); close(ran) }()
+	hubOf(t, n.net)
+	release, busy := make(chan struct{}), make(chan struct{})
+	n.World("ann").running.Go(func() { close(busy); <-release }) // a tick in flight
+	<-busy
+	go func() { _ = n.RemoveWorld(context.Background(), "ann"); close(removed) }()
+	waitFor(t, "ann's world to go", func() bool { return n.World("ann") == nil })
+	cancel()
+	select {
+	case <-ran:
+		t.Error("Run returned with a removed world still ticking")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	<-removed
+	<-ran
 }
 
 // Everything at once: worlds and channels come and go while chat, stream
@@ -597,13 +655,13 @@ func TestEverythingAtOnce(t *testing.T) {
 	drainHubs(n.tw.fakeAdapter)
 
 	for _, id := range []string{"w0", "w1"} {
-		spec := slow(id, ChannelSpec{Network: "tw", Channel: id + "-a", Owner: "a"}, ChannelSpec{Network: "net", Channel: "#" + id})
+		spec := slow(id, ChannelSpec{Network: "tw", Channel: id + "_a", Owner: "a"}, ChannelSpec{Network: "net", Channel: "#" + id})
 		spec.Interval, spec.BaseTTL = time.Second, time.Second
-		extra := ChannelSpec{Network: "tw", Channel: id + "-b", Owner: "b"}
+		extra := ChannelSpec{Network: "tw", Channel: id + "_b", Owner: "b"}
 		forever(func(int) {
 			for _, err := range []error{
 				n.AddWorld(ctx, spec), n.Bind(ctx, id, extra),
-				n.Unbind(ctx, id, "tw", id+"-a"), n.RemoveWorld(ctx, id),
+				n.Unbind(ctx, id, "tw", id+"_a"), n.RemoveWorld(ctx, id),
 			} {
 				if err != nil && ctx.Err() == nil {
 					t.Errorf("%s: %v", id, err)
@@ -613,7 +671,7 @@ func TestEverythingAtOnce(t *testing.T) {
 		})
 	}
 	for _, id := range []string{"w0", "w1"} {
-		for _, ch := range []string{id + "-a", id + "-b"} {
+		for _, ch := range []string{id + "_a", id + "_b"} {
 			h := n.hub("tw")
 			forever(func(i int) {
 				who := fmt.Sprintf("fan%d", i%7)
@@ -624,7 +682,7 @@ func TestEverythingAtOnce(t *testing.T) {
 				h.StreamEvent(game.StreamEvent{Kind: game.Raid, Channel: ch, Actor: "r", Count: 3})
 				sink := h.Presence(ch)
 				sink.Present("", who, "id-"+who, ch)
-				sink.Absent("", who, "id-"+who, presence.Timeout)
+				sink.Absent("", who, "id-"+who, presence.AbsentReason(i%4))
 				_ = h.Channels()
 			})
 		}
@@ -660,8 +718,9 @@ func TestEverythingAtOnce(t *testing.T) {
 		n.hub("net").Rename(fmt.Sprintf("n%d", i%3), fmt.Sprintf("n%d", (i+1)%3))
 		n.hub("net").Deliver(line("#home", "homebody", "!rpg"))
 		worldHeroes{n.Server}.Heroes(ctx, "twitch|id-fan1")
+		worldHeroes{n.Server}.Retire(ctx, "twitch|id-fan2")
 		_ = n.Worlds()
-		_, _ = n.Channel("tw", "w0-a")
+		_, _ = n.Channel("tw", "w0_a")
 	})
 
 	// Long enough to collide, and on a slow machine, until enough has happened.

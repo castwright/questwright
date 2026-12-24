@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -81,6 +82,7 @@ var drainTimeout = 15 * time.Second
 type savedWorlds struct {
 	Version int         `json:"version"`
 	Worlds  []WorldSpec `json:"worlds"`
+	Past    []string    `json:"past,omitempty"` // removed worlds, whose heroes are still there
 }
 
 // AddWorld starts a world and keeps it in the store. If its heroes are still
@@ -121,6 +123,7 @@ func (s *Server) AddWorld(ctx context.Context, spec WorldSpec) error {
 		}
 		s.watchTabs(w)
 		s.publish(t.with(w, s.bind(w, spec.Channels)), w)
+		s.retireMerged(w)
 		s.log.Info("world added", "world", w.ID, "ruleset", spec.Ruleset, "channels", len(spec.Channels))
 		return nil
 	})
@@ -267,8 +270,10 @@ func (s *Server) PutChannelGrant(ctx context.Context, network, channel string, t
 		return errors.New("no connections configured, so there's nowhere to keep a grant")
 	}
 	c := ChannelSpec{Network: network, Channel: channel}
-	if err := s.checkChannel(c); err != nil {
-		return err
+	if _, bound := s.Channel(network, channel); !bound { // the config can spell one in ways we wouldn't take
+		if err := s.checkChannel(c); err != nil {
+			return err
+		}
 	}
 	if err := s.vault.Put(ctx, connections.ChannelKey(network, channel), t); err != nil {
 		return err
@@ -277,13 +282,14 @@ func (s *Server) PutChannelGrant(ctx context.Context, network, channel string, t
 	return nil
 }
 
-// DeleteChannelGrant forgets a channel's grant. It doesn't revoke it on the
-// platform.
+// DeleteChannelGrant forgets a channel's grant, and stops the channel falling
+// back on one from when grants were per world. That older one stays for the
+// world's other channels. None of it is revoked on the platform.
 func (s *Server) DeleteChannelGrant(ctx context.Context, network, channel string) error {
 	if s.vault == nil {
 		return nil
 	}
-	if err := s.vault.Delete(ctx, connections.ChannelKey(network, channel)); err != nil {
+	if err := s.vault.Withdraw(ctx, connections.ChannelKey(network, channel)); err != nil {
 		return err
 	}
 	s.nudgeIfBound(ChannelSpec{Network: network, Channel: channel})
@@ -318,12 +324,29 @@ func (t *topology) changeable(id string) (*World, error) {
 
 // publish makes t current, and starts added if the server is running.
 func (s *Server) publish(t *topology, added *World) {
+	t.idle = s.idle(t)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.topo.Store(t)
 	if added != nil && s.runCtx != nil {
-		added.start(s.runCtx)
+		s.start(added)
 	}
+}
+
+// idle is the worlds t doesn't run that may have heroes in the store.
+func (s *Server) idle(t *topology) []string {
+	var out []string
+	for _, spec := range s.stored {
+		if t.byID[spec.ID] == nil && store.ValidWorld(spec.ID) {
+			out = append(out, spec.ID)
+		}
+	}
+	for _, id := range s.past {
+		if t.byID[id] == nil && store.ValidWorld(id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // stopWorld ends a world that's no longer in the topology.
@@ -441,7 +464,7 @@ func (s *Server) loadWorlds(ctx context.Context, t *topology) (*topology, error)
 	if saved.Version != worldsVersion {
 		return nil, fmt.Errorf("the stored worlds are version %d and this server reads %d: run the version that wrote them", saved.Version, worldsVersion)
 	}
-	s.stored = saved.Worlds
+	s.stored, s.past = saved.Worlds, saved.Past
 	for _, spec := range saved.Worlds {
 		log := s.log.With("world", spec.ID)
 		if w := t.byID[spec.ID]; w != nil {
@@ -474,8 +497,9 @@ func (s *Server) loadWorlds(ctx context.Context, t *topology) (*topology, error)
 // saveWorlds stores next and remembers it. If the write fails, it may still
 // have landed, so the old list is put back as best we can.
 func (s *Server) saveWorlds(ctx context.Context, next []WorldSpec) error {
-	write := func(ws []WorldSpec) error {
-		blob, err := json.Marshal(savedWorlds{Version: worldsVersion, Worlds: ws})
+	past := s.pastAfter(next)
+	write := func(ws []WorldSpec, past []string) error {
+		blob, err := json.Marshal(savedWorlds{Version: worldsVersion, Worlds: ws, Past: past})
 		if err != nil {
 			return err
 		}
@@ -484,14 +508,26 @@ func (s *Server) saveWorlds(ctx context.Context, next []WorldSpec) error {
 		defer cancel()
 		return s.base.SetStr(ctx, worldsKey, string(blob))
 	}
-	if err := write(next); err != nil {
-		if undo := write(s.stored); undo != nil {
+	if err := write(next, past); err != nil {
+		if undo := write(s.stored, s.past); undo != nil {
 			s.log.Error("couldn't save the worlds, or put the old list back: a restart may see the change that failed", "err", undo)
 		}
 		return fmt.Errorf("saving the worlds: %w", err)
 	}
-	s.stored = next
+	s.stored, s.past = next, past
 	return nil
+}
+
+// pastAfter is the removed worlds once next is what's stored.
+func (s *Server) pastAfter(next []WorldSpec) []string {
+	in := func(id string) bool { return slices.ContainsFunc(next, func(o WorldSpec) bool { return o.ID == id }) }
+	past := slices.DeleteFunc(slices.Clone(s.past), in)
+	for _, o := range s.stored {
+		if !in(o.ID) && !slices.Contains(past, o.ID) {
+			past = append(past, o.ID)
+		}
+	}
+	return past
 }
 
 // forget is ws without cs in any of them.
@@ -561,16 +597,31 @@ func (s *Server) checkChannels(t *topology, world string, cs []ChannelSpec) erro
 	return nil
 }
 
-// checkChannel keeps out names no platform has. They may come from a web form
-// and end up in an IRC command.
+// channelNames is what each platform's channel names look like. The config isn't
+// held to it: whatever works there goes on working.
+var channelNames = map[string]*regexp.Regexp{
+	"twitch":  regexp.MustCompile(`^[A-Za-z0-9_]{1,25}$`),
+	"kick":    regexp.MustCompile(`^[A-Za-z0-9_-]{1,50}$`),     // the slug
+	"youtube": regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`),     // the channel ID
+	"discord": regexp.MustCompile(`^[0-9]{15,20}$`),            // the channel ID
+	"irc":     regexp.MustCompile(`^[#&+!][^\x00\a\r\n ,:]+$`), // without the prefix, "JOIN 0" leaves every channel
+}
+
+// checkChannel keeps out names the platform can't have. They may come from a web
+// form and end up in an IRC command, and one bad name can spoil a request that
+// asks about many.
 func (s *Server) checkChannel(c ChannelSpec) error {
-	if _, ok := s.platforms[c.Network]; !ok {
+	platform, ok := s.platforms[c.Network]
+	if !ok {
 		return fmt.Errorf("%w: no adapter named %q", ErrBadWorld, c.Network)
 	}
 	if c.Channel == "" || len(c.Channel) > maxChannel || strings.ContainsFunc(c.Channel, func(r rune) bool {
 		return unicode.IsSpace(r) || !unicode.IsPrint(r) || r == ',' || r == '|'
 	}) {
 		return fmt.Errorf("%w: channel %q isn't a channel name", ErrBadWorld, c.Channel)
+	}
+	if name := channelNames[platform]; name != nil && !name.MatchString(c.Channel) {
+		return fmt.Errorf("%w: %q isn't a %s channel", ErrBadWorld, c.Channel, platform)
 	}
 	return nil
 }

@@ -77,16 +77,45 @@ func TestLeaveChannel(t *testing.T) {
 	m.SetRuleset(Classic{})
 	before, _ := m.store.HGetAll(ctx, sheetKey("net|ann"))
 	m.PresentHero("net|bob", "net", "#ann")
-	m.LeaveChannel("net", "#ANN")
+	m.LeaveChannel("net", "#ANN", nil)
 	if _, ok := m.onlinePlayer("net", "ann", ""); ok {
 		t.Error("ann is still online in a channel the world left")
 	}
 	if after, _ := m.store.HGetAll(ctx, sheetKey("net|ann")); after["ttl"] != before["ttl"] {
 		t.Error("leaving a channel cost ann time")
 	}
-	m.LeaveChannel("net", "#bob")
+	m.LeaveChannel("net", "#bob", nil)
 	left := m.snapshot()
 	if len(left) != 1 || !left[0].web || left[0].channel != "" {
 		t.Fatalf("roster = %+v; want bob's tab, with nowhere to announce", left)
+	}
+}
+
+// A hero with two linked identities is here through both. In a shared world,
+// parting on one network costs nothing while the other still has them.
+func TestSharedWorldPartWhileElsewhere(t *testing.T) {
+	ctx := context.Background()
+	for _, shared := range []bool{true, false} {
+		m, _, _ := newMgr()
+		m.resolve = func(_, _, _ string) string { return "hero" }
+		if shared {
+			m.SetStreams(func(_, channel string) string { return channel })
+		}
+		m.Handle(chat.Message{Network: "irc", Channel: "#ann", Nick: "v", Text: "!rpg"})
+		m.Present("tw", "v", "", "bob")
+		ttl := func() int64 { s, _ := m.store.HGetAll(ctx, sheetKey("hero")); return s["ttl"] }
+		before := ttl()
+		m.Absent("irc", "v", "", presence.Part)
+		if free := ttl() == before; free != shared {
+			t.Errorf("shared = %v: parting was free = %v", shared, free)
+		}
+		if !m.IsOnline("hero") {
+			t.Error("offline, though still in bob's chat")
+		}
+		before = ttl()
+		m.Absent("tw", "v", "", presence.Part)
+		if ttl() == before {
+			t.Error("leaving altogether was free")
+		}
 	}
 }

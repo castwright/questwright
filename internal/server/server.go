@@ -77,11 +77,13 @@ type Server struct {
 	topo atomic.Pointer[topology]
 
 	turn    chan struct{}              // held by the one change being made
-	stored  []WorldSpec                // what's under worldsKey; only touch it in a turn
+	stored  []WorldSpec                // the worlds under worldsKey; only touch it in a turn
+	past    []string                   // the IDs under worldsKey of worlds that were removed; likewise
 	leaving map[string]<-chan struct{} // removed worlds still finishing, by ID; likewise
 
 	mu     sync.Mutex
 	runCtx context.Context // set while Run is; new worlds start under it
+	worlds sync.WaitGroup  // every world Run started, until it has stopped; added to under mu, while runCtx is set
 
 	adapters  []namedAdapter
 	platforms map[string]string // adapter name → its type
@@ -169,7 +171,10 @@ func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.St
 	if err != nil {
 		return nil, err
 	}
-	s.topo.Store(t)
+	s.publish(t, nil)
+	for _, w := range t.worlds {
+		s.retireMerged(w)
+	}
 	return s, nil
 }
 
@@ -361,7 +366,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Lock()
 	s.runCtx = ctx // worlds added from here on start themselves
 	for _, w := range s.topo.Load().worlds {
-		w.start(ctx)
+		s.start(w)
 	}
 	s.mu.Unlock()
 	wg.Go(func() { _ = s.heartbeat.Run(ctx) })
@@ -384,13 +389,16 @@ func (s *Server) Run(ctx context.Context) error {
 	wg.Wait()
 	s.mu.Lock()
 	s.runCtx = nil
-	worlds := s.topo.Load().worlds
 	s.mu.Unlock()
-	for _, w := range worlds {
-		w.running.Wait()
-	}
+	s.worlds.Wait() // the removed ones too: the store closes next
 	s.log.Info("questwright stopped")
 	return runErr
+}
+
+// start runs w under Run. Caller holds s.mu, and s.runCtx is set.
+func (s *Server) start(w *World) {
+	w.start(s.runCtx)
+	s.worlds.Go(w.running.Wait)
 }
 
 // Close releases the store.

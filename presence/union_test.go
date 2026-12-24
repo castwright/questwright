@@ -94,3 +94,28 @@ func TestUnionFollow(t *testing.T) {
 		}
 	}
 }
+
+// With Follow, a part or a kick is about one channel. Quitting is about all of
+// them.
+func TestUnionFollowLeavingOneChannel(t *testing.T) {
+	for _, reason := range []AbsentReason{Part, Kick, Quit} {
+		rec := &recSink{}
+		u := NewUnion(rec)
+		u.Follow = true
+		a, b := u.From("#a"), u.From("#b")
+		a.Present("irc", "bob", "", "#a")
+		b.Present("irc", "bob", "", "#b")
+		rec.take()
+		a.Absent("irc", "bob", "", reason)
+		if reason == Quit {
+			eq(t, rec.take(), "absent irc bob quit")
+			continue
+		}
+		eq(t, rec.take())
+		if got := u.Where("irc"); len(got) != 1 || got["irc|bob"] != "#b" || len(u.Where("tw")) != 0 {
+			t.Errorf("Where = %v", got)
+		}
+		b.Absent("irc", "bob", "", reason)
+		eq(t, rec.take(), "absent irc bob "+reason.String())
+	}
+}

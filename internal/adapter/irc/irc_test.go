@@ -3,6 +3,7 @@ package irc_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -404,5 +405,14 @@ func TestRebindingAJoinedChannelAsksWhosThere(t *testing.T) {
 	ircd.waitSent("NAMES #idle")
 	if strings.Contains(ircd.sent(), "JOIN") || !srv.World("default").Game.IsOnline("testnet|alice") {
 		t.Errorf("rebinding a joined channel disturbed it:\n%s", ircd.sent())
+	}
+}
+
+// "JOIN 0" means leave every channel, so no channel can be called that.
+func TestChannelZeroNeverReachesTheServer(t *testing.T) {
+	ircd, srv := startWorld(t, "stream")
+	ircd.forget()
+	if err := srv.AddWorld(t.Context(), server.WorldSpec{ID: "z", Interval: time.Hour, Channels: []server.ChannelSpec{{Network: "testnet", Channel: "0"}}}); !errors.Is(err, server.ErrBadWorld) {
+		t.Fatalf("binding channel 0 = %v; sent %q", err, ircd.waitSent("JOIN", "0"))
 	}
 }

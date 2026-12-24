@@ -10,8 +10,11 @@ import (
 // SetStreams splits a world between several streamers. of says whose stream a
 // channel is, as any name that's the same for all of that streamer's channels.
 // What happens on a stream then rewards its own viewers and is announced only
-// there. Without it, every channel is one stream. Call it before the world
-// starts.
+// there. The exception is a raid's world boss, which belongs to the whole world:
+// everyone online fights it and shares the spoils, whoever they watch. It still
+// takes one of the raided streamer's own viewers being here to raise it. Without
+// SetStreams, every channel is one stream. of returns "" for a channel that's
+// nobody's. Call it before the world starts.
 func (m *Manager) SetStreams(of func(network, channel string) string) { m.streams = of }
 
 // StreamEvent is the hook platform adapters call when the audience does
@@ -69,6 +72,20 @@ func (m *Manager) pickStreamTarget(ctx context.Context, ev StreamEvent) (player,
 
 // randomViewer picks a random hero online in one of stream's channels.
 func (m *Manager) randomViewer(stream string) (player, bool) {
+	all := m.viewers(stream)
+	if len(all) == 0 {
+		return player{}, false
+	}
+	return all[m.roll(len(all))], true
+}
+
+// viewers is every hero online in one of stream's channels, once each. A channel
+// that was just unbound is nobody's stream, "", and so has none: heroes we can't
+// place aren't its viewers.
+func (m *Manager) viewers(stream string) []player {
+	if stream == "" {
+		return nil
+	}
 	seen := map[string]bool{}
 	var all []player
 	for _, p := range m.entries() {
@@ -77,10 +94,7 @@ func (m *Manager) randomViewer(stream string) (player, bool) {
 			all = append(all, p)
 		}
 	}
-	if len(all) == 0 {
-		return player{}, false
-	}
-	return all[m.roll(len(all))], true
+	return all
 }
 
 // entries is every way anyone is online, so a hero in two channels is here
@@ -98,12 +112,17 @@ func (m *Manager) entries() []player {
 
 // raidBoss raises a world boss sized for the present crowd plus the raiders.
 // A boss already in the field keeps its fight; with nobody present, there's
-// nobody to fight it.
+// nobody to fight it. In a world several streamers share, somebody means one of
+// the raided streamer's viewers, but the whole world fights.
 func (m *Manager) raidBoss(ctx context.Context, ev StreamEvent, raiders int64) bool {
 	m.bmu.Lock()
 	active := m.boss != nil
 	m.bmu.Unlock()
-	if active || len(m.snapshot()) == 0 {
+	here := m.snapshot()
+	if m.streams != nil {
+		here = m.viewers(m.streams(ev.Network, ev.Channel))
+	}
+	if active || len(here) == 0 {
 		return false
 	}
 	who := ev.Actor

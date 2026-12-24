@@ -144,8 +144,9 @@ type Activity struct {
 	Shared SharedNicks // set it before the first Observe
 
 	// Follow reports someone present again when they speak in another channel,
-	// so news about them goes where they are now. Set it before the first
-	// Observe, in a world where it matters whose channel that is.
+	// so news about them goes where they are now, and remembers every channel
+	// they spoke in, for Forget and Left. Set it before the first Observe, in a
+	// world where it matters whose channel that is.
 	Follow bool
 
 	window     time.Duration
@@ -160,6 +161,21 @@ type Activity struct {
 type speaker struct {
 	network, nick, account, channel string
 	last                            time.Time
+	heard                           map[string]heard // by lower-cased channel; only with Follow
+}
+
+// heard is the last line someone said in one channel.
+type heard struct {
+	channel string // as it was spelled
+	at      time.Time
+}
+
+// hear notes a line in channel. Caller holds the Activity's mu.
+func (sp *speaker) hear(channel string, now time.Time) {
+	if sp.heard == nil {
+		sp.heard = map[string]heard{}
+	}
+	sp.heard[strings.ToLower(channel)] = heard{channel: channel, at: now}
 }
 
 // NewActivity returns a chat-activity source with the given window. now is the
@@ -185,6 +201,9 @@ func (a *Activity) Observe(msg chat.Message) {
 	sp, ok := a.seen[key]
 	if ok {
 		sp.last = a.now()
+		if a.Follow {
+			sp.hear(msg.Channel, sp.last)
+		}
 	}
 	moved := ok && a.Follow && !strings.EqualFold(sp.channel, msg.Channel)
 	if ok && !moved && strings.EqualFold(sp.nick, msg.Nick) {
@@ -196,7 +215,13 @@ func (a *Activity) Observe(msg chat.Message) {
 		a.mu.Unlock()
 		return
 	}
-	a.seen[key] = &speaker{network: msg.Network, nick: msg.Nick, account: msg.Account, channel: msg.Channel, last: a.now()}
+	now := &speaker{network: msg.Network, nick: msg.Nick, account: msg.Account, channel: msg.Channel, last: a.now()}
+	if ok {
+		now.heard = sp.heard
+	} else if a.Follow {
+		now.hear(msg.Channel, now.last)
+	}
+	a.seen[key] = now
 	a.mu.Unlock()
 	sink.Present(msg.Network, msg.Nick, msg.Account, msg.Channel)
 }
@@ -211,12 +236,71 @@ func (a *Activity) Sweep() {
 	a.expire(sink, func(sp *speaker) bool { return now.Sub(sp.last) >= a.window })
 }
 
-// Forget marks absent everyone last heard from in one channel, for when a world
-// leaves it.
+// Forget is a world leaving a channel. Whoever only spoke there goes absent; the
+// rest are reported present where they spoke most recently. It needs Follow.
 func (a *Activity) Forget(network, channel string) {
-	a.expire(a.slot.get(), func(sp *speaker) bool {
-		return sp.network == network && strings.EqualFold(sp.channel, channel)
-	})
+	a.mu.Lock()
+	var in []string
+	for k, sp := range a.seen {
+		if _, ok := sp.heard[strings.ToLower(channel)]; ok && sp.network == network {
+			in = append(in, k)
+		}
+	}
+	a.mu.Unlock()
+	for _, k := range in {
+		a.leave(k, channel)
+	}
+}
+
+// Left is one person leaving a channel, or with channel "", the network. What
+// they said there no longer counts. It needs Follow.
+func (a *Activity) Left(network, nick, account, channel string) {
+	a.leave(a.Shared.Key(network, nick, account), channel)
+}
+
+func (a *Activity) leave(key, channel string) {
+	a.mu.Lock()
+	was := a.seen[key]
+	if was == nil {
+		a.mu.Unlock()
+		return
+	}
+	now := *was
+	var to heard
+	delete(was.heard, strings.ToLower(channel))
+	if channel != "" {
+		for _, h := range was.heard {
+			if a.now().Sub(h.at) < a.window && (to.channel == "" || h.at.After(to.at)) {
+				to = h
+			}
+		}
+	}
+	sink := a.slot.get()
+	switch {
+	case to.channel == "":
+		delete(a.seen, key)
+	case !strings.EqualFold(was.channel, channel):
+		a.mu.Unlock()
+		return // the last place they spoke isn't the one they left
+	default:
+		now.channel, now.last = to.channel, to.at
+		a.seen[key] = &now
+	}
+	a.mu.Unlock()
+	if sink == nil {
+		return
+	}
+	if to.channel != "" {
+		sink.Present(now.network, now.nick, now.account, to.channel)
+		a.mu.Lock()
+		still := a.seen[key] != nil
+		a.mu.Unlock()
+		if still {
+			return
+		}
+		// They left altogether while we were saying they hadn't.
+	}
+	sink.Absent(now.network, now.nick, now.account, Timeout)
 }
 
 // expire marks absent every speaker over picks. sink may be nil.

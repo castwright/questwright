@@ -9,7 +9,8 @@ import (
 // Union lets several sources vouch for the same people in one world. Someone
 // is present while any source has them, and a Timeout only gets through once
 // the last source lets go. Part, Quit and Kick are the person leaving, not one
-// source losing sight of them, so those get through at once.
+// source losing sight of them, so those get through at once. (With Follow, only
+// a Quit does.)
 //
 // The sink is called with Union's lock held, so it sees changes in order. It
 // must not call back in.
@@ -18,8 +19,9 @@ type Union struct {
 
 	// Follow keeps the sink's idea of where someone is true: when the source it
 	// heard from last lets go of them, they're reported present again in a
-	// channel that still has them. Set it before the first call, in a world
-	// where it matters whose channel someone is in.
+	// channel that still has them. It also makes a Part or a Kick about the one
+	// channel: it only gets through when no other source has them. Set it before
+	// the first call, in a world where it matters whose channel someone is in.
 	Follow bool
 
 	sink Sink
@@ -79,6 +81,20 @@ func (u *Union) Release(source string) {
 	}
 }
 
+// Where is the channel each person on network is in, as far as the sources know,
+// by SharedNicks.Key.
+func (u *Union) Where(network string) map[string]string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	out := map[string]string{}
+	for k, h := range u.held {
+		if h.network == network {
+			out[k] = h.by[h.last]
+		}
+	}
+	return out
+}
+
 // letGo takes source off the person under k and reports whether that was the
 // last one. Caller holds u.mu.
 func (u *Union) letGo(k, source string) bool {
@@ -124,7 +140,8 @@ func (s unionSource) Absent(network, nick, account string, reason AbsentReason) 
 	s.u.mu.Lock()
 	defer s.u.mu.Unlock()
 	k := s.u.Shared.Key(network, nick, account)
-	if reason == Timeout && !s.u.letGo(k, s.name) {
+	oneSource := reason == Timeout || s.u.Follow && reason != Quit
+	if oneSource && !s.u.letGo(k, s.name) {
 		return
 	}
 	delete(s.u.held, k)

@@ -27,6 +27,7 @@ import (
 type topology struct {
 	worlds []*World // the config's, then the stored ones, each in order
 	byID   map[string]*World
+	idle   []string              // worlds with heroes in the store that aren't running: removed, or skipped at start
 	bound  map[*World][]*binding // in order
 
 	bindings      map[string]*binding       // bindingKey(network, channel) → who plays there

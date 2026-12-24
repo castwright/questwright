@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 
 	"github.com/castwright/questwright/account"
+	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/store"
 )
 
 // newAccounts is an account front end over the one global store. It knows which
@@ -52,24 +55,75 @@ func (s *Server) setupLogin() error {
 	return err
 }
 
-// worldHeroes is account.Heroes across every world.
+// worldHeroes is account.Heroes across every world, running or not. A world that
+// was removed can come back, and its heroes with it, so a link has to count them.
 type worldHeroes struct{ s *Server }
 
-func (h worldHeroes) Heroes(_ context.Context, key string) map[string]int64 {
+func (h worldHeroes) Heroes(ctx context.Context, key string) map[string]int64 {
 	out := map[string]int64{}
-	for _, w := range h.s.topo.Load().worlds {
-		w.calls.do(func() {
-			if lvl, ok := w.Game.HeroLevel(key); ok {
-				out[w.ID] = lvl
-			}
-		})
+	t := h.s.topo.Load()
+	ids := slices.Clone(t.idle)
+	for _, w := range t.worlds {
+		ids = append(ids, w.ID)
+	}
+	for _, id := range ids {
+		lvl, ok, err := game.ReadHeroLevel(ctx, store.Scoped(h.s.base, id), key)
+		if err != nil {
+			h.s.log.Error("can't tell if a hero is in this world", "world", id, "err", err)
+		}
+		if ok {
+			out[id] = lvl
+		}
 	}
 	return out
 }
 
-func (h worldHeroes) Retire(_ context.Context, key string) {
-	for _, w := range h.s.topo.Load().worlds {
-		w.calls.do(func() { w.Game.Retire(key) })
+// Retire takes key's heroes out of the running worlds, and leaves a note for the
+// others to do it when they start. A world that's stopping may still be writing,
+// so its heroes aren't ours to change.
+func (h worldHeroes) Retire(ctx context.Context, key string) {
+	t := h.s.topo.Load()
+	idle := slices.Clone(t.idle)
+	for _, w := range t.worlds {
+		if !w.calls.do(func() { w.Game.Retire(key) }) {
+			idle = append(idle, w.ID)
+		}
+	}
+	for _, id := range idle {
+		if _, ok, err := game.ReadHeroLevel(ctx, store.Scoped(h.s.base, id), key); err == nil && !ok {
+			continue // nothing there to retire
+		}
+		if err := h.s.base.HSet(ctx, mergedHeroesKey(id), key, 1); err != nil {
+			h.s.log.Error("a linked account's old hero will still be there when its world comes back", "world", id, "err", err)
+		}
+		// If it came back meanwhile, it may have looked for notes before ours.
+		if w := h.s.World(id); w != nil {
+			w.calls.do(func() { w.Game.Retire(key) })
+		}
+	}
+}
+
+// mergedHeroesKey is the heroes account links retired from a world while it
+// wasn't running.
+func mergedHeroesKey(world string) string { return "server:merged:" + world }
+
+// retireMerged acts on those notes. Call it once w is in the topology: a link
+// writes its note and then looks there, so one of the two sees the other.
+func (s *Server) retireMerged(w *World) {
+	ctx := context.Background()
+	notes, err := s.base.HGetAll(ctx, mergedHeroesKey(w.ID))
+	if err != nil {
+		s.log.Error("can't tell which heroes were merged away while the world was gone", "world", w.ID, "err", err)
+		return
+	}
+	if len(notes) == 0 {
+		return
+	}
+	for key := range notes {
+		w.Game.Retire(key)
+	}
+	if err := s.base.Del(ctx, mergedHeroesKey(w.ID)); err != nil {
+		s.log.Warn("couldn't clear the merged heroes; they'll be retired again next time", "world", w.ID, "err", err)
 	}
 }
 
