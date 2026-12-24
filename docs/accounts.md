@@ -81,7 +81,23 @@ configured, `!register` no longer makes new accounts — it points people at
 | `!register <name> <password>` | Make a password account (only when web sign-in isn't configured). |
 | `!link <name> <password>` | Link this identity to a password account. |
 | `!whoami` | Show which account this identity resolves to. |
-| `!unlink` | Detach this identity from its account. |
+| `!unlink` | Detach this identity from its account. See [Unlinking](#unlinking). |
+
+## Unlinking
+
+DM the bot `!unlink` from the identity that's leaving. The account and its heroes
+stay with whoever's left on it, and the one that leaves can't get back in: not in
+chat, not by signing in on the web, not through a browser it had already signed in
+with.
+
+- **It plays on its own again.** If it had a hero before it was linked, that's the
+  one it gets.
+- **If the account started with it,** the hero it grew is the account's now, so it
+  starts a new one. To keep the hero with that identity, unlink the *others*
+  instead.
+- **The only identity on an account can't leave,** unless the account has a
+  password. Nobody could ever sign in to that account again.
+- **Linking again** works like the first time, from either side.
 
 ## Where it's stored
 
