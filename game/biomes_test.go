@@ -33,7 +33,7 @@ func TestPickMonsterRespectsBiome(t *testing.T) {
 func TestPickBossRespectsBiome(t *testing.T) {
 	m, _, _ := newMgr()
 	// The Kraken is coast-only; in the mountains a high-level idler should never
-	// draw it, but Tiamat (mountain) or an anywhere-boss is fair game.
+	// draw it, but Skarnveth (mountain) or an anywhere-boss is fair game.
 	for i := 0; i < 400; i++ {
 		if b, ok := m.pickBoss(40, "mountain"); ok {
 			if b.Biome != "" && b.Biome != "mountain" {

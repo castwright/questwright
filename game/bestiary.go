@@ -30,8 +30,8 @@ func bestiaryKey(player string) string {
 }
 
 // speciesNames lists every foe in the bestiary table, sorted: the ones it takes to
-// complete the guide. Legends are recorded too, but nobody's guide waits on a
-// Tarrasque. Dynamic foes (dungeon lords, world bosses) are neither.
+// complete the guide. Legends are recorded too, but nobody's guide waits on
+// one. Dynamic foes (dungeon lords, world bosses) are neither.
 func speciesNames() []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(bestiary))
@@ -43,6 +43,27 @@ func speciesNames() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Legends that used to go by another name. Kills are kept under the name of the
+// day, so slain counts them for whoever it is now.
+var renamed = map[string]string{
+	"the Tarrasque":                    "the Unmoved Mountain",
+	"the Lich-King Vol'kresh":          "Old Vathrek, the Grave Regent",
+	"Tiamat, Queen of Dragons":         "Skarnveth, Mother of Wyrms",
+	"Asmodeus, Lord of the Nine Hells": "Malgrath, Keeper of the Pit",
+}
+
+// slain reads a tally of kills by foe.
+func slain(ctx context.Context, store store.Store, key string) (map[string]int64, error) {
+	counts, err := store.HGetAll(ctx, key)
+	for old, now := range renamed {
+		if n, ok := counts[old]; ok {
+			counts[now] += n
+			delete(counts, old)
+		}
+	}
+	return counts, err
 }
 
 // isLegend reports whether a name is one of the named bosses.
@@ -81,7 +102,7 @@ type BestiaryEntry struct {
 // legend from the weakest up, with how many have fallen realm-wide (0 for the ones
 // nobody has beaten yet).
 func ReadBestiary(ctx context.Context, store store.Store) ([]BestiaryEntry, error) {
-	counts, err := store.HGetAll(ctx, realmBestiaryKey())
+	counts, err := slain(ctx, store, realmBestiaryKey())
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +121,7 @@ func ReadBestiary(ctx context.Context, store store.Store) ([]BestiaryEntry, erro
 // charBestiary returns how many distinct species a character has slain, and the
 // total number that exist.
 func (m *Manager) charBestiary(ctx context.Context, key string) (seen, total int) {
-	counts, _ := m.store.HGetAll(ctx, bestiaryKey(key))
+	counts, _ := slain(ctx, m.store, bestiaryKey(key))
 	for _, n := range speciesNames() {
 		if counts[n] > 0 {
 			seen++
@@ -111,7 +132,7 @@ func (m *Manager) charBestiary(ctx context.Context, key string) (seen, total int
 
 // BestiaryProgress reports a character's species progress for their sheet.
 func BestiaryProgress(ctx context.Context, store store.Store, key string) (seen, total int) {
-	counts, _ := store.HGetAll(ctx, bestiaryKey(key))
+	counts, _ := slain(ctx, store, bestiaryKey(key))
 	for _, n := range speciesNames() {
 		if counts[n] > 0 {
 			seen++
@@ -146,7 +167,7 @@ func (m *Manager) bestiaryStatus(msg chat.Message, fields []string) string {
 		return name + " isn't playing. !rpg to start the grind."
 	}
 	seen, total := m.charBestiary(ctx, pkey)
-	counts, _ := m.store.HGetAll(ctx, bestiaryKey(pkey))
+	counts, _ := slain(ctx, m.store, bestiaryKey(pkey))
 
 	out := fmt.Sprintf("📖 %s's bestiary — %d/%d species", name, seen, total)
 	legends := 0
