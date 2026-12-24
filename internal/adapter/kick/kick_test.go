@@ -99,7 +99,7 @@ func newFakeKick(t *testing.T) *fakeKick {
 	mux.HandleFunc("GET /channels", func(w http.ResponseWriter, r *http.Request) {
 		data := []map[string]any{}
 		slug := r.URL.Query().Get("slug")
-		if id := map[string]int64{"streamer": 100, "second": 200}[slug]; id != 0 {
+		if id := map[string]int64{"streamer": 100, "renamed": 100, "second": 200}[slug]; id != 0 {
 			data = append(data, map[string]any{"broadcaster_user_id": id, "slug": slug, "stream": map[string]any{"is_live": true}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})

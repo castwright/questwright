@@ -116,3 +116,22 @@ func (a *Adapter) at(slug string) *channel {
 }
 
 func (a *Adapter) plays(slug string) bool { return a.at(slug) != nil }
+
+// A streamer who changed their slug keeps their Kick ID, so taking the old slug
+// out mustn't take the new one with it.
+func TestUnbindingAnOldSlugKeepsTheNewOne(t *testing.T) {
+	f := newFakeKick(t)
+	a, hub := newAdapter(t, f, true), streamerHub()
+	hub.grants["renamed"] = "streamer-token"
+	running(t, a, hub)
+	hub.setChannels("streamer", "renamed")
+	a.Rebind("renamed")
+	waitFor(t, "the new slug to join", func() bool { return a.plays("renamed") })
+	hub.setChannels("renamed")
+	a.Rebind("streamer")
+	waitFor(t, "the old slug to leave", func() bool { return !a.plays("streamer") })
+	post(t, a.Webhook(), "m1", "chat.message.sent", time.Now(), says(100, "hi"), false)
+	if lines, _ := hub.snapshot(); len(lines) != 1 || lines[0].Channel != "renamed" {
+		t.Fatalf("lines = %+v; want one from the new slug", lines)
+	}
+}

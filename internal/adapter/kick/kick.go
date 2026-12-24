@@ -331,7 +331,9 @@ func (a *Adapter) put(slug string, c *channel) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if old := a.chans[slug]; old != nil {
-		delete(a.byID, old.id)
+		if a.byID[old.id] == old { // a new slug for the same streamer may have it by now
+			delete(a.byID, old.id)
+		}
 		delete(a.chans, slug)
 	}
 	if c != nil {
