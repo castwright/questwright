@@ -45,6 +45,7 @@ func (m *Manager) buyMount(msg chat.Message) {
 		mount := mountKinds[m.roll(len(mountKinds))]
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
 		_ = m.store.SetStr(ctx, mountKey(pkey), mount)
+		m.visited(pkey, t, DidBuy, "mount", price)
 		return fmt.Sprintf("🐎 %s buys %s for %dg — travel to towns is now twice as swift.", msg.Nick, mount, price)
 	})
 }
