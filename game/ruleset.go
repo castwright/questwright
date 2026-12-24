@@ -79,6 +79,9 @@ type Ruleset interface {
 	// Fellows is how many heroes !rpg who works the fellowship bonus out from:
 	// here is those on the asker's network, world is everyone online.
 	Fellows(here, world int) int
+	// Roams says a wandering hero keeps to one direction for a while, rather than
+	// taking every step at random.
+	Roams() bool
 }
 
 // RulesetByName returns the ruleset a world config names. Empty means classic.
@@ -149,6 +152,8 @@ func (Classic) QuestRisk(kind string) (launch, status string) {
 // bonus heroes get counts the whole world, so in a world on several networks it
 // can be higher.
 func (Classic) Fellows(here, _ int) int { return here }
+
+func (Classic) Roams() bool { return false }
 
 // talkPenalty is the time (seconds) added to a talker's clock for a message of
 // msgLen chars at the given level. It scales with the level's own duration
@@ -250,6 +255,8 @@ func (*Stream) QuestRisk(kind string) (launch, status string) {
 
 // Fellows is the whole world: the bonus heroes really get.
 func (*Stream) Fellows(_, world int) int { return world }
+
+func (*Stream) Roams() bool { return true }
 
 // maxGiftDrops caps the loot one gift bomb hands out.
 const maxGiftDrops = 5

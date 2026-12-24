@@ -293,7 +293,8 @@ climb the next time around.
 
 The realm is a 500×500 map. Every online player wanders a step each tick (it's
 cosmetic — movement doesn't affect leveling, but it *does* decide your
-[biome](#combat--the-wilds)). The [play page](#the-play-page)'s map draws
+[biome](#combat--the-wilds)). In a `stream` world they pick a direction and keep
+to it for a while; in `classic` it's a random step every time. The [play page](#the-play-page)'s map draws
 everyone as a dot, with the towns and their terrain marked.
 
 Every so often the gods draft a party of online idlers onto a **quest**
