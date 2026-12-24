@@ -40,7 +40,7 @@ func (s *Server) setupConnections() error {
 			ClientID:     p.ClientID,
 			ClientSecret: os.Getenv(p.ClientSecretEnv),
 			Endpoint: connections.Endpoint{
-				AuthURL: p.AuthURL, TokenURL: p.TokenURL,
+				AuthURL: p.AuthURL, TokenURL: p.TokenURL, RevokeURL: p.RevokeURL, APIURL: p.APIURL,
 				BotScopes: p.BotScopes, ChannelScopes: p.ChannelScopes,
 				AuthParams: connections.Endpoints[a.Type].AuthParams,
 			},

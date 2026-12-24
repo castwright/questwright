@@ -8,14 +8,15 @@ import (
 	"strings"
 )
 
-const style = `body{font:16px system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem;line-height:1.45}
+// Style is every sign-in page's stylesheet.
+const Style = `body{font:16px system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem;line-height:1.45}
 a.btn,button{display:inline-block;font:inherit;padding:.45rem .9rem;margin:.2rem .3rem .2rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;text-decoration:none;cursor:pointer}
 .warn{border-left:4px solid #c80;padding:.4rem .9rem;margin:1.2rem 0}
 code{font-size:1.1em}ul{padding-left:1.2rem}`
 
-var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"title": title}).Parse(`<!doctype html>
+var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"title": Title}).Parse(`<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — sign in</title><style>` + style + `</style>
+<title>questwright — sign in</title><style>` + Style + `</style>
 {{if not .SignedIn}}
 <h1>Sign in to play</h1>
 <p>Use the account you watch on. You have one hero in each world on this server, the same one in chat and in the game.</p>
@@ -41,12 +42,13 @@ var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"titl
 
 var messagePage = template.Must(template.New("msg").Parse(`<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — {{.Title}}</title><style>` + style + `</style>
+<title>questwright — {{.Title}}</title><style>` + Style + `</style>
 <h1>{{.Title}}</h1><p>{{.Detail}}</p><p><a class="btn" href="/login">Back</a></p>`))
 
 var titles = map[string]string{"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "discord": "Discord"}
 
-func title(typ string) string {
+// Title is a platform's name as people write it.
+func Title(typ string) string {
 	if t, ok := titles[typ]; ok {
 		return t
 	}

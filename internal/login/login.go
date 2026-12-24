@@ -216,8 +216,8 @@ func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, acct 
 	return nil
 }
 
-// checkCSRF is the double-submit check for POSTs.
-func checkCSRF(r *http.Request, sess Session) bool {
+// CheckCSRF reports whether a POST carries sess's CSRF token.
+func CheckCSRF(r *http.Request, sess Session) bool {
 	got := r.Header.Get("X-CSRF-Token")
 	if got == "" {
 		got = r.PostFormValue("csrf")
@@ -409,7 +409,7 @@ func (s *Service) confirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "signed out", http.StatusUnauthorized)
 		return
 	}
-	if !checkCSRF(r, sess) {
+	if !CheckCSRF(r, sess) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
@@ -434,7 +434,7 @@ func (s *Service) code(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "signed out", http.StatusUnauthorized)
 		return
 	}
-	if !checkCSRF(r, sess) {
+	if !CheckCSRF(r, sess) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
@@ -458,7 +458,7 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	if !checkCSRF(r, sess) {
+	if !CheckCSRF(r, sess) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
