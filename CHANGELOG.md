@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.42.0](https://github.com/castwright/questwright/compare/v0.41.0...v0.42.0) (2026-12-24)
+
+
+### Features
+
+* **play:** tell a new hero what to do next ([4436190](https://github.com/castwright/questwright/commit/443619063da0a38024e8a72d5750865af19e49ae))
+* **play:** tell a new hero what to do next ([2588f9c](https://github.com/castwright/questwright/commit/2588f9c89b1c66e1263561a24161fcc96733f2ca))
+
 ## [0.41.0](https://github.com/castwright/questwright/compare/v0.40.1...v0.41.0) (2026-12-24)
 
 
