@@ -53,7 +53,7 @@ func (s *Server) Holder(ctx context.Context, ident string) string {
 	if !ok || id == "" || !account.IsPlatform(platform) {
 		return ""
 	}
-	acct := s.people.Current(ctx, s.people.Resolve(platform, id, id))
+	acct := s.people.Current(ctx, s.people.Resolve(platform, id, ""))
 	if !slices.Contains(s.people.Identities(ctx, acct), ident) {
 		return ""
 	}
