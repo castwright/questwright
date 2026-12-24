@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.20.2](https://github.com/castwright/questwright/compare/v0.20.1...v0.20.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **youtube:** retry a channel whose grant can't be read at start ([45cc633](https://github.com/castwright/questwright/commit/45cc63318504e3d2bbc09a291ffd2bf7fde8704c))
+
+## [0.20.1](https://github.com/castwright/questwright/compare/v0.20.0...v0.20.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **game:** quest wording, half-wiped sheets and unlinked heroes ([e0b8e76](https://github.com/castwright/questwright/commit/e0b8e76975246094d4953b82f0064deb839774a8))
+
+## [0.20.0](https://github.com/castwright/questwright/compare/v0.19.1...v0.20.0) (2026-12-24)
+
+
+### Features
+
+* **server:** add and remove worlds and channels while running ([460f6f8](https://github.com/castwright/questwright/commit/460f6f841038808d43c4521c81237656c7570f6d))
+
 ## [0.19.1](https://github.com/castwright/questwright/compare/v0.19.0...v0.19.1) (2026-12-24)
 
 

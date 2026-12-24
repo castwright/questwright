@@ -68,6 +68,15 @@ worlds:
     # channels:
     #   - network: libera
     #     channel: "#idlerpg"
+    # Who can run the Dungeon Master commands (!rpg pause, raid, reset…) here.
+    # Name the account the platform verifies, never a nick: the numeric user ID
+    # on Twitch, Kick and Discord, the channel ID (UC…) on YouTube, the services
+    # account on IRC. docs/idlerpg.md says how to find yours.
+    # admins:
+    #   - network: libera
+    #     account: yourname
+    #   - network: twitch
+    #     account: "12345678"
 
 # In stream worlds, chatting is presence (and so is an open game tab): anyone
 # who spoke within this window is idling, and they drop out after this long
