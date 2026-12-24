@@ -33,10 +33,10 @@ func (m *Manager) mountOf(ctx context.Context, key string) string {
 }
 
 // buyMount sells a steed at a market.
-func (m *Manager) buyMount(msg chat.Message) {
-	m.townService(msg, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
+func (m *Manager) buyMount(p player) string {
+	return m.serve(p.key, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		if m.mountOf(ctx, pkey) != "" {
-			return msg.Nick + " already keeps a mount in the stable."
+			return p.nick + " already keeps a mount in the stable."
 		}
 		price := mountPrice(sheet["level"])
 		if sheet["gold"] < price {
@@ -46,7 +46,7 @@ func (m *Manager) buyMount(msg chat.Message) {
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
 		_ = m.store.SetStr(ctx, mountKey(pkey), mount)
 		m.visited(pkey, t, DidBuy, "mount", price)
-		return fmt.Sprintf("🐎 %s buys %s for %dg — travel to towns is now twice as swift.", msg.Nick, mount, price)
+		return fmt.Sprintf("🐎 %s buys %s for %dg — travel to towns is now twice as swift.", p.nick, mount, price)
 	})
 }
 

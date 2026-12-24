@@ -5,7 +5,7 @@ JSON snapshots to start from, then one Server-Sent Events stream for what
 changes — no polling, no WebSocket. For reading across worlds from somewhere else,
 there's the [public API](public-api.md).
 
-Everything here is public except `me`, `heartbeat`, `enlist` and your own hero's sheet on
+Everything here is public except `me`, `heartbeat`, `enlist`, `act` and your own hero's sheet on
 the stream, which need a signed-in session (the `qw_session` cookie from
 [sign-in](accounts.md)), and [`overlay`](#heroes-for-a-stream-overlay) and
 [`tips`](#tips), which need the world's stream token. With no `login:` configured, nobody is signed in:
@@ -27,8 +27,8 @@ A hero is the sheet the play page shows (`level`, `ttl`, `hp`, `items`, `locatio
 `key` is an opaque ID: it stays the same across restarts, and it doesn't say which
 account a hero belongs to. `name` is the chat name of the account that first named
 the hero, whichever linked one they're using now.
-`x`, `y` and `biome` say where on the map they are. The stash only shows on your
-own hero.
+`x`, `y` and `biome` say where on the map they are. `stash` and `offers` only
+show on your own hero.
 
 ## The stream
 

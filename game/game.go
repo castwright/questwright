@@ -267,6 +267,11 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 		return
 	}
 	if len(fields) >= 2 {
+		say := func(line string) { m.out.Say(msg.Network, msg.Channel, line) }
+		third := ""
+		if len(fields) >= 3 {
+			third = fields[2]
+		}
 		switch strings.ToLower(fields[1]) {
 		case "top":
 			arg := ""
@@ -329,7 +334,7 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, m.sheet(msg, fields))
 			return
 		case "travel":
-			m.setTravel(msg, fields)
+			say(m.setTravel(m.asker(msg), strings.Join(fields[2:], " ")))
 			return
 		case "town", "where":
 			m.out.Say(msg.Network, msg.Channel, m.townStatus(msg))
@@ -347,28 +352,28 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 			m.give(msg, fields)
 			return
 		case "quaff", "drink":
-			m.quaff(msg)
+			say(m.quaff(m.asker(msg)))
 			return
 		case "feats", "achievements":
 			m.out.Say(msg.Network, msg.Channel, m.featsStatus(msg, fields))
 			return
 		case "rest":
-			m.rest(msg)
+			say(m.rest(m.asker(msg)))
 			return
 		case "shop":
-			m.shop(msg)
+			say(m.shop(m.asker(msg)))
 			return
 		case "buy":
-			m.buy(msg, fields)
+			say(m.buy(m.asker(msg), third))
 			return
 		case "enchant":
-			m.enchant(msg, fields)
+			say(m.enchant(m.asker(msg), third))
 			return
 		case "revive":
-			m.revive(msg)
+			say(m.revive(m.asker(msg)))
 			return
 		case "bless":
-			m.bless(msg)
+			say(m.bless(m.asker(msg)))
 			return
 		case "rebirth", "ascend", "prestige":
 			m.rebirth(msg)

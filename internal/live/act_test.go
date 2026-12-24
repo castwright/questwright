@@ -1,0 +1,80 @@
+package live
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/castwright/questwright/game"
+)
+
+func TestAct(t *testing.T) {
+	r := newRig(t, func(c *Config) {
+		c.Viewer = func(q *http.Request) (Viewer, bool) {
+			v, ok := testViewer(q)
+			v.CSRF = "tok"
+			return v, ok
+		}
+	})
+	r.enroll("alice")
+	post := func(viewer, token, body string) (int, actView) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, r.srv.URL+"/api/act", strings.NewReader(body))
+		if viewer != "" {
+			req.Header.Set("X-Test-Viewer", viewer)
+		}
+		req.Header.Set("X-CSRF-Token", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var v actView
+		_ = json.NewDecoder(resp.Body).Decode(&v)
+		return resp.StatusCode, v
+	}
+	const travel = `{"do":"travel","what":"Quietford"}`
+	for _, c := range []struct {
+		viewer, token, body string
+		want                int
+	}{
+		{"", "tok", travel, http.StatusUnauthorized},
+		{"net|alice", "", travel, http.StatusForbidden},
+		{"net|alice", "tok", `{`, http.StatusBadRequest},
+		{"net|alice", "tok", `{"do":"setlevel","what":"99"}`, http.StatusBadRequest},
+		{"net|alice", "tok", `{"do":"travel","what":"` + strings.Repeat("x", maxActBody) + `"}`, http.StatusBadRequest},
+		{"net|bob", "tok", travel, http.StatusOK}, // no hero: told so
+		{"net|alice", "tok", travel, http.StatusOK},
+	} {
+		code, v := post(c.viewer, c.token, c.body)
+		if code != c.want {
+			t.Errorf("%s %.40s = %d; want %d", c.viewer, c.body, code, c.want)
+		}
+		if code == http.StatusOK && (v.Hero == nil) != (c.viewer == "net|bob") {
+			t.Errorf("%s got hero %+v", c.viewer, v.Hero)
+		}
+		if c.viewer == "net|alice" && code == http.StatusOK && v.Said != "alice sets out for Quietford." {
+			t.Errorf("said %q", v.Said)
+		}
+	}
+	var last int
+	for range actRate {
+		last, _ = post("net|alice", "tok", travel)
+	}
+	if last != http.StatusTooManyRequests {
+		t.Errorf("never told to slow down: %d", last)
+	}
+
+	// What's on offer is your business, not everybody's.
+	var other map[string]any
+	_ = json.NewDecoder(r.get(t, "/api/hero/"+r.id("net|alice"), "net|bob").Body).Decode(&other)
+	if _, ok := other["offers"]; ok || other["name"] != "alice" {
+		t.Errorf("somebody else's sheet: %v", other)
+	}
+	var me struct{ Hero struct{ Offers []game.Offer } }
+	_ = json.NewDecoder(r.get(t, "/api/me", "net|alice").Body).Decode(&me)
+	if me.Hero.Offers == nil {
+		t.Error("your own sheet has no offers")
+	}
+}
