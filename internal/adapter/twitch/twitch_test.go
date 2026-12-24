@@ -70,13 +70,22 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 	})
 	mux.HandleFunc("POST /oauth2/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		tok := map[string]string{"bot-code": "bot-token", "streamer-code": "streamer-token"}[r.PostForm.Get("code")]
+		tok := map[string]string{"bot-code": "bot-token", "streamer-code": "streamer-token", "second-code": "second-token"}[r.PostForm.Get("code")]
 		if tok == "" || r.PostForm.Get("code_verifier") == "" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "refresh_token": "r", "expires_in": 14400, "token_type": "bearer"})
+	})
+	mux.HandleFunc("POST /oauth2/revoke", func(w http.ResponseWriter, r *http.Request) {
+		if r.PostFormValue("client_id") != "cid" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		f.revoked[r.PostFormValue("token")] = true
+		f.mu.Unlock()
 	})
 	mux.HandleFunc("GET /helix/users", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -87,6 +96,10 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 			return
 		}
 		var data []user
+		if !r.URL.Query().Has("login") { // whose token is this?
+			id := identities[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+			data = append(data, user{ID: id.UserID, Login: id.Login})
+		}
 		for _, l := range r.URL.Query()["login"] {
 			if strings.Contains(l, "!") {
 				w.WriteHeader(http.StatusBadRequest)
