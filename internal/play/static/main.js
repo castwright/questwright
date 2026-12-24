@@ -159,7 +159,7 @@ function raidButton() {
 
 function drawLabel() {
   const h = state.hero, show = scene?.show, n = state.world.online.length;
-  $('scene').setAttribute('aria-label', show ? show.label : h ? `${h.name}, level ${h.level}, ${h.location}` : `${n} heroes online`);
+  $('scene').setAttribute('aria-label', show ? show.label : h ? `${h.name}, level ${h.level}, ${h.dungeon ? `in ${h.dungeon}` : h.location}` : `${n} heroes online`);
 }
 
 function drawPresence() {
@@ -374,7 +374,12 @@ async function boot() {
     down() { state.link = false; drawPresence(); },
     hero: (h) => hold(() => setHero(h)),
     fight(f) { scene?.fight(f); },
-    delve(e) { scene?.visit(e); },
+    delve(e) {
+      scene?.delve(e);
+      for (const o of [state.hero, ...state.world.online]) {
+        if (o?.key === e.key) Object.assign(o, e.end ? { dungeon: '', rooms: 0, rooms_total: 0 } : { dungeon: e.dungeon, rooms: e.left, rooms_total: e.rooms });
+      }
+    },
     town(e) { scene?.visit(e); },
     feed(line) {
       const show = () => {

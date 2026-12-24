@@ -4,6 +4,7 @@
 import { Battle } from './battle.js';
 import { Raid } from './raid.js';
 import { Visit, worthwhile } from './rooms.js';
+import { Den, Delving, eventful } from './den.js';
 import { Terrain, TILE, CHUNK_PX, DEEP, hash } from './terrain.js';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -29,6 +30,7 @@ export class TopDown {
     this.floats = [];
     this.queue = []; // what to act out next
     this.show = null;
+    this.den = null; // the dungeon the hero we're following is seen in
     this.onchange = () => {}; // a show began or ended, or there's a new one to watch
     this.t = 0;
     this.drops = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.7 + Math.random() * 0.6 }));
@@ -59,6 +61,8 @@ export class TopDown {
 
   // ---- shows: fights, dungeon rooms and town calls, acted out ----
 
+  get calm() { return still.matches; }
+
   // busy says something the hero you're following did is being acted out, or about
   // to be. Until it's done, the page shouldn't say how it went.
   get busy() { return !!this.show && this.show.f.key === this.follow || this.queue.length > 0; }
@@ -67,17 +71,26 @@ export class TopDown {
   // view; anyone else's is a mark over their head, to press.
   fight(f) {
     if (document.hidden) return;
-    if (f.key === this.follow) return this.line(f);
     const p = this.people.get(f.key);
+    if (f.key === this.follow) return this.line({ ...f, ...(f.dungeon && p?.delve && { pos: p.delve.total - p.delve.left + 1, total: p.delve.total }) });
     if (p) p.mark = { f, at: this.clock() };
     setTimeout(() => { if (!this.stopped) this.onchange(); }, STALE * 1000 + 100); // too late to watch by then
     this.onchange();
     if (still.matches && !this.show) this.draw();
   }
 
-  // visit takes a dungeon room or a town call. Only the followed hero's are shown.
+  // visit takes a town call. Only the followed hero's are shown.
   visit(e) {
     if (!document.hidden && e.key === this.follow && worthwhile(e)) this.line(e);
+  }
+
+  // delve takes a room of a dungeon, once it's settled. Everyone's are noted, so
+  // the view knows who's underground if it turns to them.
+  delve(e) {
+    const p = this.people.get(e.key), total = Math.max(e.rooms || 0, e.left, p?.delve?.name === e.dungeon ? p.delve.total : 0);
+    if (p) p.delve = e.end ? null : { name: e.dungeon, left: e.left, total };
+    if (!document.hidden && e.key === this.follow && eventful(e)) this.line({ ...e, pos: total - e.left, total });
+    else if (still.matches && !this.show) this.draw();
   }
 
   // raid shows a world boss: one that's risen or is still up, or how it ended.
@@ -109,8 +122,17 @@ export class TopDown {
 
   begin(f) {
     const p = this.people.get(f.key);
-    const who = { cls: p?.cls, pet: p?.pet };
-    this.show = f.raid ? new Raid(this.sprites, f, this.party(), still.matches) : f.rounds ? new Battle(this.sprites, f, who, still.matches) : new Visit(this.sprites, f, who, still.matches);
+    const who = { cls: p?.cls, pet: p?.pet }, calm = still.matches;
+    if (f.room) {
+      if (this.den?.name !== f.dungeon || f.room === 'found') this.den = new Den(this.sprites, f.dungeon, f.total, f.pos - 1);
+      this.show = new Delving(this.den, f, who, calm, f.pos);
+    } else if (f.rounds) {
+      this.show = new Battle(this.sprites, f, who, calm);
+      if (f.pos && f.key === this.follow) { // underground, they walk in on it first
+        if (this.den?.name !== f.dungeon) this.den = new Den(this.sprites, f.dungeon, f.total, f.pos - 1);
+        this.show = new Delving(this.den, f, who, calm, f.pos, this.show);
+      }
+    } else this.show = f.raid ? new Raid(this.sprites, f, this.party(), calm) : new Visit(this.sprites, f, who, calm);
     this.onchange();
   }
 
@@ -126,6 +148,18 @@ export class TopDown {
     const q = this.queue.shift();
     if (q) this.begin(q.f);
     else this.onchange();
+  }
+
+  // settle has the view underground when the followed hero is, and out when
+  // they're not. It waits for whatever's playing, which may be the way out.
+  settle() {
+    if (this.busy) return;
+    const d = this.people.get(this.follow)?.delve;
+    if (!d) this.den = null;
+    else if (this.den?.name !== d.name || this.den.total !== d.total || this.den.key !== this.follow) {
+      const seen = this.den?.name === d.name && this.den.total === d.total && !this.den.key ? this.den.seen : {};
+      this.den = Object.assign(new Den(this.sprites, d.name, d.total, d.total - d.left), { key: this.follow, seen });
+    } else this.den.pos = d.total - d.left;
   }
 
   // skip drops whatever is playing or waiting to.
@@ -159,8 +193,9 @@ export class TopDown {
       if (!p.x || !p.y) continue; // not on the map until their first tick
       here.add(p.key);
       const known = this.people.get(p.key);
-      if (known) Object.assign(known, { name: p.name, cls: p.class, pet: p.pet, level: p.level });
-      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, pet: p.pet, level: p.level, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
+      const delve = p.dungeon ? { name: p.dungeon, left: p.rooms, total: Math.max(p.rooms_total || 0, p.rooms, known?.delve?.name === p.dungeon ? known.delve.total : 0) } : null;
+      if (known) Object.assign(known, { name: p.name, cls: p.class, pet: p.pet, level: p.level, delve });
+      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, pet: p.pet, level: p.level, delve, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
     }
     for (const k of this.people.keys()) if (!here.has(k)) this.people.delete(k);
     this.pick();
@@ -204,7 +239,7 @@ export class TopDown {
     this.floats = this.floats.filter((f) => f.age < 3);
     if (this.show) {
       this.show.step(dt);
-      if (this.show.over) { this.show = null; this.next(); }
+      if (this.show.over) { this.show = this.show.then || null; this.next(); }
     }
     this.draw();
   }
@@ -213,7 +248,10 @@ export class TopDown {
     this.labels.length = 0;
     this.g.imageSmoothingEnabled = false;
     this.marks = [];
+    this.settle();
+    const eye = this.people.get(this.follow);
     if (this.show) this.show.draw(this);
+    else if (this.den) this.den.idle(this, { cls: eye.cls, pet: eye.pet }, eye.name);
     else this.map();
     this.present();
   }
@@ -255,8 +293,7 @@ export class TopDown {
       const x = o.x * TILE + 8 - cx, y = (o.y - 10) * TILE - cy;
       if (x > -60 && x < w + 60 && y > 0 && y < h + 20) this.label(o.name, x, y, '#ffe890', 140, 15);
     }
-    if (lead?.dungeon && this.follow === lead.key) { g.fillStyle = '#0a1218a0'; g.fillRect(0, 0, w, h); sprites.draw(g, 'cave', w / 2 - 23, h / 2 + 14); }
-    else this.sky(this.state.weather);
+    this.sky(this.state.weather);
     for (const f of this.floats) this.label(f.text, w / 2, h / 2 - 44 - f.age * 6, '#ffe28a', 160, 20);
   }
 
@@ -344,7 +381,12 @@ export class TopDown {
     const [mx, my] = this.where(p), x = Math.round(mx * TILE + 8 - cx), y = Math.round(my * TILE + 12 - cy);
     if (x < -40 || x > w + 40 || y < -10 || y > h + 50) { p.dog = null; return; }
     const mine = p.key === lead?.key, down = mine && lead.hp === 0, away = mine && !lead.online;
-    if (mine && lead.dungeon) return this.label(p.name, w / 2, h / 2 - 28, '#ffd98a', 90, 15);
+    if (p.delve) { // somebody else's: all there is to see up here is the way down
+      things.push({ y, draw: () => sprites.draw(g, 'cave', x - 23, y + 1) });
+      this.label(p.name, x, y - 42, '#ffffff', 80, 12, 1);
+      if (p.mark && this.clock() - p.mark.at < STALE) { this.marks.push({ x, y: y - 24, f: p.mark.f }); things.push({ y: 1e6, draw: () => sprites.draw(g, 'fight', x - 8, y - 52) }); }
+      return;
+    }
     const deep = this.land.depth(Math.round(mx), Math.round(my)), wet = deep > 0, rows = deep >= ROW, walk = this.walking(p);
     if (p.pet && !down) {
       const back = { left: [18, 0], right: [-18, 0], up: [-13, 6], down: [13, -6] }[p.dir].map((v) => (rows ? v * 2 : v));

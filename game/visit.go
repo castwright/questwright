@@ -20,7 +20,8 @@ const (
 type Delve struct {
 	Dungeon string `json:"dungeon"`
 	Room    string `json:"room"`
-	Left    int64  `json:"left"` // rooms still ahead
+	Left    int64  `json:"left"`  // rooms still ahead
+	Rooms   int64  `json:"rooms"` // how many there were to start with
 	Foe     string `json:"foe,omitempty"`
 	Gold    int64  `json:"gold,omitempty"`   // found here, not what a foe dropped
 	Damage  int64  `json:"damage,omitempty"` // done by a trap
@@ -31,6 +32,7 @@ type Delve struct {
 
 // delved publishes a room, with the hero's health as the sheet has it.
 func (m *Manager) delved(key, class string, sheet map[string]int64, d Delve) {
+	d.Rooms = max(roomsIn(sheet), d.Left)
 	d.HP, d.MaxHP = max(curHP(sheet, class), 0), maxHP(sheet, class)
 	m.publish(Event{Kind: EventDelve, Hero: key, Delve: &d})
 }

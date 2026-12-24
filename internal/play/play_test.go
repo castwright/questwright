@@ -214,7 +214,7 @@ func TestManifestCoversTheGame(t *testing.T) {
 		}
 		need[m.Foes[f]] = 1
 	}
-	for _, name := range []string{"crypt", "hall", "inn", "market", "temple"} {
+	for _, name := range []string{"inn", "market", "temple"} {
 		r := m.Rooms[name]
 		if _, err := fs.Stat(embedded, "static/topdown/"+r.Image); r.Image == "" || err != nil {
 			t.Errorf("no room for the %s", name)
@@ -230,7 +230,7 @@ func TestManifestCoversTheGame(t *testing.T) {
 			need["walk/"+r.Keeper[0].(string)+"/down"] = 3
 		}
 	}
-	for _, n := range []string{"room/chest", "room/opened", "room/hoard"} {
+	for _, n := range []string{"cave", "room/chest", "room/opened", "room/hoard", "room/throne", "room/candles", "room/bones", "room/urn", "room/barrel", "room/crate", "room/coffin", "room/sack"} {
 		need[n] = 1
 	}
 	for n, frames := range need {

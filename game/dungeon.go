@@ -13,8 +13,9 @@ import (
 // holds the dungeon's lord, a fat purse, and guaranteed treasure. Get downed
 // inside and you're dragged out, the delve lost.
 //
-// State is two fields: the "dgn" room counter on the sheet, and a string key with
-// the dungeon's name — so a delve survives a restart.
+// State is the "dgn" room counter on the sheet, "dgt" for how many there were to
+// start with, and a string key with the dungeon's name — so a delve survives a
+// restart.
 
 const (
 	dungeonOdds     = 60 // ~1-in-N chance per tick a roaming idler finds one
@@ -46,9 +47,14 @@ func (m *Manager) inDungeon(ctx context.Context, key string) bool {
 	return s["dgn"] > 0
 }
 
+// roomsIn is how many rooms the dungeon a sheet is in started with. A delve begun
+// before that was kept only knows what's left.
+func roomsIn(sheet map[string]int64) int64 { return max(sheet["dgt"], sheet["dgn"]) }
+
 // exitDungeon clears the delve state.
 func (m *Manager) exitDungeon(ctx context.Context, key string) {
 	_ = m.store.HSet(ctx, sheetKey(key), "dgn", 0)
+	_ = m.store.HSet(ctx, sheetKey(key), "dgt", 0)
 	_ = m.store.Del(ctx, dungeonKey(key))
 }
 
@@ -68,6 +74,8 @@ func (m *Manager) maybeDiscoverDungeon(ctx context.Context, p player) {
 	rooms := int64(dungeonMinRooms + m.roll(dungeonMaxRooms-dungeonMinRooms+1))
 	name := dungeonNames[m.roll(len(dungeonNames))]
 	_ = m.store.HSet(ctx, sheetKey(p.key), "dgn", rooms)
+	_ = m.store.HSet(ctx, sheetKey(p.key), "dgt", rooms)
+	sheet["dgt"] = rooms
 	_ = m.store.SetStr(ctx, dungeonKey(p.key), name)
 	m.drama(p.network, p.channel,
 		"🏚 %s stumbles on %s — %d rooms of darkness yawn ahead. they descend…", p, name, rooms)

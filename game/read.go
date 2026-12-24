@@ -56,6 +56,7 @@ type CharView struct {
 	Guild      string          `json:"guild"`       // guild name, empty if unaffiliated
 	Dungeon    string          `json:"dungeon"`     // the dungeon being delved, empty if not underground
 	Rooms      int64           `json:"rooms"`       // rooms left in that delve
+	RoomsTotal int64           `json:"rooms_total"` // and how many it started with
 	Draughts   int64           `json:"draughts"`    // healing draughts carried
 	DuelWins   int64           `json:"duel_wins"`   // career spar wins
 	X          int             `json:"x"`           // map position; 0 until first placed
@@ -225,6 +226,7 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 		Guild:      gld,
 		Dungeon:    dgn,
 		Rooms:      sheet["dgn"],
+		RoomsTotal: roomsIn(sheet),
 		Draughts:   sheet["pots"],
 		DuelWins:   sheet["duelw"],
 		X:          int(x),
@@ -333,6 +335,10 @@ type Figure struct {
 	Level int64  `json:"level"`
 	X     int    `json:"x"` // 0 until first placed
 	Y     int    `json:"y"`
+
+	Dungeon    string `json:"dungeon,omitempty"`     // the one being delved
+	Rooms      int64  `json:"rooms,omitempty"`       // rooms left in it
+	RoomsTotal int64  `json:"rooms_total,omitempty"` // and how many it started with
 }
 
 // ReadFigure returns the figure for key, and whether there is such a hero.
@@ -347,7 +353,12 @@ func ReadFigure(ctx context.Context, store store.Store, key string) (Figure, boo
 	}
 	class, _ := store.GetStr(ctx, classKey(key))
 	pet, _ := store.GetStr(ctx, petKey(key))
-	return Figure{Class: class, Pet: pet, Level: level, X: int(sheet["mx"]), Y: int(sheet["my"])}, true
+	f := Figure{Class: class, Pet: pet, Level: level, X: int(sheet["mx"]), Y: int(sheet["my"])}
+	if sheet["dgn"] > 0 {
+		f.Dungeon, _ = store.GetStr(ctx, dungeonKey(key))
+		f.Rooms, f.RoomsTotal = sheet["dgn"], roomsIn(sheet)
+	}
+	return f, true
 }
 
 // ReadPlace returns where on the map key's hero is, and whether they're on it.

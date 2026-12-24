@@ -385,7 +385,8 @@ func TestBrowser(t *testing.T) {
 		{"it snows in midwinter", "Bob", browserSnow},
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
-		{"dungeons and towns have scenes", "Bob", browserScenes},
+		{"towns have scenes", "Bob", browserScenes},
+		{"a delve stays underground", "Bob", browserDelve},
 		{"raids are acted out", "Bob", browserRaid},
 		{"towns have buttons", phoneViewer, browserTown},
 	}
@@ -1024,17 +1025,16 @@ func browserScenes(t *testing.T, pw *playWorld, b *tab) {
 		const v = new TopDown(c, sprites, { towns: [], size: 500 });
 		v.stop();
 		v.resize();
-		const base = { key: 'a', name: 'A', hp: 5, max_hp: 9 }, room = (room, more) => ({ ...base, dungeon: 'the Pit', room, left: 1, ...more }), call = (service, did, item) => ({ ...base, town: 'T', service, did, item, paid: 5 });
-		const show = [room('found'), room('chest', { gold: 5 }), room('trap', { damage: 2 }), room('trap', { damage: 9, end: 'lost' }), room('lord', { gold: 9, end: 'cleared' }),
-			call('inn', 'rest'), call('market', 'buy', 'helm'), call('market', 'buy', 'potion'), call('market', 'buy', 'mount'), call('market', 'enchant', 'ring'), call('temple', 'bless'), call('temple', 'revive')];
-		const skip = [room('foe'), room('lord', { end: 'lost' }), room('something new'), call('market', 'something new')];
+		const base = { key: 'a', name: 'A', hp: 5, max_hp: 9 }, call = (service, did, item) => ({ ...base, town: 'T', service, did, item, paid: 5 });
+		const show = [call('inn', 'rest'), call('market', 'buy', 'helm'), call('market', 'buy', 'potion'), call('market', 'buy', 'mount'), call('market', 'enchant', 'ring'), call('temple', 'bless'), call('temple', 'revive')];
+		const skip = [call('market', 'something new')];
 		for (const e of skip) if (worthwhile(e)) bad.push('shows ' + JSON.stringify(e));
 		for (const e of show) for (const calm of [false, true]) {
 			if (!worthwhile(e)) { bad.push('skips ' + JSON.stringify(e)); continue; }
 			const s = v.show = new Visit(sprites, e, { cls: 'nobody', pet: 'imp' }, calm);
 			let secs = 0;
 			while (!s.over && secs < 20) { s.step(0.25); secs += 0.25; if (!s.over) v.draw(); }
-			if (secs > 7) bad.push((e.did || e.room) + ' takes ' + secs);
+			if (secs > 7) bad.push(e.did + ' takes ' + secs);
 			if (/undefined|null|NaN/.test(s.line + s.more) || !s.label.includes('A')) bad.push('says ' + s.line + ' / ' + s.more);
 		}
 		c.remove();
@@ -1043,6 +1043,68 @@ func browserScenes(t *testing.T, pw *playWorld, b *tab) {
 	b.must(script + `, ''`)
 	b.until("one of everything", `!!window.shown`)
 	if got := b.must(`window.shown`); got != "fine" {
+		t.Error(got)
+	}
+}
+
+// A dungeon keeps the view from the way in to the way out, whoever you follow,
+// and its map comes out whole and the same every time.
+func browserDelve(t *testing.T, _ *playWorld, b *tab) {
+	b.scenery()
+	const script = `(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { plan } = await import('./static/den.js');
+		const bad = [], names = ['the Sunken Crypt', 'the Warrens of Ash', 'the Hollow Spire', 'the Drowned Vault', 'the Gloomforge', 'the Barrow of Kings', "the Serpent's Coil", 'the Pit'];
+		for (const name of names) for (let n = 1; n <= 9; n++) {
+			const { rooms, w, h } = plan(name, n), id = name + ' ' + n;
+			if (rooms.length !== n + 1) bad.push(id + ' has ' + rooms.length);
+			if (JSON.stringify(plan(name, n).rooms) !== JSON.stringify(rooms)) bad.push(id + ' moves');
+			rooms.forEach((r, i) => {
+				if (r.x - r.rw < 1 || r.y - r.rh < 3 || r.x + r.rw >= w - 1 || r.y + r.rh >= h - 1) bad.push(id + ' leaves the map');
+				if (i && r.x !== rooms[i - 1].x && r.y !== rooms[i - 1].y) bad.push(id + ' has a bent hall');
+				for (const o of rooms.slice(0, i)) if (Math.abs(r.x - o.x) <= r.rw + o.rw && Math.abs(r.y - o.y) <= r.rh + o.rh) bad.push(id + ' has rooms on top of each other');
+			});
+		}
+		const c = document.createElement('canvas');
+		c.style.cssText = 'width:300px;height:400px';
+		document.body.append(c);
+		const v = new TopDown(c, await loadSprites(), { towns: [], size: 500 });
+		v.stop();
+		v.resize();
+		let maps = 0;
+		const map = v.map;
+		v.map = function () { maps++; map.call(this); };
+		const who = { key: 'a', name: 'A', class: 'bard', pet: 'imp', level: 3, online: true, hp: 5, x: 9, y: 9 };
+		v.set({ weather: 'clear', lead: null, party: [who] });
+		const run = (secs) => { for (let s = 0; s < secs; s += 0.1) v.step(0.1); };
+		const says = (what, want) => { const got = v.show?.label || 'nothing'; if (!got.includes(want)) bad.push(what + ' says ' + got); };
+		const room = (room, left, more) => v.delve({ key: 'a', name: 'A', hp: 5, max_hp: 9, dungeon: 'the Pit', room, left, rooms: 4, ...more });
+		const fight = (foe) => v.fight({ key: 'a', name: 'A', foe, dungeon: 'the Pit', hp: 9, max_hp: 9, foe_hp: 4, result: 'won', rounds: [{ dealt: 4, taken: 0, hp: 9, foe_hp: 0 }] });
+		const at = (what, pos) => { if (v.show || v.den?.pos !== pos) bad.push(what + ' is in room ' + v.den?.pos + ', not ' + pos); };
+		v.draw();
+		if (!maps) bad.push('starts underground');
+		maps = 0;
+		room('found', 4); says('the way in', 'finds'); run(10); at('the way in', 0);
+		fight('rat'); room('foe', 3); says('the rat', 'rat'); if (v.den.pos !== 0) bad.push('the fight is over before they walk in'); run(12); at('the rat', 1);
+		room('chest', 2, { gold: 5 }); says('the chest', 'chest'); run(10); at('the chest', 2);
+		if (JSON.stringify(v.den.seen) !== '{"0":"found","1":"foe","2":"chest"}') bad.push('remembers ' + JSON.stringify(v.den.seen));
+		room('trap', 1, { damage: 2 }); run(10); at('the trap', 3);
+		fight('lord'); room('lord', 0, { gold: 9, end: 'cleared' }); run(8); says('the end', 'clears');
+		if (maps) bad.push('the world showed ' + maps + ' times');
+		run(10);
+		if (v.den || !maps) bad.push('never came out');
+		v.set({ weather: 'clear', lead: { ...who, dungeon: 'the Pit', rooms: 1, rooms_total: 4 }, party: [] });
+		v.draw(); at('a reload', 3);
+		room('trap', 0, { damage: 9, end: 'lost' }); run(10);
+		if (v.den) bad.push('a felled hero stays in');
+		v.set({ weather: 'clear', lead: who, party: [{ ...who, key: 'b', name: 'B', dungeon: 'the Pit', rooms: 2, rooms_total: 4 }] });
+		v.draw();
+		if (v.den) bad.push("in somebody else's dungeon");
+		c.remove();
+		window.delved = bad.slice(0, 9).join('; ') || 'fine';
+	})().catch((e) => { window.delved = String(e.stack || e); })`
+	b.must(script + `, ''`)
+	b.until("the delve", `!!window.delved`)
+	if got := b.must(`window.delved`); got != "fine" {
 		t.Error(got)
 	}
 }

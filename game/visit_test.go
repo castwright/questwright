@@ -59,6 +59,9 @@ func TestDelveRooms(t *testing.T) {
 			if r.HP < 0 || r.HP > r.MaxHP || r.MaxHP == 0 {
 				t.Errorf("health %d of %d", r.HP, r.MaxHP)
 			}
+			if r.Rooms < dungeonMinRooms || r.Rooms > dungeonMaxRooms || (r.Room == RoomFound && r.Rooms != r.Left) {
+				t.Errorf("room %d: %d rooms in all, %d left", i, r.Rooms, r.Left)
+			}
 			if r.Room == RoomFound {
 				if i > 0 && rooms[i-1].End == "" {
 					t.Errorf("found %s with %s unfinished", r.Dungeon, in)
@@ -145,4 +148,37 @@ func TestTownVisits(t *testing.T) {
 			t.Errorf("%s at the %s: sent %+v, want one %+v (%s)", c.cmd, c.service, got, c.want, r.last())
 		}
 	}
+}
+
+// The page draws a dungeon from its name and size, so both have to be there for
+// any hero underground, and gone once they're out.
+func TestFigureUnderground(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newMgr()
+	key := "net|alice"
+	set := func(fields map[string]int64) {
+		t.Helper()
+		for f, v := range fields {
+			if err := m.store.HSet(ctx, sheetKey(key), f, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(what, name string, left, total int64) {
+		t.Helper()
+		f, ok := ReadFigure(ctx, m.store, key)
+		if !ok || f.Dungeon != name || f.Rooms != left || f.RoomsTotal != total {
+			t.Errorf("%s: in %q with %d of %d rooms left; want %q, %d of %d", what, f.Dungeon, f.Rooms, f.RoomsTotal, name, left, total)
+		}
+	}
+	set(map[string]int64{"level": 3}) // first: it makes the hero
+	set(map[string]int64{"dgn": 2, "dgt": 5})
+	if err := m.store.SetStr(ctx, dungeonKey(key), "the Sunken Crypt"); err != nil {
+		t.Fatal(err)
+	}
+	check("part way", "the Sunken Crypt", 2, 5)
+	set(map[string]int64{"dgt": 0})
+	check("begun before the size was kept", "the Sunken Crypt", 2, 2)
+	m.exitDungeon(ctx, key)
+	check("out", "", 0, 0)
 }

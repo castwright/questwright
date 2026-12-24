@@ -498,26 +498,6 @@ const HOLYPROP = {
   candles: () => new Px(24, 34).box(11, 14, 3, 17, '#b87828').box(6, 30, 13, 3, '#7a4a1c').box(3, 13, 19, 2, '#f0b444').box(3, 6, 3, 7, '#fffaf0').box(11, 4, 3, 9, '#fffaf0').box(19, 6, 3, 7, '#fffaf0').edge().bake(),
   cot: () => new Px(44, 24).box(2, 10, 40, 9, '#e8dcbc').box(2, 10, 40, 2, '#fffaf0').box(2, 17, 40, 2, '#8c5c3a').box(4, 19, 3, 4, '#3a2420').box(37, 19, 3, 4, '#3a2420').box(3, 8, 9, 6, '#fffaf0').edge().bake(),
 };
-function cryptRoom(kind, seed) {
-  const c = mk(ROOM.w, ROOM.h), q = c.getContext('2d'), box = (x, y, w, h, k) => { q.fillStyle = k; q.fillRect(x, y, w, h); }, W5 = R.wet, h2 = (a, b, s) => hash(a + seed * 97, b, s);
-  for (let y = 60, r = 0; y < ROOM.h; y += 14, r++) for (let x = -(r % 2) * 13; x < ROOM.w; x += 26) { const v = h2(x, y, 151); box(x, y, 26, 14, v < 0.4 ? '#2c444a' : v < 0.8 ? '#30494e' : '#283e46'); box(x, y, 26, 1, W5[3]); box(x, y + 13, 26, 1, W5[1]); box(x + 25, y, 1, 14, W5[1]); if (v > 0.75) { box(x + 7, y + 4, 5, 1, W5[1]); box(x + 11, y + 5, 1, 5, W5[1]); box(x + 12, y + 9, 4, 1, W5[1]); } if (v < 0.16) for (let i = 0; i < 7; i++) box(x + h2(i, x + y, 152) * 24 | 0, y + h2(i, x - y, 153) * 12 | 0, 2, 1, i % 2 ? '#2f7442' : '#1d4a34'); }
-  for (let i = 0; i < 5; i++) { // standing water
-    const x = i % 2 ? 40 + h2(i, 1, 154) * 60 : 216 + h2(i, 2, 154) * 60, y = 100 + h2(i, 3, 154) * 120, rx = 14 + h2(i, 4, 154) * 16, ry = 5 + h2(i, 5, 154) * 6;
-    for (let b = -ry - 1 | 0; b <= ry + 1; b++) for (let a = -rx - 1 | 0; a <= rx + 1; a++) { const d = Math.hypot(a / rx, b / ry) + (noise2(a / 5 + i * 9, b / 3) - 0.5) * 0.5; if (d < 1) box(x + a | 0, y + b | 0, 1, 1, d > 0.86 ? W5[1] : b < -ry * 0.3 ? '#1c5a66' : (a + b * 3 | 0) % 13 === 0 ? '#58a8a8' : '#17505a'); }
-  }
-  const brick = (x0, y0, w, h) => { for (let y = 0, r = 0; y < h; y += 8, r++) for (let x = -(r % 2) * 8; x < w; x += 16) { const a = Math.max(x, 0), b = Math.min(x + 15, w), v = h2(x + x0, y + y0, 155); if (b <= a) continue; box(x0 + a, y0 + y, b - a, 7, v < 0.5 ? '#3c565a' : v < 0.88 ? '#456466' : '#2f7442'); box(x0 + a, y0 + y, b - a, 1, W5[4]); box(x0 + a, y0 + y + 6, b - a, 1, W5[2]); } };
-  box(0, 0, ROOM.w, 60, W5[0]); brick(0, 0, ROOM.w, 56); box(0, 55, ROOM.w, 5, W5[0]);
-  box(0, 60, 14, ROOM.h, W5[0]); box(306, 60, 14, ROOM.h, W5[0]); brick(0, 60, 12, 202); brick(308, 60, 12, 202);
-  box(0, 242, 134, 20, W5[0]); box(186, 242, 134, 20, W5[0]); brick(0, 244, 132, 18); brick(188, 244, 132, 18); box(0, 242, 132, 2, W5[4]); box(188, 242, 132, 2, W5[4]);
-  for (const x of [58, 262]) { box(x - 9, 0, 18, 60, W5[1]); box(x - 8, 0, 16, 58, '#456466'); box(x - 8, 0, 3, 58, W5[4]); box(x + 5, 0, 3, 58, W5[2]); box(x - 11, 52, 22, 8, W5[2]); box(x - 11, 52, 22, 1, W5[4]); }
-  for (let i = 0; i < 9; i++) { const x = 20 + h2(i, 6, 156) * 280 | 0, n = 8 + h2(i, 7, 156) * 24 | 0; if (Math.abs(x - 160) > 34) for (let y = 0; y < n; y++) box(x + Math.round(Math.sin(y / 3 + i) * 1.2), y, 2, 1, y % 4 < 2 ? '#2f7442' : '#1d4a34'); } // hanging roots
-  if (kind !== 'lord') { const p = new Px(56, 60); for (let y = 0; y < 60; y++) for (let x = 0; x < 56; x++) { const d = y < 26 ? Math.hypot(x - 27.5, y - 26) : Math.abs(x - 27.5); if (d < 27) p.set(x, y, d > 25.5 ? W5[4] : d > 20 ? ((y < 26 ? Math.floor(Math.atan2(y - 26, x - 27.5) * 5) : y >> 3) % 2 ? '#648684' : '#547472') : d > 18.5 ? W5[0] : y > 38 ? [W5[2], W5[1], '#101c24'][clamp((58 - y) / 7 | 0, 0, 2)] : '#0a1218'); } q.drawImage(p.bake(), 132, 0); }
-  else {
-    box(100, 74, 120, 34, W5[1]); box(102, 72, 116, 28, '#547472'); box(102, 72, 116, 2, '#8caaa4'); box(102, 99, 116, 1, W5[0]); box(142, 98, 36, 146, '#3a1c38'); box(144, 98, 32, 146, '#542a4c'); box(146, 98, 1, 146, '#b87828'); box(173, 98, 1, 146, '#b87828'); for (let i = 0; i < 22; i++) box(144 + h2(i, 8, 157) * 28 | 0, 104 + h2(i, 9, 157) * 130 | 0, 3, 2, '#3a1c38');
-    for (const x of [96, 200]) { box(x, 8, 24, 38, '#3a1c38'); box(x + 2, 8, 20, 36, '#643058'); for (let j = 0; j < 6; j++) box(x + 11 - j, 18 + j, j * 2 + 2, 1, '#f0b444'); box(x + 6, 25, 12, 2, '#b87828'); box(x + 2, 44, 6, 5, '#643058'); box(x + 13, 44, 5, 8, '#643058'); }
-  }
-  return c;
-}
 const CRYPTPROP = {
   coffin: () => new Px(34, 50).poly([[8, 2], [26, 2], [32, 14], [27, 47], [7, 47], [2, 14]], R.wet.slice(2), (x) => 0.9 - x / 50).poly([[11, 6], [23, 6], [28, 15], [24, 42], [10, 42], [6, 15]], R.wet.slice(1, 4), (x) => 0.8 - x / 60).poly([[17, 12], [21, 18], [17, 24], [13, 18]], R.wet.slice(3), 0.8).box(12, 30, 10, 1, R.wet[4]).box(12, 33, 10, 1, R.wet[4]).edge('#0a1218').bake(),
   bones: () => new Px(26, 14).cap(4, 11, 15, 8, 1, 1, R.bone).cap(8, 6, 18, 12, 1, 1, R.bone).ell(20, 6, 4, 4, R.bone).box(18, 6, 2, 2, '#16161f').box(21, 6, 2, 2, '#16161f').edge('#0a1218').bake(),
@@ -538,10 +518,6 @@ const ROOMS = {
     set: [['elk', 44, 104, 104], ['rail', 47, 126], ['bar', 236, 108], ['crate', 304, 122], ['crate', 292, 136], ['sack', 306, 150], ['crate', 20, 214], ['crate', 44, 218], ['sack', 30, 230], ['sack', 296, 226]] },
   temple: { art: sanctum, path: [[160, 256], [160, 126]], at: [76, 146], keeper: ['priest', 160, 80], lights: [[160, 70, 110], [70, 150, 56], [250, 150, 56], [160, 190, 90]], fires: [[100, 65, 1], [108, 63, 1], [116, 65, 1], [204, 65, 1], [212, 63, 1], [220, 65, 1]],
     set: [['altar', 160, 102], ['candles', 108, 92], ['candles', 212, 92], ['pillar', 24, 130], ['pillar', 296, 130], ['pillar', 24, 238], ['pillar', 296, 238], ['pew', 250, 172], ['pew', 250, 206], ['pew', 76, 206], ['cot', 76, 146]] },
-  crypt: { art: () => cryptRoom('room', 1), path: [[160, 256], [160, 164], [204, 164]], at: [238, 162], lights: [[160, 170, 110], [58, 34, 46], [262, 34, 46], [232, 146, 60]], fires: [[58, 34, 3, 1], [262, 34, 3, 1]],
-    set: [['urn', 262, 122], ['urn', 278, 128], ['coffin', 52, 130], ['bones', 90, 190], ['bones', 60, 222]] },
-  hall: { art: () => cryptRoom('lord', 4), path: [[160, 256], [160, 156]], at: [160, 122], lights: [[160, 150, 120], [58, 34, 46], [262, 34, 46], [160, 80, 70]], fires: [[58, 34, 3, 1], [262, 34, 3, 1]],
-    set: [['throne', 160, 96], ['coffin', 44, 160], ['coffin', 276, 160], ['urn', 40, 222], ['urn', 280, 222], ['bones', 90, 204]] },
 };
 const KEEPERS = ['keeper', 'shopkeep', 'priest'];
 
