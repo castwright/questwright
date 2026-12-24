@@ -664,7 +664,11 @@ func TestEverythingAtOnce(t *testing.T) {
 		_, _ = n.Channel("tw", "w0-a")
 	})
 
+	// Long enough to collide, and on a slow machine, until enough has happened.
 	time.Sleep(2 * time.Second)
+	for end := time.Now().Add(time.Minute); (changes.Load() < 20 || seen.Load() == 0) && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+	}
 	stop()
 	finished := make(chan struct{})
 	go func() { wg.Wait(); close(finished) }()
