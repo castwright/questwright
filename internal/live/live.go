@@ -316,6 +316,8 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		a.passing("fight", fightData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Fight: e.Fight})
 	case game.EventDelve:
 		a.passing("delve", delveData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Delve: e.Delve})
+	case game.EventRaid:
+		a.passing("raid", e.Raid)
 	case game.EventTown:
 		a.passing("town", townData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Visit: e.Visit})
 	}

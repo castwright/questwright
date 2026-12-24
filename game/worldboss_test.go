@@ -101,3 +101,36 @@ func TestWorldBossTracksTopDamager(t *testing.T) {
 		t.Fatalf("victory should crown the top damager (alice), got %v", r.lines)
 	}
 }
+
+// Whoever's watching hears how a raid ended, after the boss itself is gone.
+func TestWorldBossSaysHowItEnded(t *testing.T) {
+	for _, won := range []bool{true, false} {
+		m, _, _ := newMgr()
+		m.Handle(chanMsg("alice", "!rpg"))
+		m.spawnWorldBoss(context.Background(), "net", "#chan")
+		var kinds []string
+		var end *RaidEnd
+		m.SetPublisher(func(e Event) {
+			if e.Kind == EventBoss || e.Kind == EventRaid {
+				kinds = append(kinds, e.Kind)
+			}
+			if e.Raid != nil {
+				end = e.Raid
+			}
+		})
+		name := m.boss.Name
+		m.worldBossTick(context.Background()) // one blow each
+		if won {
+			m.boss.HP = 1
+		} else {
+			m.boss.Deadline = 0
+		}
+		m.worldBossTick(context.Background())
+		if want := (RaidEnd{Name: name, Won: won, Players: 1, TopName: "alice"}); end == nil || *end != want {
+			t.Errorf("ended %+v, want %+v", end, want)
+		}
+		if n := len(kinds); n < 2 || kinds[n-1] != EventRaid || kinds[n-2] != EventBoss {
+			t.Errorf("heard %v; want the boss gone, then how", kinds)
+		}
+	}
+}

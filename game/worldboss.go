@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/castwright/questwright/store"
 )
@@ -30,6 +31,22 @@ var worldBosses = []string{
 	"the Worldsmÿður, Devourer of Stars",
 	"Gorvulk, Drummer of the Dead",
 	"the Mind Beneath the Marsh",
+}
+
+// WorldBosses lists every colossus there is.
+func WorldBosses() []string { return slices.Clone(worldBosses) }
+
+// RaidEnd is how a world boss's visit ended.
+type RaidEnd struct {
+	Name    string `json:"name"`
+	Won     bool   `json:"won"`                // slain, or it ran out the clock
+	Players int    `json:"players"`            // how many heroes struck it
+	TopName string `json:"top_name,omitempty"` // who hit hardest
+}
+
+func (m *Manager) raidOver(b *worldBoss, won bool) {
+	topKey, _ := topDamager(b.Damage)
+	m.publish(Event{Kind: EventRaid, Raid: &RaidEnd{Name: b.Name, Won: won, Players: len(b.Players), TopName: b.Players[topKey]}})
 }
 
 func bossKey() string { return "rpg:wboss" }
@@ -181,6 +198,7 @@ func (m *Manager) worldBossTick(ctx context.Context) {
 	if m.now().Unix() >= b.Deadline {
 		m.big(b.Network, b.Channel, "🌑 %s departs unbroken — the realm exhales, and lives to fight another day.", b.Name)
 		m.clearBoss(ctx)
+		m.raidOver(b, false)
 		return
 	}
 	var total int64
@@ -211,6 +229,7 @@ func (m *Manager) worldBossTick(ctx context.Context) {
 	if b.HP <= 0 {
 		m.rewardWorldBoss(ctx, b)
 		m.clearBoss(ctx)
+		m.raidOver(b, true)
 		return
 	}
 	m.saveBoss(ctx, b)

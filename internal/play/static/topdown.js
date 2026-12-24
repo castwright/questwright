@@ -3,6 +3,7 @@
 // plus moves() once a tick. The server decides where everyone is. This only
 // walks them there.
 import { Battle } from './battle.js';
+import { Raid } from './raid.js';
 import { Visit, worthwhile } from './rooms.js';
 import { Terrain, TILE, CHUNK_PX, hash } from './terrain.js';
 
@@ -79,6 +80,13 @@ export class TopDown {
     if (!document.hidden && e.key === this.follow && worthwhile(e)) this.line(e);
   }
 
+  // raid shows a world boss: one that's risen or is still up, or how it ended.
+  raid(e) {
+    if (document.hidden) return;
+    const eye = this.people.get(this.follow), [x, y] = eye ? this.where(eye) : [250, 250];
+    this.line({ ...e, raid: true, key: this.follow, biome: this.land.near(x, y).terrain });
+  }
+
   line(f) {
     this.queue = [...this.queue.slice(-1), { f, at: this.clock() }];
     if (this.show && this.show.f.key !== f.key) this.show = null; // you were watching someone else
@@ -102,8 +110,14 @@ export class TopDown {
   begin(f) {
     const p = this.people.get(f.key);
     const who = { cls: p?.cls, pet: p?.pet };
-    this.show = f.rounds ? new Battle(this.sprites, f, who, still.matches) : new Visit(this.sprites, f, who, still.matches);
+    this.show = f.raid ? new Raid(this.sprites, f, this.party(), still.matches) : f.rounds ? new Battle(this.sprites, f, who, still.matches) : new Visit(this.sprites, f, who, still.matches);
     this.onchange();
+  }
+
+  // party is who's at a raid: the hero you're following, then the strongest.
+  party() {
+    const all = [...this.people.values()].sort((a, b) => (b.key === this.follow) - (a.key === this.follow) || b.level - a.level);
+    return all.map((p) => ({ cls: p.cls }));
   }
 
   next() {

@@ -41,6 +41,7 @@ own hero.
 | `online` | everyone | `{key, name, online, class, pet, level, x, y}` — a hero came online or went offline |
 | `moves` | everyone | `{secs, heroes: [{key, x, y}]}` — where everyone online is after a tick, 200 at most, and how long until the next one. It isn't kept for resume |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
+| `raid` | everyone | how a world boss's visit ended: `{name, won, players, top_name}`. `won` is false if it ran out the clock. It isn't kept for resume |
 | `hero` | only that hero's own viewer | the full sheet, on connect and every tick while online |
 | `fight` | everyone | a hero just fought: see [Fights](#fights) |
 | `delve` | everyone | a hero found a dungeon or settled a room of one: see [Dungeons and towns](#dungeons-and-towns) |
