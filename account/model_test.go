@@ -118,7 +118,7 @@ func (w *model) step() (moved []string, err error) {
 		if err != nil {
 			return nil, err
 		}
-		code, _, err := w.m.NewLinkCode(ctx, acct)
+		code, _, err := w.m.NewLinkCode(ctx, acct, x)
 		w.logf("%s gets code %d for %s", x, len(w.codes), acct)
 		w.codes = append(w.codes, &modelCode{code: code, group: w.group[x]})
 		return nil, err

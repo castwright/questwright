@@ -44,7 +44,7 @@ platform they watch on. No password, nothing to install.
 Linking two identities that each have a hero in the same world means one has
 to go. The side with more total levels stays; the other side's heroes
 **retire** — off the leaderboards, out of their guild, offline. Nothing is
-deleted: `!unlink` the identity a hero was retired with and play from it in chat
+deleted: [unlink](#unlinking) the identity a hero was retired with and play from it in chat
 again, and the hero is back on the leaderboard at the level it had. Its guild
 doesn't come with it.
 
@@ -86,10 +86,18 @@ configured, `!register` no longer makes new accounts — it points people at
 
 ## Unlinking
 
-DM the bot `!unlink` from the identity that's leaving. The account and its heroes
-stay with whoever's left on it, and the one that leaves can't get back in: not in
-chat, not by signing in on the web, not through a browser it had already signed in
-with.
+Press **Unlink** next to the identity at `/login`. The page says what goes with it —
+the hero it plays next, the browsers it signs out, any channel or world it runs on
+a [hosted network](hosted-network.md#who-owns-a-channel) — and asks before it does
+anything. If any of that changes before you confirm, it asks again. On IRC or
+Discord you can also DM the bot `!unlink` from the identity that's leaving. That one
+doesn't ask.
+
+The account and its heroes stay with whoever's left on it, and the one that leaves
+can't get back in: not in chat, not by signing in on the web, not through a browser
+it had already signed in with. Link codes it made stop working, and so does the
+account's [stream token](hosted-network.md#your-overlay-token) — it could have a
+copy. That goes for `!unlink` too. If you still stream there, make a new token.
 
 - **It plays on its own again.** If it had a hero to itself before it was linked,
   that's the one it gets — including one it was left alone with when everybody else
@@ -97,8 +105,9 @@ with.
 - **If the account started with it,** the hero it grew is the account's now, so it
   starts a new one. To keep the hero with that identity, unlink the *others*
   instead.
-- **The only identity on an account can't leave,** unless the account has a
-  password. Nobody could ever sign in to that account again.
+- **The only identity on an account can't leave.** Nobody could ever sign in to that
+  account again. If it has a password somebody could, so there `!unlink` works, but
+  the web page still won't.
 - **A password is still a way in.** Whoever knows a password account's password can
   `!link` back to it, even after unlinking. That stops once the account is merged
   into another one: the password doesn't come along, so get a code on the web.

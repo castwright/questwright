@@ -207,7 +207,7 @@ func TestLinkCodeFromIRC(t *testing.T) {
 	m.now = func() time.Time { return now }
 	ctx := context.Background()
 	acct, _ := m.SignIn(ctx, "twitch|1234", "Bob")
-	code, exp, err := m.NewLinkCode(ctx, acct)
+	code, exp, err := m.NewLinkCode(ctx, acct, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestLinkCodeExpires(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	m.now = func() time.Time { return now }
 	acct, _ := m.SignIn(context.Background(), "twitch|1234", "Bob")
-	code, _, _ := m.NewLinkCode(context.Background(), acct)
+	code, _, _ := m.NewLinkCode(context.Background(), acct, "")
 	now = now.Add(linkCodeTTL + time.Second)
 	m.Handle(dm("libera", "", "bob", "!link "+code))
 	if m.Resolve("libera", "", "bob") == acct || !strings.Contains(r.last(), "expired") {
@@ -249,7 +249,7 @@ func TestLinkCodeNeedsConfirmWhenAHeroWouldRetire(t *testing.T) {
 	acct, _ := m.SignIn(ctx, "twitch|1234", "Bob")
 	h.levels["twitch|1234"] = map[string]int64{"main": 20}
 	h.levels["libera|bob"] = map[string]int64{"main": 4}
-	code, _, _ := m.NewLinkCode(ctx, acct)
+	code, _, _ := m.NewLinkCode(ctx, acct, "")
 	m.Handle(dm("libera", "", "bob", "!link "+code))
 	if m.Resolve("libera", "", "bob") == acct {
 		t.Fatal("linked without confirm")

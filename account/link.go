@@ -46,6 +46,8 @@ var (
 	ErrHeroesUnread = errors.New("couldn't check every world for heroes just now; try again")
 	// ErrStalePlan: heroes or links changed since the plan was made.
 	ErrStalePlan = errors.New("things changed since this link was planned; try again")
+	// ErrAskerLeft: whoever's asking was unlinked from the account meanwhile.
+	ErrAskerLeft = errors.New("you aren't on that account any more")
 )
 
 func displayKey(acct string) string { return "acct:display:" + acct }
@@ -156,12 +158,27 @@ type LinkPlan struct {
 	Loser    string // the key that stops being played (an account or a bare identity)
 	// Retire is the loser's heroes, world → level. Show it and ask before Link.
 	Retire map[string]int64
+	// Left is how many had left Account when this was planned. Once another has,
+	// it may have been whoever asked, so the plan's no good.
+	Left int64
 }
 
 // PlanLink works out what linking ident to acct does, without linking
-// anything.
+// anything. It takes the caller's word that whoever's asking may: for a web
+// session, that's PlanLinkFor.
 func (m *Manager) PlanLink(ctx context.Context, acct, ident string) (LinkPlan, error) {
-	acct, other, err := m.lockedSides(ctx, acct, ident)
+	return m.planLink(ctx, acct, ident, func(string) (string, error) { return acct, nil })
+}
+
+// PlanLinkFor is PlanLink for a web session on acct. by is the identity that
+// signed in, or "" if the session doesn't say.
+func (m *Manager) PlanLinkFor(ctx context.Context, acct, by, ident string) (LinkPlan, error) {
+	return m.planLink(ctx, acct, ident, func(acct string) (string, error) { return m.asker(ctx, acct, by) })
+}
+
+// planLink asks who for the account to link to, with changing held.
+func (m *Manager) planLink(ctx context.Context, acct, ident string, who func(acct string) (string, error)) (LinkPlan, error) {
+	acct, other, left, err := m.lockedSides(ctx, acct, ident, who)
 	if err != nil {
 		return LinkPlan{}, err
 	}
@@ -173,16 +190,42 @@ func (m *Manager) PlanLink(ctx context.Context, acct, ident string) (LinkPlan, e
 	if err != nil {
 		return LinkPlan{}, err
 	}
-	return decide(acct, ident, other, mine, theirs), nil
+	p := decide(acct, ident, other, mine, theirs)
+	p.Left = left
+	return p, nil
 }
 
-func (m *Manager) lockedSides(ctx context.Context, acct, ident string) (now, other string, err error) {
+func (m *Manager) lockedSides(ctx context.Context, acct, ident string, who func(acct string) (string, error)) (now, other string, left int64, err error) {
 	done, err := m.begin(ctx)
 	if err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
 	defer done()
-	return m.sides(ctx, acct, ident)
+	if acct, err = who(acct); err != nil {
+		return "", "", 0, err
+	}
+	if now, other, err = m.sides(ctx, acct, ident); err != nil {
+		return "", "", 0, err
+	}
+	left, err = m.store.Get(ctx, leftKey(now))
+	return now, other, left, err
+}
+
+// asker is the account a web session on acct is for by now, or ErrAskerLeft if
+// it's for another one, or none. The caller holds changing: checked any earlier,
+// they could be unlinked before what they asked for happens.
+func (m *Manager) asker(ctx context.Context, acct, by string) (string, error) {
+	now, ok, err := m.sessionAccount(ctx, acct, by)
+	if err != nil {
+		return "", err
+	}
+	if acct, err = m.current(ctx, acct); err != nil {
+		return "", err
+	}
+	if !ok || now != acct {
+		return "", ErrAskerLeft
+	}
+	return now, nil
 }
 
 // sides is the two keys that linking ident to acct would merge: where acct is
@@ -291,7 +334,7 @@ func (m *Manager) doLink(ctx context.Context, p LinkPlan) error {
 	if err != nil {
 		return err
 	}
-	if acct != p.Account || now != other {
+	if acct != p.Account || now != other || mine.left != p.Left {
 		return ErrStalePlan
 	}
 	for _, s := range []side{mine, theirs} {
@@ -447,8 +490,10 @@ type linkCode struct {
 	Left    int64     `json:"l,omitempty"` // how many had left the account by then
 }
 
-// NewLinkCode makes a one-time code that links whoever DMs !link <code> to acct.
-func (m *Manager) NewLinkCode(ctx context.Context, acct string) (string, time.Time, error) {
+// NewLinkCode makes a one-time code that links whoever DMs !link <code> to acct,
+// for a web session on it. by is the identity that signed in, or "" if the
+// session doesn't say.
+func (m *Manager) NewLinkCode(ctx context.Context, acct, by string) (string, time.Time, error) {
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
 		return "", time.Time{}, err
@@ -457,6 +502,14 @@ func (m *Manager) NewLinkCode(ctx context.Context, acct string) (string, time.Ti
 		b[i] = codeAlphabet[int(b[i])%len(codeAlphabet)]
 	}
 	code := string(b)
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	defer done()
+	if acct, err = m.asker(ctx, acct, by); err != nil {
+		return "", time.Time{}, err
+	}
 	exp := m.now().Add(linkCodeTTL)
 	left, err := m.store.Get(ctx, leftKey(acct))
 	if err != nil {
@@ -501,8 +554,9 @@ func (m *Manager) redeemCode(ctx context.Context, msg chat.Message, fields []str
 		m.reply(msg, unsure)
 		return true
 	}
+	const dead = "that code has expired or been used. Get a new one on the web."
 	if used > 0 || m.now().After(lc.Expires) || left != lc.Left {
-		m.reply(msg, "that code has expired or been used. Get a new one on the web.")
+		m.reply(msg, dead)
 		return true
 	}
 	ident := m.identity(msg.Network, msg.Account, msg.Nick)
@@ -513,6 +567,9 @@ func (m *Manager) redeemCode(ctx context.Context, msg chat.Message, fields []str
 		return true
 	case err != nil:
 		m.reply(msg, "can't link: "+m.problem(ident, err)+".")
+		return true
+	case plan.Account != lc.Account || plan.Left != lc.Left: // they left just now. Link sees to it from here
+		m.reply(msg, dead)
 		return true
 	}
 	confirmed := len(fields) >= 3 && strings.EqualFold(fields[2], "confirm")
@@ -526,7 +583,7 @@ func (m *Manager) redeemCode(ctx context.Context, msg chat.Message, fields []str
 		m.reply(msg, unsure)
 		return true
 	} else if n != 1 {
-		m.reply(msg, "that code has expired or been used. Get a new one on the web.")
+		m.reply(msg, dead)
 		return true
 	}
 	if err := m.Link(ctx, plan); err != nil {

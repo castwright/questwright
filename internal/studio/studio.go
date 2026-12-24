@@ -20,6 +20,7 @@
 package studio
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -261,8 +262,9 @@ func (s *Service) signedIn(do func(http.ResponseWriter, *http.Request, login.Ses
 }
 
 var (
-	signedOut = &problem{status: http.StatusUnauthorized, title: "You're signed out", detail: "Sign in and try that again."}
-	stale     = &problem{status: http.StatusForbidden, title: "That page was out of date", detail: "Nothing changed. Go back and try again."}
+	signedOut           = &problem{status: http.StatusUnauthorized, title: "You're signed out", detail: "Sign in and try that again."}
+	signedInDifferently = &problem{status: http.StatusForbidden, title: "You're signed in differently now", detail: "Nothing changed. Start again from here."}
+	stale               = &problem{status: http.StatusForbidden, title: "That page was out of date", detail: "Nothing changed. Go back and try again."}
 )
 
 // limited says no to an address that's asked too often.
@@ -368,6 +370,17 @@ func (s *Service) inTurn(ctx context.Context, change func(ctx context.Context) e
 	return change(ctx)
 }
 
+// inTurnFor is inTurn for what somebody signed in asked for. They may have been
+// unlinked from the account since their request came in, or while it waited.
+func (s *Service) inTurnFor(ctx context.Context, sess login.Session, change func(ctx context.Context) error) error {
+	return s.inTurn(ctx, func(ctx context.Context) error {
+		if !s.c.Login.Still(ctx, sess) {
+			return signedInDifferently
+		}
+		return change(ctx)
+	})
+}
+
 // wakeRun tells Run if there's a grant to cancel that nobody has seen to. Call it
 // in a turn.
 func (s *Service) wakeRun() {
@@ -459,7 +472,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, ok := s.c.Login.Session(r)
 	if !ok || sess.Account != why.Account {
-		s.fail(w, &problem{status: http.StatusForbidden, title: "You're signed in differently now", detail: "Nothing changed. Start again from here."})
+		s.fail(w, signedInDifferently)
 		return
 	}
 	p, ok := s.platform(why.Platform)
@@ -487,7 +500,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if c.Title == "" {
 		c.Title = c.Name
 	}
-	if err := s.enroll(r.Context(), why, c, grant, asked); err != nil {
+	if err := s.enroll(r.Context(), sess, why, c, grant, asked); err != nil {
 		s.discard(r.Context(), p, c.ident(), grant)
 		s.fail(w, err)
 		return
@@ -548,7 +561,7 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token, r
 func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var grants []owed
 	var before *goner // if it was out before, with nothing left to cancel
-	err := s.inTurn(r.Context(), func(ctx context.Context) error {
+	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
 		h := s.holds(ctx, sess.Account)
 		i := slices.IndexFunc(h.channels, func(c Channel) bool {
 			return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel")
@@ -587,7 +600,7 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var grants []owed
-	err := s.inTurn(r.Context(), func(ctx context.Context) error {
+	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
 		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
 		if !ok {
 			return notYours
@@ -604,7 +617,7 @@ func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login
 }
 
 func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Session) error {
-	err := s.inTurn(r.Context(), func(ctx context.Context) error {
+	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
 		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
 		if !ok {
 			return notYours
@@ -621,11 +634,15 @@ func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Sessi
 func (s *Service) token(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var token string
 	world := r.PostFormValue("world")
-	err := s.inTurn(r.Context(), func(ctx context.Context) (err error) {
+	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) (err error) {
 		if !s.holds(ctx, sess.Account).in(world) {
 			return notYours
 		}
 		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account)
+		if err == nil && !s.c.Login.Still(ctx, sess) {
+			// Unlinked just now. If that was before the token was made, nothing else revokes it.
+			return cmp.Or(s.c.Net.DeleteStreamToken(ctx, world, sess.Account), error(signedInDifferently))
+		}
 		return err
 	})
 	if err != nil {

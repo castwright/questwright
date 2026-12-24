@@ -213,7 +213,7 @@ func TestMovingToAPasswordAccountLeavesTheOldOne(t *testing.T) {
 
 func TestLinkCodeDiesWhenSomeoneLeaves(t *testing.T) {
 	m, r, _ := linked(t)
-	code, _, err := m.NewLinkCode(context.Background(), tw)
+	code, _, err := m.NewLinkCode(context.Background(), tw, tw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestLinkCodeDiesWhenSomeoneLeaves(t *testing.T) {
 // survivor since can't use it either.
 func TestLinkCodeDiesWithAMerge(t *testing.T) {
 	m, r, h := linked(t)
-	code, _, err := m.NewLinkCode(context.Background(), tw)
+	code, _, err := m.NewLinkCode(context.Background(), tw, tw)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -103,11 +103,13 @@ channel a grant is for, and remembers the platform's own ID for that person — 
 the questwright account they used.
 
 - **Linking accounts** brings the channel along to the account that survives.
-- **If that platform account is ever unlinked,** the channel goes with it, and so do
-  its world and settings. Whoever signs in with the platform account next runs them.
-  Whoever stays on the old account doesn't. There's no way to unlink a Twitch, YouTube
-  or Kick account yet, though: it takes a private message to the bot, and only Discord
-  and IRC deliver those.
+- **[Unlinking](accounts.md#unlinking) that platform account** takes the channel with
+  it, along with any world made for it and that world's settings. The page lists them
+  before you confirm. Whoever signs in with the platform account next runs them.
+  Whoever stays on the old account doesn't.
+- **Unlinking anything stops the account's stream tokens,** whether or not it ran a
+  channel, since whoever left could have a copy. Whoever still streams from the
+  account has to [make a new one](#your-overlay-token).
 - **Nobody can take a channel over.** A channel only connects for the account its
   platform sign-in is linked to.
 - **Renames** are fine. Connecting again moves the channel to its new name. If
@@ -133,9 +135,14 @@ runs the server.
 That's it. Type `!rpg` in your chat to check. On more than one platform? Link the
 other account from the same page and connect that too: one channel per platform.
 
-In the shared world, what happens on your stream stays there. Your subs, raids and
-cheers help your viewers, and nobody else's chat hears about them. A viewer who's in
-two chats counts for the one they were last seen in.
+In the shared world, your subs, raids and cheers help your viewers, and nobody else's
+chat hears about them. A viewer who's in two chats counts for the one they were last
+seen in.
+
+**Someone with the game open who isn't in a chat is a guess.** When just one streamer is
+live, they count as that streamer's viewer, whoever they came for. So a sub of yours
+can help somebody else's regular, by name in your chat, and one of theirs can help
+yours. When several of you are live, they don't count for anybody.
 
 ### Settings
 
@@ -162,6 +169,8 @@ works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
 - It can show that two chat accounts are the same person, so treat it like a
   password and keep it off screen.
 - Given a copy to someone who shouldn't have it any more? Replace the token.
+- [Unlinking](accounts.md#unlinking) anything from your account stops it, on the web
+  or with `!unlink`. Make a new one and put it in your overlay and tip tools.
 
 ### Switching, renaming, leaving
 
