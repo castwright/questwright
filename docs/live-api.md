@@ -208,6 +208,32 @@ here, and answers like `/api/me`. It takes the same cookie and `X-CSRF-Token` as
 the heartbeat. Calling it with a hero already there changes nothing. Only
 `stream` worlds have it — in `classic` ones you join the channel.
 
+## Doing things
+
+`POST /api/act` has your hero do something, like the `!rpg` command of the same
+name. Same rules, same prices, and chat isn't told. Cookie and `X-CSRF-Token` as
+for the heartbeat.
+
+```json
+{"do": "travel", "what": "Quietford"}
+```
+
+Travel takes a town's name, from the map in `/api/world`. Everything else comes from
+`offers` on your own hero: what they could do where they are.
+
+```json
+{"do": "buy", "what": "weapon", "level": 10, "price": 80, "no": "not enough gold"}
+```
+
+- `do` is `quaff` (anywhere), `rest` at an inn, `buy` or `enchant` at a market,
+  `bless` or `revive` at a temple.
+- `what` is the item slot, `potion` or `mount`. Send it back with `do`.
+- `no` is why it wouldn't work right now. It's left out when it would.
+
+The answer is `/api/me` plus `said`, what came of it in words. A refusal is still a
+200 — `said` is the reason. 60 calls a minute per address, then `429` with
+`Retry-After`.
+
 ## The heartbeat
 
 In `stream` worlds, an open game tab is presence: your hero idles while the tab

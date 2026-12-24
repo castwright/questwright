@@ -49,7 +49,8 @@ const (
 // pageClock runs before the page's own scripts. __clock.skip(ms) moves
 // Date.now and every pending setTimeout forward. __clock.armed() says whether
 // heartbeat.js has its next beat scheduled: skipping while a beat is still in
-// flight would leave the one after it a real minute away.
+// flight would leave the one after it a real minute away. __streaming says the
+// live connection is open: scenes from before it are gone for good.
 const pageClock = `(() => {
   const now = Date.now.bind(Date), set = window.setTimeout.bind(window), clear = window.clearTimeout.bind(window);
   const pending = new Map();
@@ -66,6 +67,9 @@ const pageClock = `(() => {
   window.clearTimeout = (id) => {
     const t = pending.get(id);
     if (t) { clear(t.real); pending.delete(id); }
+  };
+  window.EventSource = class extends EventSource {
+    constructor(...args) { super(...args); this.addEventListener('open', () => { window.__streaming = true; }); }
   };
   window.__clock = {
     armed: () => [...pending.values()].some((t) => t.beat),
@@ -381,6 +385,7 @@ func TestBrowser(t *testing.T) {
 		{"a replay adds up", "Bob", browserReplay},
 		{"dungeons and towns have scenes", "Bob", browserScenes},
 		{"raids are acted out", "Bob", browserRaid},
+		{"towns have buttons", phoneViewer, browserTown},
 	}
 	// Built here because loginServer sets environment variables, which a
 	// parallel test can't.
@@ -1012,4 +1017,70 @@ func browserRaid(t *testing.T, pw *playWorld, b *tab) {
 	if got := b.must(`window.raided`); got != want {
 		t.Errorf("raids say %q\nwant %q", got, want)
 	}
+}
+
+// standIn puts Bob's hero in the first town of that kind, with those numbers on
+// their sheet, and returns the town.
+func (p *playWorld) standIn(t *testing.T, service string, sheet map[string]int64) game.Town {
+	t.Helper()
+	st := p.srv.World("default").Store
+	view, err := game.ReadWorld(t.Context(), st, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tn := range view.Towns {
+		if tn.Service != service {
+			continue
+		}
+		put := map[string]int64{"mx": int64(tn.X), "my": int64(tn.Y), "dest": 0}
+		for f, n := range sheet {
+			put[f] = n
+		}
+		for f, n := range put {
+			if err := st.HSet(t.Context(), "rpg:p:"+twitchBob, f, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tn
+	}
+	t.Fatalf("no %s on the map", service)
+	return game.Town{}
+}
+
+// Everything a town does is a button, and pressing one does what the command
+// would, with nothing said in chat.
+func browserTown(t *testing.T, pw *playWorld, b *tab) {
+	b.phone()
+	if s := b.must(visibleText("town")); s != "" {
+		t.Errorf("signed out, but there's %q to do", s)
+	}
+	b.makeHero(phoneViewer)
+	inn := pw.standIn(t, "inn", map[string]int64{"dmg": 3})
+	b.load("")
+	b.sees("town", "At the inn")
+	b.scenery()
+	b.until("the live connection", `!!window.__streaming`)
+	b.click("town", "Rest")
+	b.until("the night at the inn", fmt.Sprintf(`document.getElementById('scene').getAttribute('aria-label') === %q`, phoneViewer+" rests at "+inn.Name))
+	b.sees("town", "recovers to full HP")
+	b.sees("town", "Rest (already at full health)")
+
+	pw.standIn(t, "market", map[string]int64{"level": 9, "gold": 100, "item:ring": 12, "ir:ring": 2})
+	b.load("")
+	b.sees("town", "You have 100g")
+	b.fits("a market full of buttons")
+	b.sees("town", "New gear, level 10, 80g each")
+	b.click("town", "Weapon")
+	b.sees("town", "buys a level-10 weapon for 80g")
+	b.sees("town", "You have 20g")
+	b.sees("hero", "common weapon 10")
+	if n := b.must(`String([...document.querySelectorAll('#town button:not(:disabled)')].map((b) => b.innerText))`); n != "Set out" {
+		t.Errorf("with 20g you could still press %q", n)
+	}
+
+	b.must(`(document.getElementById('travel-to').value = 'Idlecrest', '')`)
+	b.click("town", "Set out")
+	b.sees("town", "sets out for Idlecrest")
+	b.sees("town", "At the market") // until they're out of it
+	b.sees("where", "Travelling to Idlecrest")
 }
