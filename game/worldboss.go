@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/castwright/questwright/store"
 )
@@ -21,6 +22,8 @@ import (
 const (
 	worldBossOdds     = 250 // ~1-in-N chance per tick a world boss appears (when none is active)
 	worldBossDuration = 600 // seconds a world boss lingers before departing
+	worldBossFight    = 240 // seconds the heroes online should take to beat one, on stream
+	worldBossLongest  = 480 // and the most a stream raid can stretch that to
 )
 
 // worldBosses are the colossi a raid draws from.
@@ -97,6 +100,7 @@ type worldBoss struct {
 	Players  map[string]string `json:"players"` // participant key -> display nick
 	Damage   map[string]int64  `json:"dmg"`     // participant key -> total damage dealt
 	LastPct  int64             `json:"lastpct"` // last announced HP percentage milestone
+	Purse    int64             `json:"purse"`   // what the spoils are worked out from; 0 in one saved before it had its own
 }
 
 // loadBoss rehydrates an in-flight raid from the store at startup.
@@ -152,19 +156,24 @@ func (m *Manager) spawnWorldBoss(ctx context.Context, network, channel string) {
 	m.spawnRaidBoss(ctx, network, channel, 0, m.big)
 }
 
-// spawnRaidBoss is spawnWorldBoss with raiders extra level-0 heroes' worth of
-// HP, for a stream raid.
+// spawnRaidBoss is spawnWorldBoss with raiders extra level-0 heroes, for a stream
+// raid.
 func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, raiders int64, say voice) {
 	online := m.snapshot()
 	if len(online) == 0 {
 		return
 	}
-	var lvlSum int64
+	var lvlSum, blow int64
 	for _, p := range online {
 		s, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 		lvlSum += s["level"] + 1
+		blow += worldBossDamage(s)
 	}
-	hp := 200 + (lvlSum+raiders)*40 // beatable by the present crowd over many ticks
+	purse := 200 + (lvlSum+raiders)*40
+	hp := purse
+	if m.rules.Name() == "stream" {
+		hp = m.worldBossHP(blow, raiders)
+	}
 	b := &worldBoss{
 		Name:     m.pickWorldBoss(),
 		HP:       hp,
@@ -175,6 +184,7 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 		Players:  map[string]string{},
 		Damage:   map[string]int64{},
 		LastPct:  100,
+		Purse:    purse,
 	}
 	m.bmu.Lock()
 	m.boss = b
@@ -182,6 +192,15 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 	m.saveBoss(ctx, b)
 	say(network, channel,
 		"🐲 a WORLD BOSS rises — %s, %d HP! every idler strikes it each tick — bring it down before it departs!", b.Name, hp)
+}
+
+// worldBossHP sizes a boss for a crowd that deals blow damage a tick between them,
+// so it's as long a fight for one hero as for thirty, whatever they carry. Raiders
+// count as new heroes, who deal 1 each. They may not all play, so they can't make
+// it more than the heroes already here can beat in time.
+func (m *Manager) worldBossHP(blow, raiders int64) int64 {
+	ticks := func(secs int64) int64 { return max(int64(time.Duration(secs)*time.Second/m.interval), 1) }
+	return min((blow+raiders)*ticks(worldBossFight), blow*ticks(worldBossLongest))
 }
 
 // worldBossDamage is one idler's per-tick contribution to a raid.
@@ -244,7 +263,11 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 	if n < 1 {
 		n = 1
 	}
-	share := b.MaxHP/(n*2) + 100
+	purse := b.Purse
+	if purse == 0 {
+		purse = b.MaxHP
+	}
+	share := purse/(n*2) + 100
 	m.big(b.Network, b.Channel,
 		"🏆 %s is SLAIN by %s! the spoils are shared — +%dg and a great leap forward to each.", b.Name, slayers(b), share)
 	if b.Name == midwinterBoss {

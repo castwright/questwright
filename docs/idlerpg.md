@@ -211,7 +211,9 @@ one-line summary (and your title).
   play page shows a live HP bar. Bring it down before it departs and *all*
   participants share the spoils (gold, a great leap toward the next level, a kill).
   The **top damage-dealer** also claims a champion's purse — so it pays to hit hard.
-  In a `stream` world, a raid on the stream brings one too. When several streamers
+  In a `stream` world its HP comes from how hard the heroes online really hit, so it's
+  about a four-minute fight for one hero or thirty, and a raid on the stream brings
+  one too. When several streamers
   share a world the boss is still everyone's: it takes one of the raided streamer's
   own viewers to raise it, then the whole world fights and shares the spoils.
 - **Poison.** Some foes are venomous — will-o'-wisps, green hags, bog zombies,
