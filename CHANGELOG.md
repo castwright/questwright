@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.4](https://github.com/castwright/questwright/compare/v0.21.3...v0.21.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **account:** follow-ups from the unlink review ([d5ee192](https://github.com/castwright/questwright/commit/d5ee1926cbb25a41999b8943ddd95cfd6ddcba3d))
+
 ## [0.21.3](https://github.com/castwright/questwright/compare/v0.21.2...v0.21.3) (2026-12-24)
 
 
