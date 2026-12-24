@@ -26,13 +26,14 @@ var styleHash = func() string {
 	return "sha256-" + base64.StdEncoding.EncodeToString(h[:])
 }()
 
-func page(name, body string) *template.Template {
+// page is a whole page. title and body are both templates.
+func page(name, title, body string) *template.Template {
 	return template.Must(template.New(name).Funcs(template.FuncMap{
 		"title": login.Title,
 		"day":   func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
 	}).Parse(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — {{block "name" .}}studio{{end}}</title><style>` + style + `</style>
+<title>questwright — ` + title + `</title><style>` + style + `</style>
 ` + body))
 }
 
@@ -43,7 +44,7 @@ var revokePages = map[string]string{
 	"kick":    "https://kick.com/settings/connections",
 }
 
-var messagePage = page("message", `{{define "name"}}{{.Title}}{{end}}<h1>{{.Title}}</h1><p>{{.Detail}}</p>
+var messagePage = page("message", `{{.Title}}`, `<h1>{{.Title}}</h1><p>{{.Detail}}</p>
 <p>{{if .Link}}<a class="btn" href="{{.Link}}">{{.Label}}</a>{{end}}<a class="btn" href="/studio">Back to the studio</a></p>`)
 
 func (s *Service) message(w http.ResponseWriter, p *problem) {
@@ -58,7 +59,7 @@ func (s *Service) render(w http.ResponseWriter, status int, t *template.Template
 	}
 }
 
-var leftPage = page("left", `{{define "name"}}you've left{{end}}<h1>{{if .Gone}}{{range $i, $c := .Gone}}{{if $i}}, {{end}}{{.Title}}{{end}} {{if eq (len .Gone) 1}}is{{else}}are{{end}} out{{else}}That world is gone{{end}}</h1>
+var leftPage = page("left", `you've left`, `<h1>{{if .Gone}}{{range $i, $c := .Gone}}{{if $i}}, {{end}}{{.Title}}{{end}} {{if eq (len .Gone) 1}}is{{else}}are{{end}} out{{else}}That world is gone{{end}}</h1>
 {{if .Gone}}<p>We've stopped playing there and deleted the access you gave us.</p>{{end}}
 <p>Heroes stay on the server. Come back and they'll be where they were.</p>
 {{if .Gone}}<p>{{if .Revoked}}We've told {{range $i, $p := .Platforms}}{{if $i}} and {{end}}{{title $p.Type}}{{end}} too. To check, or to remove anything that's left:{{else}}We couldn't cancel it on the platform's side as well, so do that yourself:{{end}}</p>
@@ -82,7 +83,7 @@ func (s *Service) left(w http.ResponseWriter, gone []Channel, revoked bool) {
 	s.render(w, http.StatusOK, leftPage, v)
 }
 
-var tokenPage = page("token", `{{define "name"}}stream token{{end}}<h1>Your stream token</h1>
+var tokenPage = page("token", `stream token`, `<h1>Your stream token</h1>
 <div class="once"><code>{{.Token}}</code></div>
 <p><strong>Copy it now.</strong> We only keep a fingerprint of it, so this is the one time you'll see it. If you had another, it's stopped working.</p>
 <p>Your overlay or tip tool sends it as <code>Authorization: Bearer …</code> to:</p>
@@ -137,7 +138,7 @@ var notices = map[string]string{
 	"saved":     "Saved.",
 }
 
-var homePage = page("home", `{{define "join"}}<form method="post" action="/studio/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="platform" value="{{.Platform}}">
+var homePage = page("home", `studio`, `{{define "join"}}<form method="post" action="/studio/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="platform" value="{{.Platform}}">
 <fieldset><legend>Where should it play?</legend>
 <label><input type="radio" name="world" value="shared"{{if not .Own}} checked{{end}}> The shared world. Your viewers keep one hero across every streamer in it.</label>
 {{if .Room}}<label><input type="radio" name="world" value="own"{{if .Own}} checked{{end}}> {{if .OwnWorld}}Your own world, <code>{{.OwnWorld}}</code>.{{else}}A world of your own. Your viewers' heroes only live there.{{end}}</label>
@@ -250,7 +251,7 @@ func rank(p platformView) string {
 	return "c"
 }
 
-var invitesPage = page("invites", `{{define "name"}}invites{{end}}<h1>Invite codes</h1>
+var invitesPage = page("invites", `invites`, `<h1>Invite codes</h1>
 {{if not .In}}<p>Each one lets a streamer connect their channel at <code>{{.URL}}</code>, once.</p>
 <form method="post" action="/studio/invites/enter"><label>Admin token <input type="password" name="admin" autocomplete="off" required></label><button>Continue</button></form>
 {{else}}{{with .Code}}<div class="once"><code>{{.}}</code></div>
