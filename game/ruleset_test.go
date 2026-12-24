@@ -251,7 +251,7 @@ func TestJoinAndStatusLinesFitTheRuleset(t *testing.T) {
 		join, status string
 	}{
 		{Classic{}, "welcome to the grind, alice. you're level 0 — roll for stats and hush. (!rpg sheet)", " to the next. (stop talking, it hurts.)"},
-		{&Stream{}, "welcome to the grind, alice. you're level 0 — roll for stats and chat all you like. (!rpg sheet)", " to the next. (keep chatting, it's free.)"},
+		{&Stream{}, "welcome to the grind, alice! your hero fights and levels by itself while you're here. pick a class: !rpg class " + classNames()[0] + " (or " + strings.Join(classNames()[1:], ", ") + ").", " to the next. (keep chatting, it's free.)"},
 	} {
 		m, r, _ := newMgr()
 		m.SetRuleset(tc.rules)
