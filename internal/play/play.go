@@ -18,6 +18,7 @@ import (
 )
 
 //go:generate go run ./gensprites static/sprites
+//go:generate go run -tags browser ./gentopdown static/topdown
 
 //go:embed static
 var embedded embed.FS
