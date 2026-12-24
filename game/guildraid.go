@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"fmt"
+	"maps"
 )
 
 // A guild raid is the world boss made personal: a guild spends its vault to call
@@ -122,7 +123,13 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 			changed = true
 			continue
 		}
-		// Only this guild's online members land blows.
+		// Only this guild's online members land blows. Work them out first: gmu
+		// isn't held while reading the store.
+		type blow struct {
+			key, name string
+			dmg       int64
+		}
+		var blows []blow
 		var total int64
 		for _, p := range roster {
 			if m.guildOf(p.key) != a.guild {
@@ -131,25 +138,30 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 			s, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 			dmg := worldBossDamage(s)
 			total += dmg
-			r.Damage[p.key] += dmg
-			r.Names[p.key] = m.publicName(p)
+			blows = append(blows, blow{p.key, m.publicName(p), dmg})
 		}
 		if total == 0 {
 			continue // no guildmates around this tick
 		}
-		r.HP -= total
 		changed = true
-		pct := int64(0)
-		if r.HP > 0 {
-			pct = r.HP * 100 / r.MaxHP
+		m.gmu.Lock()
+		for _, b := range blows {
+			r.Damage[b.key] += b.dmg
+			r.Names[b.key] = b.name
 		}
+		r.HP -= total
+		hp, last, pct := r.HP, r.LastPct, int64(0)
+		if hp > 0 {
+			pct = hp * 100 / r.MaxHP
+		}
+		r.LastPct = pct
+		m.gmu.Unlock()
 		for _, milestone := range []int64{75, 50, 25} {
-			if r.LastPct > milestone && pct <= milestone {
+			if last > milestone && pct <= milestone {
 				m.drama(r.Network, r.Channel, "⚔️ %s is at %d%% — %s presses on!", r.Name, milestone, a.guild.Name)
 			}
 		}
-		r.LastPct = pct
-		if r.HP <= 0 {
+		if hp <= 0 {
 			m.rewardGuildRaid(ctx, a.guild, r)
 			m.gmu.Lock()
 			a.guild.Raid = nil
@@ -164,13 +176,16 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 // rewardGuildRaid splits the spoils: everyone who struck it shares gold and
 // progress, and the top contributor takes a champion's cut.
 func (m *Manager) rewardGuildRaid(ctx context.Context, g *guild, r *guildRaid) {
-	topKey, topDmg := topDamager(r.Damage)
+	m.gmu.Lock()
+	damage, names := maps.Clone(r.Damage), maps.Clone(r.Names)
+	m.gmu.Unlock()
+	topKey, topDmg := topDamager(damage)
 	purse := r.MaxHP // the champion's hoard scales with how tough it was
 	share := purse
-	if len(r.Damage) > 0 {
-		share = purse / int64(len(r.Damage))
+	if len(damage) > 0 {
+		share = purse / int64(len(damage))
 	}
-	for key := range r.Damage {
+	for key := range damage {
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", share)
 		m.bumpStat("gold", share)
 		reward := m.pctOfTTL(ctx, key, 12, 20)
@@ -178,13 +193,13 @@ func (m *Manager) rewardGuildRaid(ctx context.Context, g *guild, r *guildRaid) {
 	}
 	m.drama(r.Network, r.Channel,
 		"🏆 %s falls to %s! %d guildmates split %dg and a march toward glory.",
-		r.Name, g.Name, len(r.Damage), share*int64(len(r.Damage)))
+		r.Name, g.Name, len(damage), share*int64(len(damage)))
 	if topKey != "" {
 		bonus := purse / 2
 		_, _ = m.store.HIncr(ctx, sheetKey(topKey), "gold", bonus)
 		m.bumpStat("gold", bonus)
 		m.drama(r.Network, r.Channel,
-			"⭐ %s struck hardest (%d damage) — a champion's cut of %dg.", r.Names[topKey], topDmg, bonus)
+			"⭐ %s struck hardest (%d damage) — a champion's cut of %dg.", names[topKey], topDmg, bonus)
 	}
 	// The guild keeps a share of the hoard in its vault.
 	m.gmu.Lock()

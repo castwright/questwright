@@ -84,6 +84,9 @@ func (s *Service) cantUnlink(w http.ResponseWriter, err error) {
 		s.message(w, http.StatusNotFound, "Not linked", "That isn't linked to your account.")
 	case errors.Is(err, account.ErrOnlyIdentity):
 		s.message(w, http.StatusConflict, "That's the only one", "Without it, nobody could sign in to this account again. Link another one first.")
+	case errors.Is(err, account.ErrHeroesUnread):
+		s.log.Error("login: unlinking failed", "err", err)
+		s.message(w, http.StatusServiceUnavailable, "Couldn't unlink", "Couldn't check every world for heroes just now. Try again.")
 	default:
 		s.log.Error("login: unlinking failed", "err", err)
 		s.message(w, http.StatusInternalServerError, "Something broke", "Unlinking failed. Try again.")

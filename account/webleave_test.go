@@ -111,6 +111,10 @@ func TestLeaveRefuses(t *testing.T) {
 			t.Errorf("%s: leaving says %v", name, err)
 		}
 	}
+	m.heroes.(*fakeHeroes).unread = errDown // so there's no telling what it goes back to
+	if _, err := m.PlanLeave(ctx, tw, dc); !errors.Is(err, ErrHeroesUnread) {
+		t.Errorf("with no word on its heroes, planning says %v", err)
+	}
 	if len(m.Identities(ctx, tw)) != 2 || len(m.Identities(ctx, yt)) != 1 {
 		t.Error("something left")
 	}

@@ -51,7 +51,8 @@ doesn't come with it.
 Before anything retires, the page lists exactly which heroes (world and level)
 and asks you to confirm. If either side levels up while the confirm page sits
 open, the link is refused and you start again, so you never retire something
-you didn't see.
+you didn't see. If a world can't be checked for heroes, nothing's linked until
+it can.
 
 ## IRC: link by code
 

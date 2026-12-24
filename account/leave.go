@@ -295,7 +295,11 @@ func (m *Manager) PlanLeave(ctx context.Context, acct, ident string) (LeavePlan,
 	if err != nil {
 		return LeavePlan{}, err
 	}
-	return LeavePlan{Account: acct, Identity: ident, Home: home, Heroes: m.heroesOf(ctx, home)}, nil
+	heroes, err := m.heroesOf(ctx, home)
+	if err != nil {
+		return LeavePlan{}, err
+	}
+	return LeavePlan{Account: acct, Identity: ident, Home: home, Heroes: heroes}, nil
 }
 
 func (m *Manager) whereNext(ctx context.Context, acct, ident string) (home string, err error) {

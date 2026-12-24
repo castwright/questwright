@@ -95,7 +95,7 @@ func (s *Server) runs(_ context.Context, ident string) login.Runs {
 // was removed can come back, and its heroes with it, so a link has to count them.
 type worldHeroes struct{ s *Server }
 
-func (h worldHeroes) Heroes(ctx context.Context, key string) map[string]int64 {
+func (h worldHeroes) Heroes(ctx context.Context, key string) (map[string]int64, error) {
 	out := map[string]int64{}
 	t := h.s.topo.Load()
 	ids := slices.Clone(t.idle)
@@ -105,13 +105,13 @@ func (h worldHeroes) Heroes(ctx context.Context, key string) map[string]int64 {
 	for _, id := range ids {
 		lvl, ok, err := game.ReadHeroLevel(ctx, store.Scoped(h.s.base, id), key)
 		if err != nil {
-			h.s.log.Error("can't tell if a hero is in this world", "world", id, "err", err)
+			return nil, fmt.Errorf("look for a hero in world %s: %w", id, err)
 		}
 		if ok {
 			out[id] = lvl
 		}
 	}
-	return out
+	return out, nil
 }
 
 // Retire takes key's heroes out of the running worlds, and leaves a note for the

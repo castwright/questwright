@@ -3,6 +3,8 @@ package account
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +237,93 @@ func TestResolveDoesntGuessWhenAReadFails(t *testing.T) {
 	m.store = good
 	if got := resolve(m, tw); got != tw+"#2" {
 		t.Errorf("twitch is %q", got)
+	}
+}
+
+// Heroes that can't be read aren't heroes that aren't there: the plan would keep
+// the wrong one, or leave one out of the warning.
+func TestLinkStopsWhenHeroesCantBeRead(t *testing.T) {
+	ctx := context.Background()
+	m, _, h := newPlatformMgr()
+	h.levels[tw], h.levels[dc] = map[string]int64{"main": 9}, map[string]int64{"main": 2}
+	acct := signIn(t, m, tw)
+	h.unread = errDown
+	if _, err := m.PlanLink(ctx, acct, dc); !errors.Is(err, ErrHeroesUnread) || !errors.Is(err, errDown) {
+		t.Errorf("planning: %v", err)
+	}
+	h.unread = nil
+	p, err := m.PlanLink(ctx, acct, dc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.unread = errDown
+	if err := m.Link(ctx, p); !errors.Is(err, ErrHeroesUnread) {
+		t.Errorf("linking: %v", err)
+	}
+	if resolve(m, dc) == acct || len(h.retired) != 0 {
+		t.Error("linked all the same")
+	}
+	h.unread = nil
+	if err := m.Link(ctx, p); err != nil {
+		t.Errorf("trying again: %v", err)
+	}
+}
+
+// Which two accounts it's about can't be a guess either.
+func TestPlanStopsWhenAccountsCantBeRead(t *testing.T) {
+	ctx := context.Background()
+	m, _, h := linked(t)
+	h.levels[yt] = map[string]int64{"main": 9}
+	link(t, m, tw, yt) // so the account from before lives on as youtube's
+	say(m, "kick|4", "!register bob pw")
+	good := m.store
+	for _, key := range []string{mergedKey(tw), pwKey("bob")} {
+		m.store = noReads{good, func(k string) bool { return k == key }}
+		if p, err := m.PlanLink(ctx, tw, "kick|4"); !errors.Is(err, errDown) {
+			t.Errorf("without %s: %+v, %v", key, p, err)
+		}
+	}
+}
+
+func TestLinkCommandSaysSomethingPlain(t *testing.T) {
+	ctx := context.Background()
+	reads := func(bad func(string) bool) func(*Manager, *fakeHeroes) {
+		return func(m *Manager, _ *fakeHeroes) { m.store = noReads{m.store, bad} }
+	}
+	for name, tc := range map[string]struct {
+		breaks func(*Manager, *fakeHeroes)
+		says   string
+	}{
+		"heroes can't be read":    {func(_ *Manager, h *fakeHeroes) { h.unread = errDown }, "try again"},
+		"heroes can't retire":     {func(_ *Manager, h *fakeHeroes) { h.retire = func() error { return errDown } }, "new code"},
+		"the plan can't be made":  {reads(func(k string) bool { return k == linkKey(dc) }), "try again"},
+		"the code can't be read":  {reads(func(k string) bool { return strings.HasPrefix(k, "acct:code:") }), "try again"},
+		"the code can't be spent": {func(m *Manager, _ *fakeHeroes) { m.store = &breaksAt{Store: m.store, n: 1} }, "try again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, r, h := newPlatformMgr()
+			var log strings.Builder
+			m.log = slog.New(slog.NewTextHandler(&log, nil))
+			h.levels[tw], h.levels[dc] = map[string]int64{"main": 9}, map[string]int64{"main": 2}
+			code, _, err := m.NewLinkCode(ctx, signIn(t, m, tw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.breaks(m, h)
+			say(m, dc, "!link "+code+" confirm")
+			if got := r.last(); strings.Contains(got, errDown.Error()) || !strings.Contains(got, tc.says) {
+				t.Errorf("said %q", got)
+			}
+			if !strings.Contains(log.String(), errDown.Error()) {
+				t.Errorf("logged %q", log.String())
+			}
+		})
+	}
+	m, r, _ := newPlatformMgr()
+	say(m, tw, "!register bob pw")
+	m.store = noReads{m.store, func(k string) bool { return k == pwKey("bob") }}
+	say(m, dc, "!link bob pw")
+	if !strings.Contains(r.last(), "try again") {
+		t.Errorf("said %q", r.last())
 	}
 }
