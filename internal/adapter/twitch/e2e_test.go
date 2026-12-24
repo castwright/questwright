@@ -6,46 +6,15 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/connecttest"
 	"github.com/castwright/questwright/internal/server"
 )
-
-// connect runs the /connect sign-in for one target, as a browser would, with
-// the fake Twitch answering code with a token.
-func connect(t *testing.T, base, target, code string) {
-	t.Helper()
-	jar, _ := cookiejar.New(nil)
-	c := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := c.PostForm(base+"/connect/start", url.Values{"admin": {"let-me-in"}, "target": {target}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	loc, err := url.Parse(resp.Header.Get("Location"))
-	if err != nil || resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("start %s = %d %v", target, resp.StatusCode, err)
-	}
-	if !strings.Contains(loc.Query().Get("scope"), ":") {
-		t.Fatalf("authorize URL has no scopes: %s", loc)
-	}
-	resp, err = c.Get(base + "/connect/callback?code=" + code + "&state=" + url.QueryEscape(loc.Query().Get("state")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("callback %s = %d:\n%s", target, resp.StatusCode, body)
-	}
-}
 
 // The whole thing through the server: connect the bot and the streamer at
 // /connect, then a viewer plays from Twitch chat and a raid raises a boss.
@@ -92,8 +61,8 @@ connections:
 	}
 	web := httptest.NewServer(srv.Handler())
 	defer web.Close()
-	connect(t, web.URL, "twitch-main|", "bot-code")
-	connect(t, web.URL, "twitch-main|default", "streamer-code")
+	connecttest.Connect(t, web.URL, "twitch-main|", "bot-code")
+	connecttest.Connect(t, web.URL, "twitch-main|default", "streamer-code")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

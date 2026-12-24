@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/connecttest"
 	"github.com/castwright/questwright/internal/server"
 )
 
@@ -217,7 +218,7 @@ login:
 `, f.srv.URL, "ws"+strings.TrimPrefix(f.srv.URL, "http"), filepath.Join(t.TempDir(), "qw.db"))}
 	h.start()
 	defer func() { h.stop() }()
-	connect(t, h.web.URL, "tw|", "bot-code")
+	connecttest.Connect(t, h.web.URL, "tw|", "bot-code")
 
 	codes := h.invites(2)
 	first, second := h.enroll("streamer-code", codes[0]), h.enroll("second-code", codes[1])

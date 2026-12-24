@@ -125,7 +125,11 @@ func (n studioNet) Unbind(ctx context.Context, c studio.Channel) error {
 }
 
 func (n studioNet) PutGrant(ctx context.Context, adapter, name string, t connections.Token) error {
-	return n.PutChannelGrant(ctx, adapter, name, t)
+	if err := n.PutChannelGrant(ctx, adapter, name, t); err != nil {
+		return err
+	}
+	n.nudgeIfBound(ChannelSpec{Network: adapter, Channel: name}) // connected again: use the new one
+	return nil
 }
 
 func (n studioNet) DeleteGrant(ctx context.Context, adapter, name string) error {

@@ -588,9 +588,14 @@ connections:
    channel it's for, refreshed five minutes before it expires, and saved
    again whenever it changes. If a refresh is refused (the grant was revoked),
    the adapter logs that it needs reconnecting: run step 2 again.
+4. It's picked up within a few seconds. No restart. If the channel stays quiet,
+   the log says why — signing in as the wrong account is the usual one.
 
 - `/connect` is for you, the operator. To let streamers connect their own channels,
   see [hosting other people's streams](hosted-network.md).
+- Connecting a channel again while it's playing doesn't cost it any chat.
+  Connecting the **bot account** again restarts that adapter, so on Twitch every
+  channel misses a second or two of chat.
 - Each channel has its own grant, so two streamers on one platform can share a
   world. Grants from before that, one per world and platform, still work until
   you connect the channel again.
@@ -770,7 +775,7 @@ certificate.
 2. At `/connect`, connect **kick — channel for world …** signed in as each
    streamer, and optionally **kick — bot account** for the account that
    talks; without one, replies come from the streamer's account.
-3. On start, each connected channel is subscribed to the events it needs (and
+3. On start, and when you connect it, each channel is subscribed to the events it needs (and
    only those it isn't subscribed to yet, so a restart doesn't double them).
 
 Every webhook is checked against Kick's RSA signature, refused when older than

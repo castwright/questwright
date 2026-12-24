@@ -134,7 +134,7 @@ type homeView struct {
 }
 
 var notices = map[string]string{
-	"connected": "Connected. It can take a minute before chat answers.",
+	"connected": "Connected. Type !rpg in your chat in a few seconds to check.",
 	"saved":     "Saved.",
 }
 

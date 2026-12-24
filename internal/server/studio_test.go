@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/store"
 	"github.com/castwright/questwright/store/sqlite"
@@ -217,8 +219,9 @@ func newStudio(t *testing.T, tweaks ...func(*Config)) *studioRig {
 
 func (r *studioRig) start() error {
 	n := &network{net: newFake(), tw: &rebinder{fakeAdapter: newFake()}}
-	types := fakeTypes(map[string]*fakeAdapter{"net": n.net, "yt": newFake(), "ki": newFake(), "tw": n.tw.fakeAdapter})
-	types["twitch"], types["youtube"], types["kick"] = types["fake"], types["fake"], types["fake"]
+	types := fakeTypes(map[string]*fakeAdapter{"net": n.net, "yt": newFake(), "ki": newFake()})
+	types["youtube"], types["kick"] = types["fake"], types["fake"]
+	types["twitch"] = func(string, func(any) error, *slog.Logger) (adapter.Adapter, error) { return n.tw, nil }
 	var err error
 	if n.Server, err = newServer(r.cfg(), types, quietLog(), r.st); err != nil {
 		return err
@@ -426,6 +429,11 @@ func TestStudioEnrollment(t *testing.T) {
 	c, _ := r.Channel("tw", "ann")
 	if c.World != "ann" || c.ID != "1" || c.Title != "Ann" || c.Owner != ann.account() {
 		t.Fatalf("ann's channel = %+v", c)
+	}
+	nudges := r.tw.nudged()
+	ann.mustConnect("twitch", "1 Ann", "own", "")
+	if r.tw.nudged() == nudges {
+		t.Error("connecting again didn't start the channel over with its new grant")
 	}
 	// They're in, so no more codes: link YouTube and Kick and connect them.
 	ann.signIn("youtube", "UCannieannieannieanniean AnnTube").mustConnect("youtube", "UCannieannieannieanniean AnnTube", "own", "")

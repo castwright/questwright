@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -111,7 +112,7 @@ func New() adapter.Factory {
 			return nil, fmt.Errorf("adapter %s (youtube): %w", name, err)
 		}
 		return &Adapter{name: name, cfg: cfg, log: log, http: &http.Client{Timeout: 20 * time.Second},
-			out: make(chan outMsg, outboxSize), live: map[string]*liveChat{}}, nil
+			out: make(chan outMsg, outboxSize), live: map[string]*liveChat{}, places: map[string]place{}}, nil
 	}
 }
 
@@ -134,8 +135,44 @@ type Adapter struct {
 	http *http.Client
 	out  chan outMsg
 
-	mu   sync.Mutex
-	live map[string]*liveChat // channel ID → its chat, while live
+	mu     sync.Mutex
+	live   map[string]*liveChat // channel ID → its chat, while live
+	places map[string]place     // channel ID → where we'd read to
+}
+
+// place is how far into a chat we've read. It outlives the reading, so that
+// starting a channel over, or the whole adapter, carries on from there.
+type place struct {
+	chatID, page string
+	at           time.Time // when it was read
+	next         time.Time // YouTube doesn't want to be asked before this
+}
+
+// placeKept is how long a place is good for. Past it, what was said meanwhile
+// is old news.
+const placeKept = 2 * time.Minute
+
+// place is where to carry on reading a chat; its page is empty when we haven't
+// been here lately.
+func (a *Adapter) place(channel, chatID string) place {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p := a.places[channel]; p.chatID == chatID && time.Since(p.at) < placeKept {
+		return p
+	}
+	return place{}
+}
+
+func (a *Adapter) keepPlace(channel string, p place) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.places[channel] = p
+}
+
+func (a *Adapter) forgetPlace(channel string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.places, channel)
 }
 
 var (
@@ -201,7 +238,11 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 					delete(watching, key)
 				}
 			}
-			for _, ch := range hub.Channels() {
+			bound := hub.Channels()
+			a.mu.Lock()
+			maps.DeleteFunc(a.places, func(ch string, _ place) bool { return !slices.Contains(bound, ch) })
+			a.mu.Unlock()
+			for _, ch := range bound {
 				if slices.Contains(changed, strings.ToLower(ch)) {
 					watch(ch)
 				}
@@ -304,18 +345,32 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 	}
 }
 
-// read polls one live chat until it ends or ctx does. The first page is the
-// backlog from before we arrived, and is skipped.
+// read polls one live chat until it ends or ctx does. It carries on from where
+// we last were in it. Without that, the first page is the backlog from before we
+// arrived, and is skipped.
 func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger) {
-	page := ""
-	first := true
+	from := a.place(channel, chatID)
+	page := from.page
+	if !sleep(ctx, time.Until(from.next)) {
+		return
+	}
 	for {
 		resp, err := owner.messages(ctx, chatID, page)
 		if ctx.Err() != nil {
 			return
 		}
 		if errors.Is(err, errChatEnded) {
+			a.forgetPlace(channel)
 			return
+		}
+		var ae *apiError
+		if page != "" && errors.As(err, &ae) && ae.Status == http.StatusBadRequest {
+			log.Warn("lost our place in the chat; carrying on from now", "err", err)
+			page = ""
+			if !sleep(ctx, time.Duration(a.cfg.MinPollInterval)) {
+				return
+			}
+			continue
 		}
 		if err != nil {
 			log.Warn("reading chat failed", "err", err)
@@ -324,17 +379,19 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 			}
 			continue
 		}
-		if !first {
+		if page != "" {
 			for _, it := range resp.Items {
 				a.handle(hub, channel, self, it)
 			}
 		}
-		first = false
 		page = resp.NextPageToken
 		if resp.OfflineAt != "" {
+			a.forgetPlace(channel)
 			return
 		}
 		wait := max(time.Duration(resp.PollingIntervalMillis)*time.Millisecond, time.Duration(a.cfg.MinPollInterval))
+		now := time.Now()
+		a.keepPlace(channel, place{chatID: chatID, page: page, at: now, next: now.Add(wait)})
 		if !sleep(ctx, wait) {
 			return
 		}
