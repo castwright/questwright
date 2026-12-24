@@ -675,6 +675,10 @@ What each grant does:
 - **The streamer's channel grant** lets the bot into their chat
   (`channel:bot`), reads subs, resubs, gift subs, cheers, raids and follows,
   and reads the chatters list. Lurkers who never type count as present.
+- **The Chat Bot badge** shows next to the bot's name in any channel with a grant,
+  or where the bot is a moderator. Nothing to set up. It never shows when the bot
+  and the streamer are the same account. In a shared chat, those lines stay in the
+  channel they're for.
 - A channel with no streamer grant still plays chat if the streamer made the
   bot a moderator, but gets no stream events and no lurker presence.
 
@@ -689,7 +693,7 @@ What each grant does:
 | Setting | Default | |
 |---|---|---|
 | `chatters_interval` | `1m` | how often the chatters list is read |
-| `rate` | `{burst: 15, per_second: 0.6}` | outbound pacing, under Twitch's 20-per-30s |
+| `rate` | `{burst: 5, per_second: 0.45}` | outbound pacing across every channel. Over 20 messages in 30 seconds and Twitch ignores the bot for an hour, so keep `burst` + 30 × `per_second` under 20. Lines in one channel are always a second apart as well |
 
 A player's identity is their Twitch user ID, so a rename keeps their hero.
 Grants are validated hourly, as Twitch requires, and the log says which to

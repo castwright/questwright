@@ -190,6 +190,10 @@ func (h *fakeHub) setChannels(cs ...string) {
 	h.channels = cs
 }
 
+func (h *fakeHub) AppToken(context.Context) (oauth2.TokenSource, error) {
+	return nil, errors.New("not used here")
+}
+
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 	if h.botErr != nil {
 		return nil, h.botErr
