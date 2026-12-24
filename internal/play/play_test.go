@@ -202,6 +202,15 @@ func TestTopdownCoversTheGame(t *testing.T) {
 	var m struct {
 		Sprites         map[string]sprite
 		Foes, Backdrops map[string]string
+		Rooms           map[string]struct {
+			Image  string
+			Path   [][]int
+			At     []int
+			Keeper []any
+			Set    [][]any
+			Lights [][]int
+			Fires  [][]int
+		}
 	}
 	data, err := fs.ReadFile(embedded, "static/topdown/manifest.json")
 	if err != nil {
@@ -245,6 +254,25 @@ func TestTopdownCoversTheGame(t *testing.T) {
 			t.Errorf("no picture of %s", f)
 		}
 		need[m.Foes[f]] = 1
+	}
+	for _, name := range []string{"crypt", "hall", "inn", "market", "temple"} {
+		r := m.Rooms[name]
+		if _, err := fs.Stat(embedded, "static/topdown/"+r.Image); r.Image == "" || err != nil {
+			t.Errorf("no room for the %s", name)
+			continue
+		}
+		if len(r.Path) < 2 || len(r.At) != 2 || len(r.Lights) == 0 || r.Fires == nil {
+			t.Errorf("the %s is missing its path, spot or lights", name)
+		}
+		for _, p := range r.Set {
+			need["room/"+p[0].(string)] = 1
+		}
+		if len(r.Keeper) > 0 {
+			need["walk/"+r.Keeper[0].(string)+"/down"] = 3
+		}
+	}
+	for _, n := range []string{"room/chest", "room/opened", "room/hoard"} {
+		need[n] = 1
 	}
 	for n, frames := range need {
 		if s, ok := m.Sprites[n]; !ok || s.Frames != frames {

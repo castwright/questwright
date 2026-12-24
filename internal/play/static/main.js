@@ -144,7 +144,7 @@ async function setLook(top) {
   drawScene();
 }
 
-// While your fight is being acted out, news of how it went waits its turn.
+// While what you did is being acted out, news of how it went waits its turn.
 let held = [];
 function release() {
   const go = held;
@@ -157,7 +157,7 @@ const hold = (fn) => { if (scene?.busy) held.push(fn); else fn(); };
 // mark on the map does the same thing, but you can't reach that with a keyboard.
 function fightsChanged() {
   if (!scene.busy) release();
-  const f = scene.battle ? null : scene.watchable()[0], old = $('watch-fight');
+  const f = scene.show ? null : scene.watchable()[0], old = $('watch-fight');
   drawLabel();
   if (!f) return old?.remove();
   const b = old || el('button', { type: 'button', id: 'watch-fight' });
@@ -167,8 +167,8 @@ function fightsChanged() {
 }
 
 function drawLabel() {
-  const h = state.hero, f = scene?.battle?.f, n = state.world.online.length;
-  $('scene').setAttribute('aria-label', f ? `${f.name} is fighting ${f.foe}` : h ? `${h.name}, level ${h.level}, ${h.location}` : `${n} heroes online`);
+  const h = state.hero, show = scene?.show, n = state.world.online.length;
+  $('scene').setAttribute('aria-label', show ? show.label : h ? `${h.name}, level ${h.level}, ${h.location}` : `${n} heroes online`);
 }
 
 function drawPresence() {
@@ -382,6 +382,8 @@ async function boot() {
     down() { state.link = false; drawPresence(); },
     hero: (h) => hold(() => setHero(h)),
     fight(f) { scene?.fight?.(f); },
+    delve(e) { scene?.visit?.(e); },
+    town(e) { scene?.visit?.(e); },
     feed(line) {
       const show = () => {
         if (state.world.feed.some((l) => l.ts === line.ts && l.text === line.text)) return; // a refresh beat us to it

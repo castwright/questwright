@@ -3,6 +3,7 @@
 // plus moves() once a tick. The server decides where everyone is. This only
 // walks them there.
 import { Battle } from './battle.js';
+import { Visit, worthwhile } from './rooms.js';
 import { Terrain, TILE, CHUNK_PX, hash } from './terrain.js';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -25,9 +26,9 @@ export class TopDown {
     this.follow = null;
     this.labels = [];
     this.floats = [];
-    this.queue = []; // fights to act out next
-    this.battle = null;
-    this.onchange = () => {}; // a battle began or ended, or there's a new one to watch
+    this.queue = []; // what to act out next
+    this.show = null;
+    this.onchange = () => {}; // a show began or ended, or there's a new one to watch
     this.t = 0;
     this.drops = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.7 + Math.random() * 0.6 }));
     this.watcher = new ResizeObserver(() => { this.resize(); this.draw(); });
@@ -42,7 +43,7 @@ export class TopDown {
       if (this.stopped) return;
       const dt = Math.min(0.1, (now - prev) / 1000);
       prev = now;
-      if (!still.matches || this.floats.length || this.battle) this.step(dt);
+      if (!still.matches || this.floats.length || this.show) this.step(dt);
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -55,27 +56,33 @@ export class TopDown {
     document.removeEventListener('visibilitychange', this.hide);
   }
 
-  // ---- fights ----
+  // ---- shows: fights, dungeon rooms and town calls, acted out ----
 
-  // busy says a fight of the hero you're following is being acted out, or about
+  // busy says something the hero you're following did is being acted out, or about
   // to be. Until it's done, the page shouldn't say how it went.
-  get busy() { return !!this.battle && this.battle.f.key === this.follow || this.queue.length > 0; }
+  get busy() { return !!this.show && this.show.f.key === this.follow || this.queue.length > 0; }
 
   // fight takes one the game just settled. The followed hero's take over the
   // view; anyone else's is a mark over their head, to press.
   fight(f) {
     if (document.hidden) return;
-    if (f.key === this.follow) {
-      this.queue = [...this.queue.slice(-1), { f, at: this.clock() }];
-      if (this.battle && this.battle.f.key !== f.key) this.battle = null;
-      this.next();
-      return;
-    }
+    if (f.key === this.follow) return this.line(f);
     const p = this.people.get(f.key);
     if (p) p.mark = { f, at: this.clock() };
-    this.onchange();
     setTimeout(() => { if (!this.stopped) this.onchange(); }, STALE * 1000 + 100); // too late to watch by then
-    if (still.matches && !this.battle) this.draw();
+    this.onchange();
+    if (still.matches && !this.show) this.draw();
+  }
+
+  // visit takes a dungeon room or a town call. Only the followed hero's are shown.
+  visit(e) {
+    if (!document.hidden && e.key === this.follow && worthwhile(e)) this.line(e);
+  }
+
+  line(f) {
+    this.queue = [...this.queue.slice(-1), { f, at: this.clock() }];
+    if (this.show && this.show.f.key !== f.key) this.show = null; // you were watching someone else
+    this.next();
   }
 
   clock() { return performance.now() / 1000; }
@@ -94,12 +101,13 @@ export class TopDown {
 
   begin(f) {
     const p = this.people.get(f.key);
-    this.battle = new Battle(this.sprites, f, { cls: p?.cls, pet: p?.pet }, still.matches);
+    const who = { cls: p?.cls, pet: p?.pet };
+    this.show = f.rounds ? new Battle(this.sprites, f, who, still.matches) : new Visit(this.sprites, f, who, still.matches);
     this.onchange();
   }
 
   next() {
-    if (this.battle) return;
+    if (this.show) return;
     this.queue = this.queue.filter((q) => this.clock() - q.at < STALE);
     const q = this.queue.shift();
     if (q) this.begin(q.f);
@@ -108,14 +116,14 @@ export class TopDown {
 
   // skip drops whatever is playing or waiting to.
   skip() {
-    this.battle = null;
+    this.show = null;
     this.queue = [];
     this.onchange();
   }
 
   press(e) {
     const box = this.canvas.getBoundingClientRect(), x = (e.clientX - box.left) / this.scale, y = (e.clientY - box.top) / this.scale;
-    const hit = this.battle ? null : this.marks?.find((m) => Math.abs(m.x - x) < 16 && Math.abs(m.y - y) < 22);
+    const hit = this.show ? null : this.marks?.find((m) => Math.abs(m.x - x) < 16 && Math.abs(m.y - y) < 22);
     if (hit) this.watch(hit.f);
   }
 
@@ -179,9 +187,9 @@ export class TopDown {
     this.t += dt;
     for (const f of this.floats) f.age += dt;
     this.floats = this.floats.filter((f) => f.age < 3);
-    if (this.battle) {
-      this.battle.step(dt);
-      if (this.battle.over) { this.battle = null; this.next(); }
+    if (this.show) {
+      this.show.step(dt);
+      if (this.show.over) { this.show = null; this.next(); }
     }
     this.draw();
   }
@@ -190,7 +198,7 @@ export class TopDown {
     this.labels.length = 0;
     this.g.imageSmoothingEnabled = false;
     this.marks = [];
-    if (this.battle) this.battle.draw(this);
+    if (this.show) this.show.draw(this);
     else this.map();
     this.present();
   }

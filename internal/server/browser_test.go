@@ -379,6 +379,7 @@ func TestBrowser(t *testing.T) {
 		{"heroes walk where the game says", "Bob", browserWalk},
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
+		{"dungeons and towns have scenes", "Bob", browserScenes},
 	}
 	// Built here because loginServer sets environment variables, which a
 	// parallel test can't.
@@ -893,7 +894,7 @@ func browserReplay(t *testing.T, _ *playWorld, b *tab) {
 		const v = new TopDown(c, await loadSprites('topdown'), { towns: [], size: 500 });
 		v.set({ weather: 'clear', lead: { key: 'a', name: 'A', class: 'bard', pet: 'imp', online: true, hp: 5, x: 9, y: 9 }, party: [] });
 		v.fight(fight(3, 0));
-		if (!v.busy || v.battle.t < v.battle.s.end) bad.push('it moves');
+		if (!v.busy || v.show.t < v.show.s.end) bad.push('it moves');
 		const t0 = performance.now();
 		while (v.busy && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 50));
 		if (v.busy) bad.push('it never ends');
@@ -904,6 +905,75 @@ func browserReplay(t *testing.T, _ *playWorld, b *tab) {
 	b.must(script + `, ''`)
 	b.until("the replays", `!!window.replayed`)
 	if got := b.must(`window.replayed`); got != "fine" {
+		t.Error(got)
+	}
+}
+
+// A night at the inn, from the command in chat to the picture, and then one of
+// everything: each scene draws, says something, and ends.
+func browserScenes(t *testing.T, pw *playWorld, b *tab) {
+	pw.live(true)
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.switchLook(tryNew, backOld)
+	w := pw.srv.World("default")
+	place := func(field string, n int64) {
+		t.Helper()
+		if err := w.Store.HSet(t.Context(), "rpg:p:"+twitchBob, field, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Game.Tick() // onto the map
+	b.until("the hero on the map", `!document.getElementById('where').innerText.startsWith('Not on')`)
+	inn, ok := game.Town{}, false
+	view, err := game.ReadWorld(t.Context(), w.Store, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tn := range view.Towns {
+		if tn.Service == "inn" {
+			inn, ok = tn, true
+		}
+	}
+	if !ok {
+		t.Fatal("no inn on the map")
+	}
+	place("mx", int64(inn.X))
+	place("my", int64(inn.Y))
+	place("dmg", 3)
+	_, account, _ := strings.Cut(twitchBob, "|")
+	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Bob", Account: account, Text: "!rpg rest"})
+	const scene = `document.getElementById('scene').getAttribute('aria-label')`
+	b.until("the night at the inn", fmt.Sprintf(`%s === %q`, scene, "Bob rests at "+inn.Name))
+	b.until("the morning", fmt.Sprintf(`%s.startsWith('Bob, level')`, scene))
+
+	const script = `(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { worthwhile, Visit } = await import('./static/rooms.js');
+		const sprites = await loadSprites('topdown'), c = document.createElement('canvas'), bad = [];
+		c.style.cssText = 'width:300px;height:400px';
+		document.body.append(c);
+		const v = new TopDown(c, sprites, { towns: [], size: 500 });
+		v.stop();
+		v.resize();
+		const base = { key: 'a', name: 'A', hp: 5, max_hp: 9 }, room = (room, more) => ({ ...base, dungeon: 'the Pit', room, left: 1, ...more }), call = (service, did, item) => ({ ...base, town: 'T', service, did, item, paid: 5 });
+		const show = [room('found'), room('chest', { gold: 5 }), room('trap', { damage: 2 }), room('trap', { damage: 9, end: 'lost' }), room('lord', { gold: 9, end: 'cleared' }),
+			call('inn', 'rest'), call('market', 'buy', 'helm'), call('market', 'buy', 'potion'), call('market', 'buy', 'mount'), call('market', 'enchant', 'ring'), call('temple', 'bless'), call('temple', 'revive')];
+		const skip = [room('foe'), room('lord', { end: 'lost' }), room('something new'), call('market', 'something new')];
+		for (const e of skip) if (worthwhile(e)) bad.push('shows ' + JSON.stringify(e));
+		for (const e of show) for (const calm of [false, true]) {
+			if (!worthwhile(e)) { bad.push('skips ' + JSON.stringify(e)); continue; }
+			const s = v.show = new Visit(sprites, e, { cls: 'nobody', pet: 'imp' }, calm);
+			let secs = 0;
+			while (!s.over && secs < 20) { s.step(0.25); secs += 0.25; if (!s.over) v.draw(); }
+			if (secs > 7) bad.push((e.did || e.room) + ' takes ' + secs);
+			if (/undefined|null|NaN/.test(s.line + s.more) || !s.label.includes('A')) bad.push('says ' + s.line + ' / ' + s.more);
+		}
+		c.remove();
+		window.shown = bad.join('; ') || 'fine';
+	})().catch((e) => { window.shown = String(e.stack || e); })`
+	b.must(script + `, ''`)
+	b.until("one of everything", `!!window.shown`)
+	if got := b.must(`window.shown`); got != "fine" {
 		t.Error(got)
 	}
 }

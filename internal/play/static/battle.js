@@ -30,6 +30,14 @@ export function script(f) {
   return { beats, end, over: end + OUTRO, hp, foe };
 }
 
+// box is the frame everything is written in.
+export function box(g, x, y, w, h) {
+  g.fillStyle = '#0c1614'; g.fillRect(x + 1, y, w - 2, h); g.fillRect(x, y + 1, w, h - 2);
+  g.fillStyle = '#f4efde'; g.fillRect(x + 2, y + 1, w - 4, h - 2); g.fillRect(x + 1, y + 2, w - 2, h - 4);
+  g.fillStyle = '#1b3d3c'; g.fillRect(x + 3, y + 3, w - 6, h - 6);
+  g.fillStyle = '#26564f'; g.fillRect(x + 3, y + 3, w - 6, (h - 6) >> 1);
+}
+
 export class Battle {
   constructor(sprites, fight, hero, calm) {
     this.sprites = sprites;
@@ -42,6 +50,8 @@ export class Battle {
     if (calm) this.shown = { hp: this.s.hp, foe: this.s.foe };
     this.art = sprites.foes[fight.foe] || (fight.foe.startsWith('the lord of ') && sprites.foes.lord) || sprites.foes['an orc'];
   }
+
+  get label() { return `${this.f.name} is fighting ${this.f.foe}`; }
 
   get over() { return this.t >= this.s.over + (this.calm ? 2 : 0); }
 
@@ -106,14 +116,14 @@ export class Battle {
 
     // The two boxes, and the line at the top
     const half = Math.floor((w - 12) / 2), top = h - 44;
-    this.box(g, 4, top, half, 40);
-    this.box(g, w - half - 4, top, half, 40);
+    box(g, 4, top, half, 40);
+    box(g, w - half - 4, top, half, 40);
     const now = this.now || { hp: this.shown.hp, foe: this.shown.foe };
     this.stat(view, w - half - 4, top, half, upper(f.foe), this.shown.foe, now.foe, f.foe_hp, '#f79070', '#c83c3c');
     const low = this.shown.hp < f.max_hp * 0.3;
     this.stat(view, 4, top, half, f.name, this.shown.hp, now.hp, f.max_hp, low ? '#ffe890' : '#b8e888', low ? '#e09830' : '#58a350');
     const [line, more] = this.says(beat);
-    this.box(g, 4, 4, w - 8, more ? 32 : 20);
+    box(g, 4, 4, w - 8, more ? 32 : 20);
     view.label(line, 12, 17, INK, w - 24, 15, 0, 'left');
     if (more) view.label(more, 12, 30, GOLD, w - 24, 13, 0, 'left');
   }
@@ -146,13 +156,6 @@ export class Battle {
     const x = Math.round(x0 + (x1 - x0) * k), y = Math.round(y0 + (y1 - y0) * k);
     if (cls === 'ranger') { g.fillStyle = '#fffaf0'; g.fillRect(x - 12, y, 14, 1); g.fillRect(x, y - 1, 2, 3); return; }
     ['#ffffff', '#ffe890', '#f0a040', '#e05a40', '#a8323a'].forEach((c, i) => { const r = 8 - i; g.fillStyle = c; g.fillRect(x - i * 5 - (r >> 1), y - (r >> 1), r, r); });
-  }
-
-  box(g, x, y, w, h) {
-    g.fillStyle = '#0c1614'; g.fillRect(x + 1, y, w - 2, h); g.fillRect(x, y + 1, w, h - 2);
-    g.fillStyle = '#f4efde'; g.fillRect(x + 2, y + 1, w - 4, h - 2); g.fillRect(x + 1, y + 2, w - 2, h - 4);
-    g.fillStyle = '#1b3d3c'; g.fillRect(x + 3, y + 3, w - 6, h - 6);
-    g.fillStyle = '#26564f'; g.fillRect(x + 3, y + 3, w - 6, (h - 6) >> 1);
   }
 
   stat(view, x, y, w, name, shown, now, max, light, dark) {

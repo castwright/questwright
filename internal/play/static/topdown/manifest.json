@@ -45,13 +45,540 @@
   "the Lich-King Vol'kresh": "foe/lich-king-vol-kresh",
   "the Tarrasque": "foe/tarrasque"
  },
+ "rooms": {
+  "crypt": {
+   "at": [
+    238,
+    162
+   ],
+   "fires": [
+    [
+     58,
+     34,
+     3,
+     1
+    ],
+    [
+     262,
+     34,
+     3,
+     1
+    ]
+   ],
+   "image": "room-crypt.png",
+   "lights": [
+    [
+     160,
+     170,
+     110
+    ],
+    [
+     58,
+     34,
+     46
+    ],
+    [
+     262,
+     34,
+     46
+    ],
+    [
+     232,
+     146,
+     60
+    ]
+   ],
+   "path": [
+    [
+     160,
+     256
+    ],
+    [
+     160,
+     164
+    ],
+    [
+     204,
+     164
+    ]
+   ],
+   "set": [
+    [
+     "urn",
+     262,
+     122
+    ],
+    [
+     "urn",
+     278,
+     128
+    ],
+    [
+     "coffin",
+     52,
+     130
+    ],
+    [
+     "bones",
+     90,
+     190
+    ],
+    [
+     "bones",
+     60,
+     222
+    ]
+   ]
+  },
+  "hall": {
+   "at": [
+    160,
+    122
+   ],
+   "fires": [
+    [
+     58,
+     34,
+     3,
+     1
+    ],
+    [
+     262,
+     34,
+     3,
+     1
+    ]
+   ],
+   "image": "room-hall.png",
+   "lights": [
+    [
+     160,
+     150,
+     120
+    ],
+    [
+     58,
+     34,
+     46
+    ],
+    [
+     262,
+     34,
+     46
+    ],
+    [
+     160,
+     80,
+     70
+    ]
+   ],
+   "path": [
+    [
+     160,
+     256
+    ],
+    [
+     160,
+     156
+    ]
+   ],
+   "set": [
+    [
+     "throne",
+     160,
+     96
+    ],
+    [
+     "coffin",
+     44,
+     160
+    ],
+    [
+     "coffin",
+     276,
+     160
+    ],
+    [
+     "urn",
+     40,
+     222
+    ],
+    [
+     "urn",
+     280,
+     222
+    ],
+    [
+     "bones",
+     90,
+     204
+    ]
+   ]
+  },
+  "inn": {
+   "at": [
+    246,
+    88
+   ],
+   "fires": [
+    [
+     150,
+     64,
+     6
+    ]
+   ],
+   "image": "room-inn.png",
+   "keeper": [
+    "keeper",
+    246,
+    88
+   ],
+   "lights": [
+    [
+     150,
+     60,
+     80
+    ],
+    [
+     250,
+     50,
+     66
+    ],
+    [
+     36,
+     130,
+     36
+    ],
+    [
+     190,
+     190,
+     80
+    ]
+   ],
+   "path": [
+    [
+     160,
+     256
+    ],
+    [
+     160,
+     156
+    ],
+    [
+     222,
+     156
+    ],
+    [
+     222,
+     126
+    ]
+   ],
+   "set": [
+    [
+     "board",
+     48,
+     60,
+     1
+    ],
+    [
+     "barrel",
+     184,
+     72
+    ],
+    [
+     "barrel",
+     306,
+     128
+    ],
+    [
+     "barrel",
+     294,
+     136
+    ],
+    [
+     "bar",
+     250,
+     108
+    ],
+    [
+     "table",
+     63,
+     142
+    ],
+    [
+     "table",
+     263,
+     208
+    ],
+    [
+     "table",
+     60,
+     216
+    ],
+    [
+     "stool",
+     30,
+     214
+    ],
+    [
+     "stool",
+     92,
+     216
+    ],
+    [
+     "stool",
+     288,
+     206
+    ],
+    [
+     "stool",
+     262,
+     120
+    ]
+   ]
+  },
+  "market": {
+   "at": [
+    236,
+    88
+   ],
+   "fires": [],
+   "image": "room-market.png",
+   "keeper": [
+    "shopkeep",
+    236,
+    88
+   ],
+   "lights": [
+    [
+     230,
+     80,
+     150
+    ],
+    [
+     160,
+     262,
+     90
+    ],
+    [
+     50,
+     90,
+     80
+    ]
+   ],
+   "path": [
+    [
+     160,
+     256
+    ],
+    [
+     160,
+     182
+    ],
+    [
+     216,
+     182
+    ],
+    [
+     216,
+     126
+    ]
+   ],
+   "set": [
+    [
+     "elk",
+     44,
+     104,
+     104
+    ],
+    [
+     "rail",
+     47,
+     126
+    ],
+    [
+     "bar",
+     236,
+     108
+    ],
+    [
+     "crate",
+     304,
+     122
+    ],
+    [
+     "crate",
+     292,
+     136
+    ],
+    [
+     "sack",
+     306,
+     150
+    ],
+    [
+     "crate",
+     20,
+     214
+    ],
+    [
+     "crate",
+     44,
+     218
+    ],
+    [
+     "sack",
+     30,
+     230
+    ],
+    [
+     "sack",
+     296,
+     226
+    ]
+   ]
+  },
+  "temple": {
+   "at": [
+    76,
+    146
+   ],
+   "fires": [
+    [
+     100,
+     65,
+     1
+    ],
+    [
+     108,
+     63,
+     1
+    ],
+    [
+     116,
+     65,
+     1
+    ],
+    [
+     204,
+     65,
+     1
+    ],
+    [
+     212,
+     63,
+     1
+    ],
+    [
+     220,
+     65,
+     1
+    ]
+   ],
+   "image": "room-temple.png",
+   "keeper": [
+    "priest",
+    160,
+    80
+   ],
+   "lights": [
+    [
+     160,
+     70,
+     110
+    ],
+    [
+     70,
+     150,
+     56
+    ],
+    [
+     250,
+     150,
+     56
+    ],
+    [
+     160,
+     190,
+     90
+    ]
+   ],
+   "path": [
+    [
+     160,
+     256
+    ],
+    [
+     160,
+     126
+    ]
+   ],
+   "set": [
+    [
+     "altar",
+     160,
+     102
+    ],
+    [
+     "candles",
+     108,
+     92
+    ],
+    [
+     "candles",
+     212,
+     92
+    ],
+    [
+     "pillar",
+     24,
+     130
+    ],
+    [
+     "pillar",
+     296,
+     130
+    ],
+    [
+     "pillar",
+     24,
+     238
+    ],
+    [
+     "pillar",
+     296,
+     238
+    ],
+    [
+     "pew",
+     250,
+     172
+    ],
+    [
+     "pew",
+     250,
+     206
+    ],
+    [
+     "pew",
+     76,
+     206
+    ],
+    [
+     "cot",
+     76,
+     146
+    ]
+   ]
+  }
+ },
  "sprites": {
   "battle/adventurer": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 399,
+   "x": 616,
    "y": 309
   },
   "battle/bard": {
@@ -59,7 +586,7 @@
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 515,
+   "x": 732,
    "y": 309
   },
   "battle/cleric": {
@@ -67,7 +594,7 @@
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 631,
+   "x": 848,
    "y": 309
   },
   "battle/fighter": {
@@ -75,23 +602,23 @@
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 747,
-   "y": 309
+   "x": 0,
+   "y": 379
   },
   "battle/ranger": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 863,
-   "y": 309
+   "x": 116,
+   "y": 379
   },
   "battle/rogue": {
    "frames": 2,
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 0,
+   "x": 232,
    "y": 379
   },
   "battle/wizard": {
@@ -99,7 +626,7 @@
    "h": 56,
    "image": "sheet.png",
    "w": 58,
-   "x": 116,
+   "x": 348,
    "y": 379
   },
   "battlepet/dire boar": {
@@ -108,8 +635,8 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 866,
-   "y": 379
+   "x": 384,
+   "y": 435
   },
   "battlepet/hawk": {
    "fps": 2,
@@ -117,8 +644,8 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 942,
-   "y": 379
+   "x": 460,
+   "y": 435
   },
   "battlepet/imp": {
    "fps": 2,
@@ -126,7 +653,7 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 0,
+   "x": 536,
    "y": 435
   },
   "battlepet/owlbear": {
@@ -135,8 +662,8 @@
    "h": 31,
    "image": "sheet.png",
    "w": 38,
-   "x": 790,
-   "y": 379
+   "x": 220,
+   "y": 435
   },
   "battlepet/wolf": {
    "fps": 2,
@@ -144,7 +671,7 @@
    "h": 28,
    "image": "sheet.png",
    "w": 38,
-   "x": 76,
+   "x": 612,
    "y": 435
   },
   "cave": {
@@ -152,7 +679,7 @@
    "h": 36,
    "image": "sheet.png",
    "w": 46,
-   "x": 524,
+   "x": 701,
    "y": 379
   },
   "fight": {
@@ -160,8 +687,8 @@
    "h": 17,
    "image": "sheet.png",
    "w": 17,
-   "x": 480,
-   "y": 463
+   "x": 518,
+   "y": 494
   },
   "foe/asmodeus-lord-of-the-nine-hells": {
    "frames": 1,
@@ -176,7 +703,7 @@
    "h": 65,
    "image": "sheet.png",
    "w": 67,
-   "x": 192,
+   "x": 293,
    "y": 309
   },
   "foe/basilisk": {
@@ -184,8 +711,8 @@
    "h": 70,
    "image": "sheet.png",
    "w": 101,
-   "x": 919,
-   "y": 224
+   "x": 0,
+   "y": 309
   },
   "foe/bog-mother-grymalkin": {
    "frames": 1,
@@ -224,7 +751,7 @@
    "h": 70,
    "image": "sheet.png",
    "w": 96,
-   "x": 0,
+   "x": 101,
    "y": 309
   },
   "foe/drowned-revenant": {
@@ -256,7 +783,7 @@
    "h": 66,
    "image": "sheet.png",
    "w": 96,
-   "x": 96,
+   "x": 197,
    "y": 309
   },
   "foe/giant-rat": {
@@ -264,7 +791,7 @@
    "h": 39,
    "image": "sheet.png",
    "w": 53,
-   "x": 471,
+   "x": 648,
    "y": 379
   },
   "foe/gnoll-pack-hunter": {
@@ -280,8 +807,8 @@
    "h": 54,
    "image": "sheet.png",
    "w": 55,
-   "x": 232,
-   "y": 379
+   "x": 964,
+   "y": 309
   },
   "foe/green-hag": {
    "frames": 1,
@@ -304,7 +831,7 @@
    "h": 65,
    "image": "sheet.png",
    "w": 82,
-   "x": 259,
+   "x": 360,
    "y": 309
   },
   "foe/hydra": {
@@ -424,8 +951,8 @@
    "h": 74,
    "image": "sheet.png",
    "w": 64,
-   "x": 960,
-   "y": 0
+   "x": 919,
+   "y": 224
   },
   "foe/wyvern": {
    "frames": 1,
@@ -456,64 +983,64 @@
    "h": 22,
    "image": "sheet.png",
    "w": 18,
-   "x": 1005,
-   "y": 309
+   "x": 420,
+   "y": 494
   },
   "ground/coast": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 497,
-   "y": 463
+   "x": 535,
+   "y": 494
   },
   "ground/forest": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 545,
-   "y": 463
+   "x": 583,
+   "y": 494
   },
   "ground/mountain": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 593,
-   "y": 463
+   "x": 631,
+   "y": 494
   },
   "ground/plains": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 641,
-   "y": 463
+   "x": 679,
+   "y": 494
   },
   "ground/plaza": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 689,
-   "y": 463
+   "x": 727,
+   "y": 494
   },
   "ground/road": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 737,
-   "y": 463
+   "x": 775,
+   "y": 494
   },
   "ground/swamp": {
    "frames": 3,
    "h": 16,
    "image": "sheet.png",
    "w": 16,
-   "x": 785,
-   "y": 463
+   "x": 823,
+   "y": 494
   },
   "ground/water": {
    "fps": 3,
@@ -521,8 +1048,8 @@
    "h": 32,
    "image": "sheet.png",
    "w": 32,
-   "x": 662,
-   "y": 379
+   "x": 0,
+   "y": 435
   },
   "pet/dire boar": {
    "fps": 4,
@@ -530,8 +1057,8 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 833,
-   "y": 463
+   "x": 871,
+   "y": 494
   },
   "pet/hawk": {
    "fps": 4,
@@ -539,8 +1066,8 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 877,
-   "y": 463
+   "x": 915,
+   "y": 494
   },
   "pet/imp": {
    "fps": 4,
@@ -548,8 +1075,8 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 921,
-   "y": 463
+   "x": 959,
+   "y": 494
   },
   "pet/owlbear": {
    "fps": 4,
@@ -557,8 +1084,8 @@
    "h": 18,
    "image": "sheet.png",
    "w": 22,
-   "x": 420,
-   "y": 463
+   "x": 458,
+   "y": 494
   },
   "pet/wolf": {
    "fps": 4,
@@ -566,15 +1093,15 @@
    "h": 16,
    "image": "sheet.png",
    "w": 22,
-   "x": 965,
-   "y": 463
+   "x": 0,
+   "y": 521
   },
   "prop/dead": {
    "frames": 1,
    "h": 34,
    "image": "sheet.png",
    "w": 28,
-   "x": 604,
+   "x": 781,
    "y": 379
   },
   "prop/flower": {
@@ -582,15 +1109,15 @@
    "h": 10,
    "image": "sheet.png",
    "w": 14,
-   "x": 1009,
-   "y": 463
+   "x": 70,
+   "y": 521
   },
   "prop/house": {
    "frames": 1,
    "h": 44,
    "image": "sheet.png",
    "w": 46,
-   "x": 287,
+   "x": 464,
    "y": 379
   },
   "prop/house2": {
@@ -598,7 +1125,7 @@
    "h": 44,
    "image": "sheet.png",
    "w": 46,
-   "x": 333,
+   "x": 510,
    "y": 379
   },
   "prop/house3": {
@@ -606,7 +1133,7 @@
    "h": 44,
    "image": "sheet.png",
    "w": 46,
-   "x": 379,
+   "x": 556,
    "y": 379
   },
   "prop/palm": {
@@ -614,7 +1141,7 @@
    "h": 36,
    "image": "sheet.png",
    "w": 34,
-   "x": 570,
+   "x": 747,
    "y": 379
   },
   "prop/peak": {
@@ -622,7 +1149,7 @@
    "h": 42,
    "image": "sheet.png",
    "w": 46,
-   "x": 425,
+   "x": 602,
    "y": 379
   },
   "prop/pine": {
@@ -630,31 +1157,31 @@
    "h": 38,
    "image": "sheet.png",
    "w": 26,
-   "x": 979,
-   "y": 309
+   "x": 983,
+   "y": 224
   },
   "prop/reeds": {
    "frames": 1,
    "h": 18,
    "image": "sheet.png",
    "w": 16,
-   "x": 464,
-   "y": 463
+   "x": 502,
+   "y": 494
   },
   "prop/rock": {
    "frames": 1,
    "h": 14,
    "image": "sheet.png",
    "w": 18,
-   "x": 0,
-   "y": 490
+   "x": 1003,
+   "y": 494
   },
   "prop/temple": {
    "frames": 1,
    "h": 60,
    "image": "sheet.png",
    "w": 58,
-   "x": 341,
+   "x": 496,
    "y": 309
   },
   "prop/tree": {
@@ -662,7 +1189,7 @@
    "h": 34,
    "image": "sheet.png",
    "w": 30,
-   "x": 632,
+   "x": 809,
    "y": 379
   },
   "prop/well": {
@@ -670,15 +1197,183 @@
    "h": 24,
    "image": "sheet.png",
    "w": 22,
-   "x": 992,
+   "x": 246,
+   "y": 494
+  },
+  "room/altar": {
+   "frames": 1,
+   "h": 32,
+   "image": "sheet.png",
+   "w": 60,
+   "x": 128,
    "y": 435
+  },
+  "room/bar": {
+   "frames": 1,
+   "h": 34,
+   "image": "sheet.png",
+   "w": 116,
+   "x": 839,
+   "y": 379
+  },
+  "room/barrel": {
+   "frames": 1,
+   "h": 30,
+   "image": "sheet.png",
+   "w": 24,
+   "x": 296,
+   "y": 435
+  },
+  "room/board": {
+   "frames": 1,
+   "h": 26,
+   "image": "sheet.png",
+   "w": 34,
+   "x": 988,
+   "y": 435
+  },
+  "room/bones": {
+   "frames": 1,
+   "h": 14,
+   "image": "sheet.png",
+   "w": 26,
+   "x": 44,
+   "y": 521
+  },
+  "room/candles": {
+   "frames": 1,
+   "h": 34,
+   "image": "sheet.png",
+   "w": 24,
+   "x": 955,
+   "y": 379
+  },
+  "room/chest": {
+   "frames": 1,
+   "h": 26,
+   "image": "sheet.png",
+   "w": 32,
+   "x": 120,
+   "y": 494
+  },
+  "room/coffin": {
+   "frames": 1,
+   "h": 50,
+   "image": "sheet.png",
+   "w": 34,
+   "x": 986,
+   "y": 0
+  },
+  "room/cot": {
+   "frames": 1,
+   "h": 24,
+   "image": "sheet.png",
+   "w": 44,
+   "x": 268,
+   "y": 494
+  },
+  "room/crate": {
+   "frames": 1,
+   "h": 24,
+   "image": "sheet.png",
+   "w": 24,
+   "x": 312,
+   "y": 494
+  },
+  "room/elk": {
+   "frames": 1,
+   "h": 58,
+   "image": "sheet.png",
+   "w": 62,
+   "x": 554,
+   "y": 309
+  },
+  "room/hoard": {
+   "frames": 1,
+   "h": 30,
+   "image": "sheet.png",
+   "w": 64,
+   "x": 320,
+   "y": 435
+  },
+  "room/opened": {
+   "frames": 1,
+   "h": 32,
+   "image": "sheet.png",
+   "w": 32,
+   "x": 188,
+   "y": 435
+  },
+  "room/pew": {
+   "frames": 1,
+   "h": 24,
+   "image": "sheet.png",
+   "w": 66,
+   "x": 336,
+   "y": 494
+  },
+  "room/pillar": {
+   "frames": 1,
+   "h": 84,
+   "image": "sheet.png",
+   "w": 26,
+   "x": 960,
+   "y": 0
+  },
+  "room/rail": {
+   "frames": 1,
+   "h": 26,
+   "image": "sheet.png",
+   "w": 94,
+   "x": 152,
+   "y": 494
+  },
+  "room/sack": {
+   "frames": 1,
+   "h": 22,
+   "image": "sheet.png",
+   "w": 20,
+   "x": 438,
+   "y": 494
+  },
+  "room/stool": {
+   "frames": 1,
+   "h": 14,
+   "image": "sheet.png",
+   "w": 14,
+   "x": 1009,
+   "y": 224
+  },
+  "room/table": {
+   "frames": 1,
+   "h": 34,
+   "image": "sheet.png",
+   "w": 44,
+   "x": 979,
+   "y": 379
+  },
+  "room/throne": {
+   "frames": 1,
+   "h": 62,
+   "image": "sheet.png",
+   "w": 54,
+   "x": 442,
+   "y": 309
+  },
+  "room/urn": {
+   "frames": 1,
+   "h": 24,
+   "image": "sheet.png",
+   "w": 18,
+   "x": 402,
+   "y": 494
   },
   "walk/adventurer/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 152,
+   "x": 688,
    "y": 435
   },
   "walk/adventurer/left": {
@@ -686,7 +1381,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 212,
+   "x": 748,
    "y": 435
   },
   "walk/adventurer/up": {
@@ -694,7 +1389,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 272,
+   "x": 808,
    "y": 435
   },
   "walk/bard/down": {
@@ -702,7 +1397,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 332,
+   "x": 868,
    "y": 435
   },
   "walk/bard/left": {
@@ -710,7 +1405,7 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 392,
+   "x": 928,
    "y": 435
   },
   "walk/bard/up": {
@@ -718,128 +1413,152 @@
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 452,
-   "y": 435
+   "x": 0,
+   "y": 467
   },
   "walk/cleric/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 512,
-   "y": 435
+   "x": 60,
+   "y": 467
   },
   "walk/cleric/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 572,
-   "y": 435
+   "x": 120,
+   "y": 467
   },
   "walk/cleric/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 632,
-   "y": 435
+   "x": 180,
+   "y": 467
   },
   "walk/fighter/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 692,
-   "y": 435
+   "x": 240,
+   "y": 467
   },
   "walk/fighter/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 752,
-   "y": 435
+   "x": 300,
+   "y": 467
   },
   "walk/fighter/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 812,
-   "y": 435
+   "x": 360,
+   "y": 467
+  },
+  "walk/keeper/down": {
+   "frames": 3,
+   "h": 27,
+   "image": "sheet.png",
+   "w": 20,
+   "x": 420,
+   "y": 467
+  },
+  "walk/priest/down": {
+   "frames": 3,
+   "h": 27,
+   "image": "sheet.png",
+   "w": 20,
+   "x": 480,
+   "y": 467
   },
   "walk/ranger/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 872,
-   "y": 435
+   "x": 540,
+   "y": 467
   },
   "walk/ranger/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 932,
-   "y": 435
+   "x": 600,
+   "y": 467
   },
   "walk/ranger/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 0,
-   "y": 463
+   "x": 660,
+   "y": 467
   },
   "walk/rogue/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 60,
-   "y": 463
+   "x": 720,
+   "y": 467
   },
   "walk/rogue/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 120,
-   "y": 463
+   "x": 780,
+   "y": 467
   },
   "walk/rogue/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 180,
-   "y": 463
+   "x": 840,
+   "y": 467
+  },
+  "walk/shopkeep/down": {
+   "frames": 3,
+   "h": 27,
+   "image": "sheet.png",
+   "w": 20,
+   "x": 900,
+   "y": 467
   },
   "walk/wizard/down": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 240,
-   "y": 463
+   "x": 960,
+   "y": 467
   },
   "walk/wizard/left": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 300,
-   "y": 463
+   "x": 0,
+   "y": 494
   },
   "walk/wizard/up": {
    "frames": 3,
    "h": 27,
    "image": "sheet.png",
    "w": 20,
-   "x": 360,
-   "y": 463
+   "x": 60,
+   "y": 494
   }
  }
 }
