@@ -252,11 +252,13 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	return nil
 }
 
-// logins is channels as Twitch spells them.
+// logins is channels as Twitch spells them, once each.
 func logins(channels []string) []string {
-	out := make([]string, len(channels))
-	for i, c := range channels {
-		out[i] = strings.ToLower(strings.TrimPrefix(c, "#"))
+	var out []string
+	for _, c := range channels {
+		if l := strings.ToLower(strings.TrimPrefix(c, "#")); !slices.Contains(out, l) {
+			out = append(out, l)
+		}
 	}
 	return out
 }

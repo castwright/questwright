@@ -165,11 +165,11 @@ func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.St
 		}
 		t = t.with(w, s.bind(w, cs))
 	}
-	if t, err := s.loadWorlds(context.Background(), t); err != nil {
+	t, err := s.loadWorlds(context.Background(), t)
+	if err != nil {
 		return nil, err
-	} else {
-		s.topo.Store(t)
 	}
+	s.topo.Store(t)
 	return s, nil
 }
 

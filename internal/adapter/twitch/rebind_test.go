@@ -163,3 +163,9 @@ func TestOneChannelsEventsReconnectAlone(t *testing.T) {
 func (f *fakeTwitch) lastSession() string {
 	return "s" + string(rune('0'+f.nextID))
 }
+
+func TestLoginsOnceEach(t *testing.T) {
+	if got := strings.Join(logins([]string{"Foo", "#foo", "bar"}), " "); got != "foo bar" {
+		t.Fatalf("logins = %q", got)
+	}
+}
