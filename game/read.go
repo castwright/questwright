@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/store"
 )
 
@@ -275,14 +276,22 @@ func mapLocation(sheet map[string]int64) string {
 // shownKey holds a hero's public name.
 func shownKey(player string) string { return "rpg:shown:" + player }
 
+// nameless is what a hero with no public name is called.
+const nameless = "Hero"
+
 // HeroName is how the hero under key is shown in public: the nick of the chat
-// account that first named them, whichever linked one they're using now. Platform heroes are keyed by numeric user ID, so the key alone won't
-// do; it's only the fallback for heroes nobody has seen since names were kept.
+// account that first named them, whichever linked one they're using now. For
+// heroes nobody has seen since names were kept, an IRC hero's key is their
+// nick, so it will do. A platform user ID or a linked account is private.
 func HeroName(ctx context.Context, store store.Store, key string) string {
 	if n := shownName(ctx, store, key); n != "" {
 		return n
 	}
-	return bareKey(key)
+	network, nick, found := strings.Cut(key, "|")
+	if !found || account.IsPlatform(network) {
+		return nameless
+	}
+	return nick
 }
 
 func shownName(ctx context.Context, store store.Store, key string) string {
@@ -315,14 +324,6 @@ func ReadBrief(ctx context.Context, store store.Store, key string) (Brief, bool)
 		Name: shownName(ctx, store, key), Class: class, Race: race,
 		Level: level, HP: curHP(sheet, class), MaxHP: maxHP(sheet, class),
 	}, true
-}
-
-// bareKey strips a leading "network|" from a character key.
-func bareKey(key string) string {
-	if i := strings.IndexByte(key, '|'); i >= 0 {
-		return key[i+1:]
-	}
-	return key
 }
 
 // ReadQuest returns the active quest, or nil when none is running.

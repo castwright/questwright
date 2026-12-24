@@ -7,6 +7,7 @@ import (
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/event"
+	"github.com/castwright/questwright/store"
 )
 
 // Platform heroes are keyed by user ID; every board shows their nick instead.
@@ -57,7 +58,22 @@ func TestIDKeyedHeroesShowTheirNick(t *testing.T) {
 		t.Errorf("IRC hero after a rename = %q; want alice", got)
 	}
 	m.wipeChar(ctx, key)
-	if got := HeroName(ctx, st, key); got != "123456789" {
-		t.Errorf("after a wipe = %q; want the bare key", got)
+	if got := HeroName(ctx, st, key); got != "Hero" {
+		t.Errorf("after a wipe = %q; want no trace of the user ID", got)
+	}
+}
+
+func TestNamelessHeroesKeepTheirIDPrivate(t *testing.T) {
+	for key, want := range map[string]string{
+		"twitch|123456789":                 "Hero",
+		"kick|42":                          "Hero",
+		"discord|80351110224678912":        "Hero",
+		"youtube|UCabcdefghijklmnopqrstuv": "Hero",
+		"linda":                            "Hero", // a linked account
+		"libera|alice":                     "alice",
+	} {
+		if got := HeroName(context.Background(), store.NewMem(), key); got != want {
+			t.Errorf("HeroName(%q) = %q; want %q", key, got, want)
+		}
 	}
 }
