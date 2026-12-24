@@ -84,17 +84,19 @@ type Config struct {
 	Key       []byte      // 32 bytes; seals the flow cookie
 	PublicURL string      // https://questwright.example
 	Providers map[string]Provider
-	Runs      func(ctx context.Context, ident string) Runs // nil when nobody runs anything
+	Runs      func(ctx context.Context, acct, ident string) Runs // nil when nobody runs anything
 	Log       *slog.Logger
 	Now       func() time.Time
 	Client    *http.Client // for the "who am I" calls; nil is a 10s-timeout client
 }
 
-// Runs is what a streamer runs here by way of one platform identity. It goes
-// wherever that identity goes.
+// Runs is what unlinking an identity from an account does to a streamer.
 type Runs struct {
+	// What they run here by way of that identity. It goes wherever that goes.
 	Channels []RunsChannel
 	Worlds   []string // IDs
+
+	Tokens []string // the worlds the account has a stream token in, which stops working
 }
 
 // RunsChannel is a channel in Runs.
@@ -107,7 +109,7 @@ type Service struct {
 	sealer    *connections.Sealer
 	publicURL string
 	providers map[string]Provider
-	runs      func(ctx context.Context, ident string) Runs
+	runs      func(ctx context.Context, acct, ident string) Runs
 	log       *slog.Logger
 	now       func() time.Time
 	client    *http.Client
@@ -216,6 +218,14 @@ func (s *Service) Session(r *http.Request) (Session, bool) {
 		_ = s.save(ctx, sess)
 	}
 	return sess, true
+}
+
+// Still reports whether a session from a while ago is still for its account.
+// Whoever signed in may have been unlinked since, so ask before doing something
+// for them that lasts.
+func (s *Service) Still(ctx context.Context, sess Session) bool {
+	acct, ok := s.accts.SessionAccount(ctx, sess.Account, sess.ident)
+	return ok && acct == sess.Account
 }
 
 func (s *Service) save(ctx context.Context, sess Session) error {
@@ -408,7 +418,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := s.accts.PlanLink(ctx, sess.Account, ident)
+	plan, err := s.accts.PlanLinkFor(ctx, sess.Account, sess.ident, ident)
 	if errors.Is(err, account.ErrAlreadyLinked) {
 		http.Redirect(w, r, st.Next, http.StatusSeeOther)
 		return
@@ -440,6 +450,8 @@ func (s *Service) linkFailed(w http.ResponseWriter, ident string, err error) {
 			"That "+platform+" account is linked to another questwright account. If that one's yours, sign out and sign in with it instead. You can unlink it there, too.")
 	case errors.Is(err, account.ErrAlreadyLinked):
 		s.message(w, http.StatusConflict, "Already linked", "That "+platform+" account is already linked to yours.")
+	case errors.Is(err, account.ErrAskerLeft):
+		s.askerLeft(w)
 	case errors.Is(err, account.ErrStalePlan):
 		s.message(w, http.StatusConflict, "Couldn't link", "Things changed since this link was planned. Try again.")
 	case errors.Is(err, account.ErrHeroesUnread):
@@ -449,6 +461,10 @@ func (s *Service) linkFailed(w http.ResponseWriter, ident string, err error) {
 		s.log.Error("login: link failed", "err", err)
 		s.message(w, http.StatusInternalServerError, "Something broke", "Linking failed. Try again.")
 	}
+}
+
+func (s *Service) askerLeft(w http.ResponseWriter) {
+	s.message(w, http.StatusConflict, "You've been unlinked", "The account this browser signed in with isn't on that questwright account any more, so nothing changed.")
 }
 
 func (s *Service) link(ctx context.Context, sess *Session, plan account.LinkPlan) error {
@@ -497,7 +513,11 @@ func (s *Service) code(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
-	code, exp, err := s.accts.NewLinkCode(r.Context(), sess.Account)
+	code, exp, err := s.accts.NewLinkCode(r.Context(), sess.Account, sess.ident)
+	if errors.Is(err, account.ErrAskerLeft) {
+		http.Error(w, "signed out", http.StatusUnauthorized)
+		return
+	}
 	if err != nil {
 		http.Error(w, "couldn't make a code", http.StatusInternalServerError)
 		return

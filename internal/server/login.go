@@ -35,8 +35,12 @@ func (s *Server) newAccounts() *account.Manager {
 }
 
 // leftAccount is an identity having been unlinked from acct: whatever is open
-// for it in any world has to check again whose it is.
+// for it in any world has to check again whose it is. It's also called with an
+// account that was merged away: its tokens go along to the other one.
 func (s *Server) leftAccount(acct string) {
+	if s.people.Current(context.Background(), acct) == acct {
+		s.revokeTokens(acct)
+	}
 	s.RefreshOwners(context.Background())
 	for _, w := range s.topo.Load().worlds {
 		w.calls.do(func() {
@@ -70,11 +74,15 @@ func (s *Server) setupLogin() error {
 	return err
 }
 
-// runs is what goes along with a platform identity: the channels it proved are
-// its own, and the worlds made for it.
-func (s *Server) runs(_ context.Context, ident string) login.Runs {
+// runs is what goes along with a platform identity when it leaves acct: the
+// channels it proved are its own, and the worlds made for it. acct's stream
+// tokens stop.
+func (s *Server) runs(ctx context.Context, acct, ident string) login.Runs {
 	var out login.Runs
 	for _, w := range s.Worlds() {
+		if _, ok := s.HasStreamToken(ctx, w.ID, acct); ok {
+			out.Tokens = append(out.Tokens, w.ID)
+		}
 		if w.FromConfig {
 			continue
 		}

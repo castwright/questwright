@@ -99,8 +99,10 @@ the questwright account they used.
 - **[Unlinking](accounts.md#unlinking) that platform account** takes the channel with
   it, along with any world made for it and that world's settings. The page lists them
   before you confirm. Whoever signs in with the platform account next runs them.
-  Whoever stays on the old account doesn't, and their stream token stops working
-  there.
+  Whoever stays on the old account doesn't.
+- **Unlinking anything stops the account's stream tokens,** whether or not it ran a
+  channel, since whoever left could have a copy. Whoever still streams from the
+  account has to [make a new one](#your-overlay-token).
 - **Nobody can take a channel over.** A channel only connects for the account its
   platform sign-in is linked to.
 - **Renames** are fine. Connecting again moves the channel to its new name. If
@@ -159,6 +161,8 @@ works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
 - It can show that two chat accounts are the same person, so treat it like a
   password and keep it off screen.
 - Given a copy to someone who shouldn't have it any more? Replace the token.
+- [Unlinking](accounts.md#unlinking) anything from your account stops it, on the web
+  or with `!unlink`. Make a new one and put it in your overlay and tip tools.
 
 ### Switching, renaming, leaving
 

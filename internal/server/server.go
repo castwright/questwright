@@ -98,6 +98,8 @@ type Server struct {
 	providers map[string]connections.Provider // adapter name → its OAuth app
 	flow      *connections.Flow
 
+	revoked sync.Map // hashes of stream tokens that are being taken out of the store
+
 	people   *account.Manager   // knows whose platform identities are whose; see owners.go
 	accounts []*account.Manager // every account front end, all over the one global store
 	login    *login.Service     // nil without login configured

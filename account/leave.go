@@ -257,13 +257,14 @@ var (
 	// ErrNotLinked: the identity isn't on that account. Whose it is, if anyone's,
 	// is their business.
 	ErrNotLinked = errors.New("that identity isn't linked to this account")
-	// ErrOnlyIdentity: nobody could ever get back in to the account it'd leave.
+	// ErrOnlyIdentity: nobody could ever get back in to the account it'd leave,
+	// or not from the web.
 	ErrOnlyIdentity = errors.New("that's the only identity on its account")
 )
 
 func (m *Manager) unlink(msg chat.Message) {
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
-	from, err := m.leave(context.Background(), "", id, msg.Nick)
+	from, err := m.leave(context.Background(), nil, id, msg.Nick)
 	switch {
 	case errors.Is(err, ErrNotLinked):
 		m.reply(msg, "this identity isn't linked.")
@@ -283,56 +284,75 @@ type LeavePlan struct {
 	Account, Identity string
 	Home              string           // the key it plays under afterwards
 	Heroes            map[string]int64 // the heroes waiting for it there, world → level
+
+	by   string // the identity whose session asked
+	left int64  // how many had left the account by then
 }
 
 // EndsSessions reports whether browsers signed in with the identity are signed
 // out. Otherwise it takes them along to an account of its own.
 func (p LeavePlan) EndsSessions() bool { return p.Home == p.Identity }
 
-// PlanLeave works out what taking ident off acct does, without doing it.
-func (m *Manager) PlanLeave(ctx context.Context, acct, ident string) (LeavePlan, error) {
-	home, err := m.whereNext(ctx, acct, ident)
+// PlanLeave works out what taking ident off acct does, without doing it, for a
+// web session on acct. by is the identity that signed in, or "" if the session
+// doesn't say.
+func (m *Manager) PlanLeave(ctx context.Context, acct, by, ident string) (LeavePlan, error) {
+	p, err := m.whereNext(ctx, acct, by, ident)
 	if err != nil {
 		return LeavePlan{}, err
 	}
-	heroes, err := m.heroesOf(ctx, home)
+	p.Heroes, err = m.heroesOf(ctx, p.Home)
 	if err != nil {
 		return LeavePlan{}, err
 	}
-	return LeavePlan{Account: acct, Identity: ident, Home: home, Heroes: heroes}, nil
+	return p, nil
 }
 
-func (m *Manager) whereNext(ctx context.Context, acct, ident string) (home string, err error) {
+func (m *Manager) whereNext(ctx context.Context, acct, by, ident string) (LeavePlan, error) {
 	done, err := m.begin(ctx)
 	if err != nil {
-		return "", err
+		return LeavePlan{}, err
 	}
 	defer done()
-	if _, err := m.canLeave(ctx, acct, ident); err != nil {
-		return "", err
-	}
-	h, err := m.findHome(ctx, ident)
-	return h.key, err
+	return m.next(ctx, acct, by, ident)
 }
 
-// Leave takes ident off acct, as !unlink does. The caller must have checked that
-// whoever's asking is signed in to acct.
-func (m *Manager) Leave(ctx context.Context, acct, ident string) error {
+// next is PlanLeave without the heroes. The caller holds changing.
+func (m *Manager) next(ctx context.Context, acct, by, ident string) (LeavePlan, error) {
+	acct, err := m.asker(ctx, acct, by)
+	if err != nil {
+		return LeavePlan{}, err
+	}
+	if _, err := m.canLeave(ctx, acct, ident); err != nil {
+		return LeavePlan{}, err
+	}
+	h, err := m.findHome(ctx, ident)
+	if err != nil {
+		return LeavePlan{}, err
+	}
+	left, err := m.store.Get(ctx, leftKey(acct))
+	return LeavePlan{Account: acct, Identity: ident, Home: h.key, by: by, left: left}, err
+}
+
+// Leave carries out a plan from PlanLeave, or returns ErrStalePlan if links have
+// changed since. It doesn't read the heroes again, so plan right before.
+func (m *Manager) Leave(ctx context.Context, p LeavePlan) error {
 	// Chat shows a hero's name, so its new account can only be called what this
 	// one is if this one is named after it.
 	name := ""
-	if first, _, _ := strings.Cut(acct, "#"); first == ident {
-		name = m.Display(ctx, acct)
+	if first, _, _ := strings.Cut(p.Account, "#"); first == p.Identity {
+		name = m.Display(ctx, p.Account)
 	}
-	from, err := m.leave(ctx, acct, ident, name)
+	from, err := m.leave(ctx, &p, p.Identity, name)
 	if err == nil {
 		m.departed(from)
 	}
 	return err
 }
 
-// canLeave is the account id is on, and an error if it can't leave it. It has to
-// be acct, unless that's "". The caller holds changing.
+// canLeave is the account id is on, and an error if it can't leave it. From the
+// web it has to be acct, and somebody has to stay. In chat acct is "", and an
+// account with a password can be left empty. The caller holds changing.
 func (m *Manager) canLeave(ctx context.Context, acct, id string) (from string, err error) {
 	from, err = m.store.GetStr(ctx, linkKey(id))
 	if err != nil {
@@ -348,6 +368,9 @@ func (m *Manager) canLeave(ctx context.Context, acct, id string) (from string, e
 	if slices.ContainsFunc(ids, func(other string) bool { return other != id }) {
 		return from, nil
 	}
+	if acct != "" {
+		return "", ErrOnlyIdentity
+	}
 	if h, err := m.store.GetStr(ctx, pwKey(from)); err != nil {
 		return "", err
 	} else if h == "" {
@@ -356,16 +379,24 @@ func (m *Manager) canLeave(ctx context.Context, acct, id string) (from string, e
 	return from, nil
 }
 
-// leave takes id off acct, or off whatever it's on if acct is "", and returns
-// the account it left. name is for its new account, if it gets one.
-func (m *Manager) leave(ctx context.Context, acct, id, name string) (from string, err error) {
+// leave takes id off its account, and returns which that was. A plan has to still
+// be right; from chat there isn't one. name is for its new account, if it gets one.
+func (m *Manager) leave(ctx context.Context, p *LeavePlan, id, name string) (from string, err error) {
 	done, err := m.begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer done()
-	from, err = m.canLeave(ctx, acct, id)
-	if err != nil {
+	if p != nil {
+		now, err := m.next(ctx, p.Account, p.by, id)
+		if err != nil {
+			return "", err
+		}
+		if now.Account != p.Account || now.Home != p.Home || now.left != p.left {
+			return "", ErrStalePlan
+		}
+		from = now.Account
+	} else if from, err = m.canLeave(ctx, "", id); err != nil {
 		return "", err
 	}
 	if err := m.leaving(ctx, from); err != nil {
@@ -406,15 +437,20 @@ func (m *Manager) departed(acct string) {
 // and ends when it's unlinked. Sessions from before that was kept have acct
 // alone. Any identity on it could have opened one, so they end once one leaves.
 func (m *Manager) SessionAccount(ctx context.Context, acct, ident string) (string, bool) {
+	acct, ok, err := m.sessionAccount(ctx, acct, ident)
+	return acct, ok && err == nil
+}
+
+func (m *Manager) sessionAccount(ctx context.Context, acct, ident string) (string, bool, error) {
 	if ident != "" {
 		now, err := m.store.GetStr(ctx, linkKey(ident))
-		return now, err == nil && now != ""
+		return now, now != "", err
 	}
 	acct = m.Current(ctx, acct)
 	links, err := m.store.HGetAll(ctx, memKey(acct))
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	ids, err := m.members(ctx, acct)
-	return acct, err == nil && len(ids) > 0 && len(ids) == len(links)
+	return acct, len(ids) > 0 && len(ids) == len(links), err
 }

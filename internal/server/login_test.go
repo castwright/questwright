@@ -353,7 +353,7 @@ func TestUnlinkBringsARetiredHeroBack(t *testing.T) {
 		_, _ = w.Store.ZIncr(t.Context(), "rpg:lvl", key, lvl)
 	}
 	signInBrowser(t, web)
-	code, _, err := w.accounts.NewLinkCode(t.Context(), "twitch|1234")
+	code, _, err := w.accounts.NewLinkCode(t.Context(), "twitch|1234", "twitch|1234")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestLinkCutsTheMergedAccountsStreams(t *testing.T) {
 	defer stream.Body.Close()
 	say("ann", "!rpg", false)
 	_ = w.Store.HSet(t.Context(), "rpg:p:chat|ann", "level", 5)
-	code, _, err := w.accounts.NewLinkCode(t.Context(), "twitch|1234")
+	code, _, err := w.accounts.NewLinkCode(t.Context(), "twitch|1234", "twitch|1234")
 	if err != nil {
 		t.Fatal(err)
 	}

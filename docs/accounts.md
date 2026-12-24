@@ -89,12 +89,14 @@ configured, `!register` no longer makes new accounts — it points people at
 Press **Unlink** next to the identity at `/login`. The page says what goes with it —
 the hero it plays next, the browsers it signs out, any channel or world it runs on
 a [hosted network](hosted-network.md#who-owns-a-channel) — and asks before it does
-anything. On IRC or Discord you can also DM the bot `!unlink` from the identity
+anything. If any of that changes before you confirm, it asks again. On IRC or Discord you can also DM the bot `!unlink` from the identity
 that's leaving. That one doesn't ask.
 
 The account and its heroes stay with whoever's left on it, and the one that leaves
 can't get back in: not in chat, not by signing in on the web, not through a browser
-it had already signed in with.
+it had already signed in with. Link codes it made stop working, and so does the
+account's [stream token](hosted-network.md#your-overlay-token) — it could have a
+copy. That goes for `!unlink` too. If you still stream there, make a new token.
 
 - **It plays on its own again.** If it had a hero to itself before it was linked,
   that's the one it gets — including one it was left alone with when everybody else

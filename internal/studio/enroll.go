@@ -209,10 +209,10 @@ var (
 // enroll makes c play for the account in why. c and grant are the platform's
 // word: this is where the account has to match it.
 // asked is when the grant was asked for, by s.cancels.
-func (s *Service) enroll(ctx context.Context, why purpose, c Channel, grant connections.Token, asked int) error {
+func (s *Service) enroll(ctx context.Context, sess login.Session, why purpose, c Channel, grant connections.Token, asked int) error {
 	var evicted []withdrawn
 	defer func() { s.cancel(ctx, evicted) }()
-	return s.inTurn(ctx, func(ctx context.Context) error {
+	return s.inTurnFor(ctx, sess, func(ctx context.Context) error {
 		if c.Platform == "youtube" && s.cancels.since(c.ident(), asked) {
 			return &problem{status: http.StatusConflict, title: "Google's still cancelling the old one", detail: "You've only just taken this channel out. Give it a minute and connect it again."}
 		}

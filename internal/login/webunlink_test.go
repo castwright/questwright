@@ -5,8 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/castwright/questwright/account"
+	"github.com/castwright/questwright/store"
 )
 
 func (h *harness) read(resp *http.Response) (int, string) {
@@ -29,6 +34,19 @@ func (h *harness) page(c *http.Client) string {
 	return body
 }
 
+var seenField = regexp.MustCompile(`name="seen" value="([0-9a-f]+)"`)
+
+// asked is the form that confirms unlinking id, as the page has it now.
+func (h *harness) asked(c *http.Client, id string) url.Values {
+	h.t.Helper()
+	_, body := h.read(h.post(c, "/login/unlink", h.me(c).CSRF, url.Values{"id": {id}}))
+	m := seenField.FindStringSubmatch(body)
+	if m == nil {
+		h.t.Fatalf("no form to unlink %s: %s", id, body)
+	}
+	return url.Values{"id": {id}, "confirm": {"1"}, "seen": {m[1]}}
+}
+
 // both is a browser signed in with Twitch, with Discord linked.
 func (h *harness) both() *http.Client {
 	h.t.Helper()
@@ -44,11 +62,11 @@ func TestWebUnlinkAsksFirst(t *testing.T) {
 	h := newHarness(t)
 	c := h.both()
 	h.heroes.levels["discord|99"] = map[string]int64{"main": 3}
-	h.svc.runs = func(_ context.Context, ident string) Runs {
+	h.svc.runs = func(_ context.Context, _, ident string) Runs {
 		if ident != "discord|99" {
 			return Runs{}
 		}
-		return Runs{Channels: []RunsChannel{{Title: "Bob<b>TV", Platform: "twitch", World: "everyone"}}, Worlds: []string{"bobville"}}
+		return Runs{Channels: []RunsChannel{{Title: "Bob<b>TV", Platform: "twitch", World: "everyone"}}, Worlds: []string{"bobville"}, Tokens: []string{"everyone"}}
 	}
 	m := h.me(c)
 	if p := h.page(c); strings.Count(p, ">Unlink</button>") != 2 {
@@ -59,7 +77,7 @@ func TestWebUnlinkAsksFirst(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("asking = %d", code)
 	}
-	for _, want := range []string{"Unlink Discord", "main — level 3", "are signed out", "Bob&lt;b&gt;TV on Twitch, playing in everyone", "bobville"} {
+	for _, want := range []string{"Unlink Discord", "main — level 3", "are signed out", "Bob&lt;b&gt;TV on Twitch, playing in everyone", "bobville", "stream token stops working</strong> in everyone"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page doesn't say %q: %s", want, body)
 		}
@@ -91,7 +109,7 @@ func TestWebUnlink(t *testing.T) {
 		c := h.both()
 		byDiscord := browser(t)
 		h.signIn(byDiscord, "discord", "dc", "").Body.Close()
-		code, body := h.read(h.post(c, "/login/unlink", h.me(c).CSRF, url.Values{"id": {tc.id}, "confirm": {"1"}}))
+		code, body := h.read(h.post(c, "/login/unlink", h.me(c).CSRF, h.asked(c, tc.id)))
 		if code != http.StatusOK || !strings.Contains(body, "Unlinked") {
 			t.Errorf("%s: %d %s", tc.id, code, body)
 		}
@@ -137,5 +155,99 @@ func TestWebUnlinkRefuses(t *testing.T) {
 	}
 	if len(h.me(c).Identities) != 2 || !h.me(eve).SignedIn {
 		t.Error("something was unlinked")
+	}
+}
+
+// If what they'd be confirming isn't what the page said, they get to see it again.
+func TestWebUnlinkOnlyDoesWhatThePageSaid(t *testing.T) {
+	h := newHarness(t)
+	c := h.both()
+	csrf := h.me(c).CSRF
+	var runs Runs
+	h.svc.runs = func(context.Context, string, string) Runs { return runs }
+	for what, change := range map[string]func(){
+		"a hero":  func() { h.heroes.levels["discord|99"] = map[string]int64{"cave": 7} },
+		"a world": func() { runs.Worlds = []string{"cave"} },
+		"a channel": func() {
+			runs.Channels = []RunsChannel{{Title: "cave", Platform: "twitch", World: "everyone"}}
+		},
+		"a token": func() { runs.Tokens = []string{"cave"} },
+	} {
+		runs, h.heroes.levels = Runs{}, map[string]map[string]int64{}
+		form := h.asked(c, "discord|99")
+		change()
+		code, body := h.read(h.post(c, "/login/unlink", csrf, form))
+		if code != http.StatusConflict || !strings.Contains(body, "Something changed") || !strings.Contains(body, "cave") {
+			t.Errorf("%s changed: %d %s", what, code, body)
+		}
+	}
+	if code, body := h.read(h.post(c, "/login/unlink", csrf, url.Values{"id": {"discord|99"}, "confirm": {"1"}})); code != http.StatusConflict || !strings.Contains(body, "Unlink it") {
+		t.Errorf("without having seen it: %d %s", code, body)
+	}
+	if len(h.me(c).Identities) != 2 {
+		t.Fatal("it was unlinked")
+	}
+	if code, body := h.read(h.post(c, "/login/unlink", csrf, h.asked(c, "discord|99"))); code != http.StatusOK {
+		t.Errorf("having seen it: %d %s", code, body)
+	}
+}
+
+// onIncr calls then before something's counted. Leaving counts first, and moves
+// the link after.
+type onIncr struct {
+	store.Store
+	then func(key string)
+}
+
+func (s *onIncr) Incr(ctx context.Context, key string, n int64) (int64, error) {
+	s.then(key)
+	return s.Store.Incr(ctx, key, n)
+}
+
+// Someone who's being unlinked keeps asking for ways back in.
+func TestNoWayBackInWhileBeingUnlinked(t *testing.T) {
+	for path, form := range map[string]url.Values{
+		"/login/code":    nil,
+		"/login/confirm": nil, // a link that was waiting on it
+		"/login/unlink":  {"id": {"twitch|1234"}},
+	} {
+		t.Run(path, func(t *testing.T) {
+			h := newHarness(t)
+			st := &onIncr{Store: h.svc.store, then: func(string) {}}
+			h.accts = account.New(st, nil, h.svc.log)
+			h.accts.SetHeroes(h.heroes)
+			h.svc.accts = h.accts
+			owner := h.both()
+			h.idp.add("yt", user{"UCx", "Mal"})
+			h.heroes.levels = map[string]map[string]int64{"twitch|1234": {"main": 9}, "youtube|UCx": {"main": 1}}
+			mal := browser(t)
+			h.signIn(mal, "discord", "dc", "").Body.Close()
+			h.signIn(mal, "youtube", "yt", "").Body.Close() // leaves a link to confirm
+			csrf := h.me(mal).CSRF
+			if h.me(mal).Pending == nil {
+				t.Fatal("nothing to confirm")
+			}
+			if path == "/login/unlink" {
+				form = h.asked(mal, "twitch|1234")
+			}
+			code := make(chan int, 1)
+			st.then = func(key string) {
+				st.then = func(string) {}
+				go func() {
+					n, _ := h.read(h.post(mal, path, csrf, form))
+					code <- n
+				}()
+				time.Sleep(50 * time.Millisecond) // long enough to have got past looking up the session
+			}
+			if n, body := h.read(h.post(owner, "/login/unlink", h.me(owner).CSRF, h.asked(owner, "discord|99"))); n != http.StatusOK {
+				t.Fatalf("unlinking = %d %s", n, body)
+			}
+			if n := <-code; n < 400 {
+				t.Errorf("%s = %d", path, n)
+			}
+			if m := h.me(owner); len(m.Identities) != 1 || m.Identities[0] != "twitch|1234" {
+				t.Errorf("the account has %v", m.Identities)
+			}
+		})
 	}
 }

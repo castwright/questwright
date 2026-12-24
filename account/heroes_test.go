@@ -305,7 +305,7 @@ func TestLinkCommandSaysSomethingPlain(t *testing.T) {
 			var log strings.Builder
 			m.log = slog.New(slog.NewTextHandler(&log, nil))
 			h.levels[tw], h.levels[dc] = map[string]int64{"main": 9}, map[string]int64{"main": 2}
-			code, _, err := m.NewLinkCode(ctx, signIn(t, m, tw))
+			code, _, err := m.NewLinkCode(ctx, signIn(t, m, tw), tw)
 			if err != nil {
 				t.Fatal(err)
 			}

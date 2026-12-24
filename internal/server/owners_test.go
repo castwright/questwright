@@ -154,7 +154,7 @@ func postTipAs(t *testing.T, web *httptest.Server, world, token, id string) (int
 }
 
 // A channel goes wherever its platform identity goes: along with a merge, and
-// away with an unlink. A token goes on reaching only what its maker still has.
+// away with an unlink. A token made then reaches only what's left.
 func TestOwnershipFollowsTheIdentity(t *testing.T) {
 	n := mustNetwork(t)
 	defer n.Close()
@@ -200,6 +200,11 @@ func TestOwnershipFollowsTheIdentity(t *testing.T) {
 	if c, _ := n.Channel("tw", "ann"); c.Owner == other {
 		t.Error("the game still counts the channel as the old account's stream")
 	}
+	if code, _, _ := getOverlay(t, web, "shared", token); code != http.StatusUnauthorized {
+		t.Errorf("the token ann could have copied = %d; want 401", code)
+	}
+	token, err = n.NewStreamToken(ctx, "shared", other)
+	must(t, err)
 	if _, body, heroes := getOverlay(t, web, "shared", token); len(heroes) != 1 || heroes[0].Name != "ann2fan" {
 		t.Errorf("overlay after ann's identity left = %s; want just ann2fan", body)
 	}
