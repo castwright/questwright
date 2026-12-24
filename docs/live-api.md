@@ -52,7 +52,13 @@ snapshot and the stream. `hero` frames aren't replayed — the stream sends the
 current sheet on every connect, which is the only one that matters.
 
 A `: ping` comment goes out every 15s to keep proxies from timing the
-connection out.
+connection out. To watch it all go by:
+
+```bash
+curl -N http://localhost:8080/w/default/api/stream
+```
+
+Streams come from the process that runs the world, and a world runs in one process.
 
 **Limits.** 3 streams per signed-in session and 20 per client address; past
 that, `429`. A stream that falls 64 events behind is dropped rather than
@@ -182,11 +188,5 @@ The answer is `{present, superseded, reason, next}`. Beat every `next` seconds
   than 10 a minute per session gets a `429`.
 
 Chat presence still works alongside it. Either one keeps a hero online, and
-having both doesn't speed anything up.
-
-```bash
-curl -N http://localhost:8080/w/default/api/stream
-```
-
-One process fans out to its own streams. Running a world across several hosts
-is the hosted network's problem (#18).
+having both doesn't speed anything up. The exception is Twitch viewers in a
+[strict world](idlerpg.md#running-questwright), who need both.
