@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,13 +15,14 @@ import (
 // heldStore holds the first save of the guild book until it's let go.
 type heldStore struct {
 	store.Store
-	once          sync.Once
+	held          atomic.Bool
 	saving, letGo chan struct{}
 }
 
 func (s *heldStore) SetStr(ctx context.Context, key, value string) error {
-	if key == guildsKey() {
-		s.once.Do(func() { close(s.saving); <-s.letGo })
+	if key == guildsKey() && s.held.CompareAndSwap(false, true) {
+		close(s.saving)
+		<-s.letGo
 	}
 	return s.Store.SetStr(ctx, key, value)
 }
