@@ -375,7 +375,7 @@ func TestBrowser(t *testing.T) {
 		{"pages open from the address", "Bob", browserPageAddresses},
 		{"the Hall of Fame opens hero sheets", "Bob", browserHallHero},
 		{"pages fit a phone", phoneViewer, browserPagesPhone},
-		{"the new look sticks", phoneViewer, browserLook},
+		{"the map fits a phone", phoneViewer, browserMap},
 		{"heroes walk where the game says", "Bob", browserWalk},
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
@@ -747,13 +747,9 @@ func browserPagesPhone(t *testing.T, pw *playWorld, b *tab) {
 	}
 }
 
-// switchLook presses the button that changes how the scene is drawn, and waits
-// for it to offer the way back.
-func (b *tab) switchLook(from, to string) {
+// scenery waits for the pictures: something drawn, and not one flat color.
+func (b *tab) scenery() {
 	b.t.Helper()
-	b.click("looks", from)
-	b.sees("looks", to)
-	// Drawn, and not one flat color.
 	b.until("a picture", `(() => {
 		const c = document.getElementById('scene'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
 		for (let i = 0; i < d.length; i += 404) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
@@ -761,38 +757,29 @@ func (b *tab) switchLook(from, to string) {
 	})()`)
 }
 
-const (
-	tryNew  = "Try the new look"
-	backOld = "Back to the old look"
-)
-
-// The new look is off until you ask for it, and then it's remembered.
-func browserLook(_ *testing.T, pw *playWorld, b *tab) {
+// The map is there for anyone, and fits a phone with or without a hero on it.
+func browserMap(_ *testing.T, pw *playWorld, b *tab) {
 	b.phone()
-	b.sees("looks", tryNew)
-	b.switchLook(tryNew, backOld)
-	b.fits("new look, signed out")
+	b.scenery()
+	b.fits("the map, signed out")
 	pw.live(true)
 	b.signIn(phoneViewer)
-	b.sees("looks", backOld)
 	b.click("hero", "Make my hero")
 	b.sees("presence", online)
-	b.fits("new look, with a hero")
-	b.switchLook(backOld, tryNew)
-	b.load("")
-	b.sees("looks", tryNew)
+	b.scenery()
+	b.fits("the map, with a hero")
 }
 
 // A tick's moves walk heroes there over the tick. Someone who's suddenly far away
 // didn't walk, and someone who asked for less motion doesn't see it.
 func browserWalk(_ *testing.T, _ *playWorld, b *tab) {
-	b.sees("looks", tryNew)
+	b.scenery()
 	const script = `(async () => {
 		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js');
 		const c = document.createElement('canvas');
 		c.width = c.height = 200;
 		document.body.append(c);
-		const v = new TopDown(c, await loadSprites('topdown'), { towns: [{ name: 'Home', x: 250, y: 250, service: 'inn', terrain: 'plains' }], size: 500 });
+		const v = new TopDown(c, await loadSprites(), { towns: [{ name: 'Home', x: 250, y: 250, service: 'inn', terrain: 'plains' }], size: 500 });
 		v.stop();
 		v.set({ weather: 'clear', lead: null, party: [{ key: 'a', name: 'A', level: 2, x: 100, y: 100 }, { key: 'b', name: 'B', level: 9, x: 10, y: 10 }, { key: 'c', name: 'C', level: 1, x: 0, y: 0 }] });
 		const at = () => { const p = v.people.get('a'); return v.where(p).map(Math.round).join() + p.dir; }, seen = [v.follow, v.people.size, at()];
@@ -837,7 +824,7 @@ func browserFights(t *testing.T, pw *playWorld, b *tab) {
 	pw.live(true)
 	b.makeHero("Bob")
 	b.sees("presence", online)
-	b.switchLook(tryNew, backOld)
+	b.scenery()
 	g := pw.srv.World("default").Game
 	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "<b>rival</b>", Account: "666", Text: "!rpg"})
 	for deadline := time.Now().Add(pageWait); !g.IsOnline("twitch|666"); time.Sleep(10 * time.Millisecond) {
@@ -862,7 +849,7 @@ func browserFights(t *testing.T, pw *playWorld, b *tab) {
 
 	pw.inLastRoom(t, "twitch|666")
 	g.Tick()
-	b.click("looks", "Watch <b>rival</b> fight the lord of the Test Cellar")
+	b.click("shows", "Watch <b>rival</b> fight the lord of the Test Cellar")
 	b.until("the rival's battle", fmt.Sprintf(fighting, "<b>rival</b> is fighting"))
 	b.until("the way back", "!"+fmt.Sprintf(fighting, "is fighting"))
 }
@@ -870,7 +857,7 @@ func browserFights(t *testing.T, pw *playWorld, b *tab) {
 // However long the fight, its replay is short and ends where the fight did; and
 // with less motion it's one still picture, then the map again.
 func browserReplay(t *testing.T, _ *playWorld, b *tab) {
-	b.sees("looks", tryNew)
+	b.scenery()
 	const script = `(async () => {
 		const real = window.matchMedia;
 		window.matchMedia = (q) => (q.includes('reduced-motion') ? { matches: true } : real.call(window, q));
@@ -892,7 +879,7 @@ func browserReplay(t *testing.T, _ *playWorld, b *tab) {
 		const c = document.createElement('canvas');
 		c.width = c.height = 200;
 		document.body.append(c);
-		const v = new TopDown(c, await loadSprites('topdown'), { towns: [], size: 500 });
+		const v = new TopDown(c, await loadSprites(), { towns: [], size: 500 });
 		v.set({ weather: 'clear', lead: { key: 'a', name: 'A', class: 'bard', pet: 'imp', online: true, hp: 5, x: 9, y: 9 }, party: [] });
 		v.fight(fight(3, 0));
 		if (!v.busy || v.show.t < v.show.s.end) bad.push('it moves');
@@ -916,7 +903,7 @@ func browserScenes(t *testing.T, pw *playWorld, b *tab) {
 	pw.live(true)
 	b.makeHero("Bob")
 	b.sees("presence", online)
-	b.switchLook(tryNew, backOld)
+	b.scenery()
 	w := pw.srv.World("default")
 	place := func(field string, n int64) {
 		t.Helper()
@@ -950,7 +937,7 @@ func browserScenes(t *testing.T, pw *playWorld, b *tab) {
 
 	const script = `(async () => {
 		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { worthwhile, Visit } = await import('./static/rooms.js');
-		const sprites = await loadSprites('topdown'), c = document.createElement('canvas'), bad = [];
+		const sprites = await loadSprites(), c = document.createElement('canvas'), bad = [];
 		c.style.cssText = 'width:300px;height:400px';
 		document.body.append(c);
 		const v = new TopDown(c, sprites, { towns: [], size: 500 });
@@ -985,7 +972,7 @@ func browserRaid(t *testing.T, pw *playWorld, b *tab) {
 	pw.live(true)
 	b.makeHero("Bob")
 	b.sees("presence", online)
-	b.switchLook(tryNew, backOld)
+	b.scenery()
 	w := pw.srv.World("default")
 	w.Game.Tick() // onto the map
 	b.until("the hero on the map", `!document.getElementById('where').innerText.startsWith('Not on')`)
@@ -996,13 +983,13 @@ func browserRaid(t *testing.T, pw *playWorld, b *tab) {
 	pw.tw.StreamEvent(game.StreamEvent{Kind: game.Raid, Channel: "somestreamer", Actor: "raider", Count: 10})
 	label("the boss rising", "is under attack")
 	label("the map again", "Bob, level")
-	b.click("looks", "Watch the raid")
+	b.click("shows", "Watch the raid")
 	label("another look", "is under attack")
 	label("the map again", "Bob, level")
 
 	b.must(`(async () => {
 		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { Raid } = await import('./static/raid.js');
-		const sprites = await loadSprites('topdown'), c = document.createElement('canvas'), bad = [], says = [];
+		const sprites = await loadSprites(), c = document.createElement('canvas'), bad = [], says = [];
 		c.style.cssText = 'width:300px;height:400px';
 		document.body.append(c);
 		const v = new TopDown(c, sprites, { towns: [], size: 500 });

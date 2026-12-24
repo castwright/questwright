@@ -328,9 +328,8 @@ the level leaderboard with titles, and all five boards in its Hall of Fame.
 
 ## The play page
 
-Every world has a page at `/w/<id>/`: your hero walking through whatever terrain
-they're really in, under its real weather, next to as many of the others online as
-fit.
+Every world has a page at `/w/<id>/`: your hero seen from above, walking the real
+map under its real weather, with everyone else who's online around them.
 Below that sit your sheet, gear and stash, plus the activity feed, the map and
 the leaderboard. It updates live.
 
@@ -347,17 +346,14 @@ the leaderboard. It updates live.
   page: every command (same source as `!rpg help`), the top heroes and guilds,
   and which foes the realm has met. Each has its own link — `#help`, `#hall`,
   `#bestiary` — so you can paste one in chat.
-- **Try the new look** swaps the side-on strip for a view from above: your hero
-  walks the real map, with everyone else who's online around them. Fights
-  play out as battles, and crossed swords over someone else mean there's one to
-  watch. Dungeon rooms and stops in town get a scene of their own, and
-  so do world bosses. It's still
-  being built, so it's off until you press the button. Your browser remembers.
+- **Fights play out as battles.** Crossed swords over someone else mean there's
+  one to watch. Dungeon rooms, stops in town and world bosses get a scene of
+  their own too. The page only acts out what already happened — watching or not
+  changes nothing.
 
 It works on phones, stops moving if your system asks for reduced motion, and
 needs nothing installed. The sprites are placeholders, listed with their license
-in [`CREDITS.md`](../internal/play/static/sprites/CREDITS.md) (and
-[another](../internal/play/static/topdown/CREDITS.md) for the new look).
+in [`CREDITS.md`](../internal/play/static/topdown/CREDITS.md).
 
 ## One character everywhere
 

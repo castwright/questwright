@@ -3,7 +3,6 @@ import { el, $, dur, ago } from './dom.js';
 import { Heartbeat } from './heartbeat.js';
 import { Watch } from './player.js';
 import { loadSprites } from './sprites.js';
-import { Scene } from './scene.js';
 import { TopDown } from './topdown.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
@@ -99,50 +98,17 @@ function drawScene() {
   const known = Object.fromEntries(state.boards.map((b) => [b.key, b]));
   const party = online.map((o) => ({ ...o, class: o.class || known[o.key]?.class }));
   const biome = h?.dungeon ? 'dungeon' : h?.biome || 'plains';
-  scene?.set({
-    biome,
-    weather: w.weather?.find((s) => s.biome === biome)?.kind || 'clear',
-    lead: h,
-    party,
-    boss: w.boss,
-    town: !h?.dungeon && !!h?.location?.startsWith('at '),
-  });
+  scene?.set({ weather: w.weather?.find((s) => s.biome === biome)?.kind || 'clear', lead: h, party });
   drawLabel();
   $('where').textContent = !h ? '' : h.dungeon ? `In ${h.dungeon}` : h.location[0].toUpperCase() + h.location.slice(1);
   panels.boss($('boss'), w.boss);
 }
 
-// ---- the two looks ----
-
-// The new look is a try-out: off until you ask for it, and remembered here.
-const LOOK = 'questwright.look';
-const wantsNew = () => { try { return localStorage.getItem(LOOK) === 'topdown'; } catch { return false; } };
-
-async function setLook(top) {
-  const [folder, View] = top ? ['topdown', TopDown] : ['sprites', Scene];
-  const sprites = await loadSprites(folder);
-  scene?.stop();
-  release();
-  document.querySelector('.stage').classList.toggle('topdown', top);
-  scene = new View($('scene'), sprites, state.world.map);
-  if (top) scene.onchange = fightsChanged;
-  $('watch-fight')?.remove();
-  $('watch-raid')?.remove();
-  if (top) raidButton();
-  const b = $('look') || el('button', { type: 'button', id: 'look' });
-  if (!b.isConnected) $('looks').append(b);
-  b.textContent = top ? 'Back to the old look' : 'Try the new look';
-  b.onclick = async () => {
-    b.disabled = true;
-    try {
-      await setLook(!top);
-      try { localStorage.setItem(LOOK, top ? '' : 'topdown'); } catch { /* it just won't be remembered */ }
-    } catch (e) {
-      console.error(e);
-      note("Couldn't load the pictures for that. Try again in a moment.");
-    }
-    b.disabled = false;
-  };
+async function setupScene() {
+  const sprites = await loadSprites();
+  scene = new TopDown($('scene'), sprites, state.world.map);
+  scene.onchange = fightsChanged;
+  raidButton();
   drawScene();
 }
 
@@ -166,7 +132,7 @@ function fightsChanged() {
   const b = old || el('button', { type: 'button', id: 'watch-fight' });
   b.textContent = `Watch ${f.name} fight ${f.foe}`;
   b.onclick = () => scene.watch(f);
-  if (!old) $('looks').prepend(b);
+  if (!old) $('shows').prepend(b);
 }
 
 // raidButton is there while a world boss is, so you can look in on it.
@@ -176,7 +142,7 @@ function raidButton() {
   if (old) return;
   const go = el('button', { type: 'button', id: 'watch-raid' }, 'Watch the raid');
   go.onclick = () => { if (state.world.boss) scene.raid(state.world.boss); };
-  $('looks').prepend(go);
+  $('shows').prepend(go);
 }
 
 function drawLabel() {
@@ -388,15 +354,15 @@ async function boot() {
   setupClock();
   setupPages();
   // The game runs without its pictures, so nothing waits for them.
-  setLook(wantsNew()).catch(console.error);
+  setupScene().catch(console.error);
 
   stream(world.last_id, {
     up() { if (!state.link) { state.link = true; refreshWorld(); refreshBoards(); } },
     down() { state.link = false; drawPresence(); },
     hero: (h) => hold(() => setHero(h)),
-    fight(f) { scene?.fight?.(f); },
-    delve(e) { scene?.visit?.(e); },
-    town(e) { scene?.visit?.(e); },
+    fight(f) { scene?.fight(f); },
+    delve(e) { scene?.visit(e); },
+    town(e) { scene?.visit(e); },
     feed(line) {
       const show = () => {
         if (state.world.feed.some((l) => l.ts === line.ts && l.text === line.text)) return; // a refresh beat us to it
@@ -404,7 +370,7 @@ async function boot() {
         panels.feed($('feed'), state.world.feed);
       };
       // The line about a fight gets here just before the fight does.
-      if (scene?.fight) setTimeout(() => hold(show), 200);
+      if (scene) setTimeout(() => hold(show), 200);
       else show();
       soonWorld(); // quests, events and weather only announce themselves here
     },
@@ -426,17 +392,17 @@ async function boot() {
         o.y = at.y;
       }
       if (fresh) drawScene();
-      scene?.moves?.(m);
+      scene?.moves(m);
     },
     boss(b) {
       const risen = b && !state.world.boss;
       state.world.boss = b;
       drawScene();
-      if (!scene?.raid) return;
+      if (!scene) return;
       if (risen) scene.raid({ ...b, risen });
       fightsChanged();
     },
-    raid(e) { scene?.raid?.(e); },
+    raid(e) { scene?.raid(e); },
     reset() { refreshWorld(); refreshBoards(); },
   });
 }

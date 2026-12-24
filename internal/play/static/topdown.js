@@ -1,7 +1,6 @@
 // The top-down view: heroes walking the real map, with the camera on yours, or
-// on someone else's when you haven't got one. It takes the same calls as Scene,
-// plus moves() once a tick. The server decides where everyone is. This only
-// walks them there.
+// on someone else's when you haven't got one. The server decides where everyone
+// is, and moves() says so once a tick. This only walks them there.
 import { Battle } from './battle.js';
 import { Raid } from './raid.js';
 import { Visit, worthwhile } from './rooms.js';
