@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/castwright/questwright/compare/v0.20.2...v0.21.0) (2026-12-24)
+
+
+### Features
+
+* **server:** name a world's admins in the config ([5d28c56](https://github.com/castwright/questwright/commit/5d28c5620f63ee66f02268584e8b086fc9f22c47))
+
 ## [0.20.2](https://github.com/castwright/questwright/compare/v0.20.1...v0.20.2) (2026-12-24)
 
 

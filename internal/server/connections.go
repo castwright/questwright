@@ -57,8 +57,26 @@ func (s *Server) setupConnections() error {
 	s.flow = &connections.Flow{
 		Vault: s.vault, Key: key, AdminToken: admin, PublicURL: s.cfg.HTTP.PublicURL,
 		Providers: s.providers, Targets: targets, Log: s.log.With("component", "connect"),
+		Connected: s.connected,
 	}
 	return nil
+}
+
+// connected wakes whatever uses the grant that was just stored for t.
+func (s *Server) connected(t connections.Target) {
+	switch {
+	case t.World == "":
+		s.restartAdapter(t.Adapter)
+	case t.Channel != "":
+		s.nudgeIfBound(ChannelSpec{Network: t.Adapter, Channel: t.Channel})
+	default: // one grant for all of the world's channels there
+		topo := s.topo.Load()
+		for _, b := range topo.bound[topo.byID[t.World]] {
+			if b.network == t.Adapter {
+				s.nudge(ChannelSpec{Network: b.network, Channel: b.channel})
+			}
+		}
+	}
 }
 
 // grant is the token source for the grant at key, through adapter's provider.
