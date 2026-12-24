@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.29.0](https://github.com/castwright/questwright/compare/v0.28.0...v0.29.0) (2026-12-24)
+
+
+### Features
+
+* **game:** record fights so the play page can replay them ([ba152ad](https://github.com/castwright/questwright/commit/ba152ada737e4899232567e9684b2c10b8831d4b))
+* **game:** record fights so the play page can replay them ([b075f1c](https://github.com/castwright/questwright/commit/b075f1c84c47366f4b062aa3e9325a1124cacf8b))
+* **live:** send online heroes' positions every tick ([e6df7c2](https://github.com/castwright/questwright/commit/e6df7c253f472cef7f9fe8fd63b5a87bd632405a))
+* **live:** send online heroes' positions every tick ([41f099f](https://github.com/castwright/questwright/commit/41f099feaff24039538c1ab145ef8ef17145bf0b))
+
 ## [0.28.0](https://github.com/castwright/questwright/compare/v0.27.0...v0.28.0) (2026-12-24)
 
 
