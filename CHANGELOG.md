@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/castwright/questwright/compare/v0.34.0...v0.35.0) (2026-12-24)
+
+
+### Features
+
+* **play:** act fights out as battles ([d4c2439](https://github.com/castwright/questwright/commit/d4c243963fcbabb5991081b23a97035e6fd740d6))
+
 ## [0.34.0](https://github.com/castwright/questwright/compare/v0.33.0...v0.34.0) (2026-12-24)
 
 
