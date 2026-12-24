@@ -109,9 +109,9 @@ export class Battle {
     this.box(g, 4, top, half, 40);
     this.box(g, w - half - 4, top, half, 40);
     const now = this.now || { hp: this.shown.hp, foe: this.shown.foe };
-    this.stat(view, 4, top, half, upper(f.foe), this.shown.foe, now.foe, f.foe_hp, '#f79070', '#c83c3c');
+    this.stat(view, w - half - 4, top, half, upper(f.foe), this.shown.foe, now.foe, f.foe_hp, '#f79070', '#c83c3c');
     const low = this.shown.hp < f.max_hp * 0.3;
-    this.stat(view, w - half - 4, top, half, f.name, this.shown.hp, now.hp, f.max_hp, low ? '#ffe890' : '#b8e888', low ? '#e09830' : '#58a350');
+    this.stat(view, 4, top, half, f.name, this.shown.hp, now.hp, f.max_hp, low ? '#ffe890' : '#b8e888', low ? '#e09830' : '#58a350');
     const [line, more] = this.says(beat);
     this.box(g, 4, 4, w - 8, more ? 32 : 20);
     view.label(line, 12, 17, INK, w - 24, 15, 0, 'left');
