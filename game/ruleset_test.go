@@ -243,3 +243,25 @@ func TestRulesetByName(t *testing.T) {
 		t.Errorf("unknown ruleset error = %v; want it to name the ruleset", err)
 	}
 }
+
+// Classic tells people to hush. A stream world never does: chatting is free.
+func TestJoinAndStatusLinesFitTheRuleset(t *testing.T) {
+	for _, tc := range []struct {
+		rules        Ruleset
+		join, status string
+	}{
+		{Classic{}, "welcome to the grind, alice. you're level 0 — roll for stats and hush. (!rpg sheet)", " to the next. (stop talking, it hurts.)"},
+		{&Stream{}, "welcome to the grind, alice. you're level 0 — roll for stats and chat all you like. (!rpg sheet)", " to the next. (keep chatting, it's free.)"},
+	} {
+		m, r, _ := newMgr()
+		m.SetRuleset(tc.rules)
+		m.Handle(chanMsg("alice", "!rpg"))
+		if r.last() != tc.join {
+			t.Errorf("%s: joining says %q; want %q", tc.rules.Name(), r.last(), tc.join)
+		}
+		m.Handle(chanMsg("alice", "!rpg"))
+		if !strings.HasSuffix(r.last(), tc.status) {
+			t.Errorf("%s: !rpg says %q; want it to end %q", tc.rules.Name(), r.last(), tc.status)
+		}
+	}
+}

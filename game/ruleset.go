@@ -70,6 +70,12 @@ type Ruleset interface {
 	OnAbsent(h Hero, reason presence.AbsentReason) (ttlDelta int64, failsQuest bool)
 	OnRename(h Hero) (ttlDelta int64, failsQuest bool)
 	OnStreamEvent(ev StreamEvent) Effect
+
+	Welcome(nick string) string // what a new hero is told
+	StatusNote() string         // the aside after !rpg's status line
+	// Fellows is how many heroes !rpg who works the fellowship bonus out from:
+	// here is those on the asker's network, world is everyone online.
+	Fellows(here, world int) int
 }
 
 // RulesetByName returns the ruleset a world config names. Empty means classic.
@@ -118,6 +124,17 @@ func (Classic) OnAbsent(_ Hero, reason presence.AbsentReason) (int64, bool) {
 func (Classic) OnRename(Hero) (int64, bool) { return nickPenalty, true }
 
 func (Classic) OnStreamEvent(StreamEvent) Effect { return Effect{} }
+
+func (Classic) Welcome(nick string) string {
+	return "welcome to the grind, " + nick + ". you're level 0 — roll for stats and hush. (!rpg sheet)"
+}
+
+func (Classic) StatusNote() string { return "stop talking, it hurts." }
+
+// Fellows is the asker's network, which is what classic has always shown. The
+// bonus heroes get counts the whole world, so in a world on several networks it
+// can be higher.
+func (Classic) Fellows(here, _ int) int { return here }
 
 // talkPenalty is the time (seconds) added to a talker's clock for a message of
 // msgLen chars at the given level. It scales with the level's own duration
@@ -199,6 +216,15 @@ func (s *Stream) OnChat(h Hero, _ int64) (int64, bool) {
 func (*Stream) OnAbsent(Hero, presence.AbsentReason) (int64, bool) { return 0, false }
 
 func (*Stream) OnRename(Hero) (int64, bool) { return 0, false }
+
+func (*Stream) Welcome(nick string) string {
+	return "welcome to the grind, " + nick + ". you're level 0 — roll for stats and chat all you like. (!rpg sheet)"
+}
+
+func (*Stream) StatusNote() string { return "keep chatting, it's free." }
+
+// Fellows is the whole world: the bonus heroes really get.
+func (*Stream) Fellows(_, world int) int { return world }
 
 // maxGiftDrops caps the loot one gift bomb hands out.
 const maxGiftDrops = 5
