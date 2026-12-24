@@ -50,7 +50,8 @@ func TestReconnectKeepsItsPlaceInChat(t *testing.T) {
 	f.set(func(f *fakeYouTube) { f.live = true })
 	hub := streamerHub()
 	a := start(t, f, hub)
-	waitFor(t, "the first page", func() bool { return f.get(func(f *fakeYouTube) bool { return f.served >= 1 }) })
+	// By the second page it's kept its place. Before that, it hasn't got one to keep.
+	waitFor(t, "the second page", func() bool { return f.get(func(f *fakeYouTube) bool { return f.served >= 2 }) })
 	const total = 300
 	for i := range total {
 		f.say(text("UCviewer", "viewer", fmt.Sprint(i)))
