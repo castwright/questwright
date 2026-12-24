@@ -316,6 +316,8 @@ func (m *Manager) guildCreate(ctx context.Context, nick, key, name string) strin
 	if len(name) > guildNameMax {
 		return fmt.Sprintf("that name is too long — %d characters at most.", guildNameMax)
 	}
+	m.smu.Lock()
+	defer m.smu.Unlock()
 	if m.guildOf(key) != nil {
 		return nick + " is already in a guild. !rpg guild leave first."
 	}
@@ -383,6 +385,8 @@ func (m *Manager) guildDeposit(ctx context.Context, nick, key string, fields []s
 	if err != nil || amt <= 0 {
 		return "deposit a positive amount of gold."
 	}
+	m.smu.Lock()
+	defer m.smu.Unlock()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
 	if sheet["gold"] < amt {
 		return fmt.Sprintf("%s has only %dg.", nick, sheet["gold"])

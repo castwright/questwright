@@ -93,6 +93,11 @@ type Manager struct {
 	gmu    sync.Mutex
 	guilds *guildBook // every guild in the realm
 
+	// smu is held by a command that spends a hero's gold, from looking at the
+	// sheet until it has paid and got what it paid for. Two linked chats can send
+	// one hero's commands at once. Take it before gmu.
+	smu sync.Mutex
+
 	rmu sync.Mutex
 	rng *rand.Rand
 

@@ -50,14 +50,19 @@ func (m *Manager) give(msg chat.Message, fields []string) {
 		m.out.Say(msg.Network, msg.Channel, "the amount must be a positive number of gold.")
 		return
 	}
+	m.out.Say(msg.Network, msg.Channel, m.giveGold(ctx, msg.Nick, fromKey, toKey, target, amt))
+}
+
+func (m *Manager) giveGold(ctx context.Context, nick, fromKey, toKey, target string, amt int64) string {
+	m.smu.Lock()
+	defer m.smu.Unlock()
 	from, _ := m.store.HGetAll(ctx, sheetKey(fromKey))
 	if from["gold"] < amt {
-		m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("%s only has %dg to give.", msg.Nick, from["gold"]))
-		return
+		return fmt.Sprintf("%s only has %dg to give.", nick, from["gold"])
 	}
 	_, _ = m.store.HIncr(ctx, sheetKey(fromKey), "gold", -amt)
 	_, _ = m.store.HIncr(ctx, sheetKey(toKey), "gold", amt)
-	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("💸 %s gives %dg to %s.", msg.Nick, amt, target))
+	return fmt.Sprintf("💸 %s gives %dg to %s.", nick, amt, target)
 }
 
 // giveItem transfers a stashed item (by the giver's stash number) to the target's stash.
