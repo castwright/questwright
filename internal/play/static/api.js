@@ -29,7 +29,7 @@ export const post = (url, csrf, body) => call(url, {
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
-const EVENTS = ['feed', 'level', 'online', 'boss', 'moves', 'hero', 'reset'];
+const EVENTS = ['feed', 'level', 'online', 'boss', 'moves', 'fight', 'hero', 'reset'];
 
 // stream opens the event stream from lastID. The browser reconnects by itself
 // after a drop, but gives up on an error status (429, a restarting proxy), so

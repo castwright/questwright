@@ -107,7 +107,7 @@ function drawScene() {
     boss: w.boss,
     town: !h?.dungeon && !!h?.location?.startsWith('at '),
   });
-  $('scene').setAttribute('aria-label', h ? `${h.name}, level ${h.level}, ${h.location}` : `${online.length} heroes online`);
+  drawLabel();
   $('where').textContent = !h ? '' : h.dungeon ? `In ${h.dungeon}` : h.location[0].toUpperCase() + h.location.slice(1);
   panels.boss($('boss'), w.boss);
 }
@@ -122,8 +122,11 @@ async function setLook(top) {
   const [folder, View] = top ? ['topdown', TopDown] : ['sprites', Scene];
   const sprites = await loadSprites(folder);
   scene?.stop();
+  release();
   document.querySelector('.stage').classList.toggle('topdown', top);
   scene = new View($('scene'), sprites, state.world.map);
+  if (top) scene.onchange = fightsChanged;
+  $('watch-fight')?.remove();
   const b = $('look') || el('button', { type: 'button', id: 'look' });
   if (!b.isConnected) $('looks').append(b);
   b.textContent = top ? 'Back to the old look' : 'Try the new look';
@@ -139,6 +142,33 @@ async function setLook(top) {
     b.disabled = false;
   };
   drawScene();
+}
+
+// While your fight is being acted out, news of how it went waits its turn.
+let held = [];
+function release() {
+  const go = held;
+  held = [];
+  for (const fn of go) fn();
+}
+const hold = (fn) => { if (scene?.busy) held.push(fn); else fn(); };
+
+// fightsChanged keeps the button for watching someone else's fight in step. The
+// mark on the map does the same thing, but you can't reach that with a keyboard.
+function fightsChanged() {
+  if (!scene.busy) release();
+  const f = scene.battle ? null : scene.watchable()[0], old = $('watch-fight');
+  drawLabel();
+  if (!f) return old?.remove();
+  const b = old || el('button', { type: 'button', id: 'watch-fight' });
+  b.textContent = `Watch ${f.name} fight ${f.foe}`;
+  b.onclick = () => scene.watch(f);
+  if (!old) $('looks').prepend(b);
+}
+
+function drawLabel() {
+  const h = state.hero, f = scene?.battle?.f, n = state.world.online.length;
+  $('scene').setAttribute('aria-label', f ? `${f.name} is fighting ${f.foe}` : h ? `${h.name}, level ${h.level}, ${h.location}` : `${n} heroes online`);
 }
 
 function drawPresence() {
@@ -217,6 +247,7 @@ function setHero(h) {
 // ---- keeping up ----
 
 async function refreshWorld() {
+  if (scene?.busy) return held.includes(refreshWorld) ? null : held.push(refreshWorld);
   try {
     const was = state.world.stream?.live;
     state.world = await get('world');
@@ -349,10 +380,17 @@ async function boot() {
   stream(world.last_id, {
     up() { if (!state.link) { state.link = true; refreshWorld(); refreshBoards(); } },
     down() { state.link = false; drawPresence(); },
-    hero: setHero,
+    hero: (h) => hold(() => setHero(h)),
+    fight(f) { scene?.fight?.(f); },
     feed(line) {
-      state.world.feed = [line, ...state.world.feed].slice(0, 60);
-      panels.feed($('feed'), state.world.feed);
+      const show = () => {
+        if (state.world.feed.some((l) => l.ts === line.ts && l.text === line.text)) return; // a refresh beat us to it
+        state.world.feed = [line, ...state.world.feed].slice(0, 60);
+        panels.feed($('feed'), state.world.feed);
+      };
+      // The line about a fight gets here just before the fight does.
+      if (scene?.fight) setTimeout(() => hold(show), 200);
+      else show();
       soonWorld(); // quests, events and weather only announce themselves here
     },
     level: soonBoards,
@@ -362,7 +400,19 @@ async function boot() {
       drawScene();
       drawPresence();
     },
-    moves(m) { scene?.moves?.(m); },
+    moves(m) {
+      const to = new Map(m.heroes.map((h) => [h.key, h]));
+      let fresh = false;
+      for (const o of state.world.online) {
+        const at = to.get(o.key);
+        if (!at) continue;
+        fresh ||= !o.x; // just joined, and this is where they've turned up
+        o.x = at.x;
+        o.y = at.y;
+      }
+      if (fresh) drawScene();
+      scene?.moves?.(m);
+    },
     boss(b) { state.world.boss = b; drawScene(); },
     reset() { refreshWorld(); refreshBoards(); },
   });
