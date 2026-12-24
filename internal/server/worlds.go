@@ -1,0 +1,576 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/store"
+)
+
+// What can be wrong with a change to the worlds. Match them with errors.Is.
+var (
+	ErrConfigWorld  = errors.New("that world is set in the config file and can't be changed while the server runs")
+	ErrWorldExists  = errors.New("there's already a world with that id")
+	ErrNoWorld      = errors.New("no such world")
+	ErrChannelTaken = errors.New("that channel already plays in a world")
+	ErrNotBound     = errors.New("that channel isn't in that world")
+	ErrBadWorld     = errors.New("invalid world")
+)
+
+// WorldSpec is a world added while the server runs. It's kept in the store and
+// comes back after a restart. Zero durations take the game's defaults.
+type WorldSpec struct {
+	ID            string        `json:"id"`                // 1-32 of [a-z0-9-], different from every other world's
+	Ruleset       string        `json:"ruleset"`           // "stream" or "classic"; empty is stream
+	Interval      time.Duration `json:"interval,omitzero"` // how often the game ticks
+	BaseTTL       time.Duration `json:"base_ttl,omitzero"` // time from level 0 to 1
+	QuestInterval time.Duration `json:"quest_interval,omitzero"`
+	QuestDuration time.Duration `json:"quest_duration,omitzero"`
+	AlwaysLive    bool          `json:"always_live,omitzero"` // count open tabs with nothing on air
+	Strict        bool          `json:"strict,omitzero"`      // Twitch viewers need an open tab and a spot in chat
+	Owner         string        `json:"owner,omitzero"`       // the account running it. The server only remembers it
+	Channels      []ChannelSpec `json:"channels,omitempty"`   // it can start with none
+}
+
+// ChannelSpec is one channel in a world added while the server runs.
+type ChannelSpec struct {
+	Network string `json:"network"` // the adapter's name
+	Channel string `json:"channel"`
+	// Owner is the account whose channel it is. Channels with the same owner
+	// are one stream: what happens on one can reward viewers of another. A
+	// channel with no owner is a stream of its own.
+	Owner string `json:"owner,omitzero"`
+}
+
+// WorldInfo describes a running world.
+type WorldInfo struct {
+	ID         string
+	Ruleset    string
+	Owner      string        // empty for the config's worlds
+	FromConfig bool          // set in the config file, so it can't be changed here
+	Channels   []ChannelInfo // in the order they were bound
+}
+
+// ChannelInfo describes a channel a world plays in.
+type ChannelInfo struct {
+	World, Network, Channel string
+	Owner                   string // empty when nobody said, as in the config's worlds
+	FromConfig              bool
+}
+
+const (
+	worldsKey     = "server:worlds" // global: outside every world's prefix
+	worldsVersion = 1
+	maxChannel    = 200 // longest channel name taken at runtime
+	saveTimeout   = 10 * time.Second
+)
+
+// drainTimeout is how long a change waits for calls already inside a world.
+var drainTimeout = 15 * time.Second
+
+// savedWorlds is what's stored under worldsKey.
+type savedWorlds struct {
+	Version int         `json:"version"`
+	Worlds  []WorldSpec `json:"worlds"`
+}
+
+// AddWorld starts a world and keeps it in the store. If its heroes are still
+// there from last time, it picks up where it left off. When it returns an
+// error, nothing was added.
+//
+// Like every change here, it waits its turn behind other changes until ctx
+// ends. Don't call one from inside a world (its game, or its /w/ pages): the
+// change would wait for the call that made it.
+func (s *Server) AddWorld(ctx context.Context, spec WorldSpec) error {
+	spec = spec.clone()
+	if spec.Ruleset == "" {
+		spec.Ruleset = "stream"
+	}
+	if err := spec.validate(); err != nil {
+		return err
+	}
+	err := s.inTurn(ctx, func() error {
+		t := s.topo.Load()
+		if w := t.byID[spec.ID]; w != nil {
+			return fmt.Errorf("world %s: %w", spec.ID, ErrWorldExists)
+		}
+		if err := s.checkChannels(t, spec.ID, spec.Channels); err != nil {
+			return err
+		}
+		if err := s.waitGone(ctx, spec.ID); err != nil {
+			return err
+		}
+		w, err := s.newWorld(spec.config(), false, nil)
+		if err != nil {
+			return err
+		}
+		w.owner = spec.Owner
+		next := forget(s.stored, spec.Channels)
+		next = slices.DeleteFunc(next, func(o WorldSpec) bool { return o.ID == spec.ID }) // one we'd skipped
+		if err := s.saveWorlds(ctx, append(next, spec)); err != nil {
+			return err
+		}
+		s.watchTabs(w)
+		s.publish(t.with(w, s.bind(w, spec.Channels)), w)
+		s.log.Info("world added", "world", w.ID, "ruleset", spec.Ruleset, "channels", len(spec.Channels))
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.nudge(spec.Channels...)
+	return nil
+}
+
+// RemoveWorld stops a world: its ticks, its presence, its open event streams.
+// Its heroes stay in the store, so adding it back finds them. Grants for its
+// channels stay too; see DeleteChannelGrant.
+func (s *Server) RemoveWorld(ctx context.Context, id string) error {
+	var left []ChannelSpec
+	err := s.inTurn(ctx, func() error {
+		t := s.topo.Load()
+		w := t.byID[id]
+		if w != nil && w.fixed {
+			return fmt.Errorf("world %s: %w", id, ErrConfigWorld)
+		}
+		next := slices.DeleteFunc(slices.Clone(s.stored), func(o WorldSpec) bool { return o.ID == id })
+		if len(next) == len(s.stored) {
+			return fmt.Errorf("world %s: %w", id, ErrNoWorld)
+		}
+		if err := s.saveWorlds(ctx, next); err != nil {
+			return err
+		}
+		if w == nil {
+			return nil // stored, but skipped at start: there's nothing to stop
+		}
+		s.publish(t.without(w), nil)
+		for _, b := range t.bound[w] {
+			left = append(left, ChannelSpec{Network: b.network, Channel: b.channel})
+		}
+		s.stopWorld(w, t.bound[w])
+		s.log.Info("world removed", "world", id)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.nudge(left...)
+	return nil
+}
+
+// Bind adds a channel to a world that's already running. The adapter joins it
+// without dropping its other channels, where it can.
+func (s *Server) Bind(ctx context.Context, world string, c ChannelSpec) error {
+	err := s.inTurn(ctx, func() error {
+		t := s.topo.Load()
+		w, err := t.changeable(world)
+		if err != nil {
+			return err
+		}
+		if err := s.checkChannels(t, world, []ChannelSpec{c}); err != nil {
+			return err
+		}
+		next := forget(s.stored, []ChannelSpec{c})
+		for i := range next {
+			if next[i].ID == world {
+				next[i].Channels = append(next[i].Channels, c)
+			}
+		}
+		if err := s.saveWorlds(ctx, next); err != nil {
+			return err
+		}
+		s.publish(t.with(w, append(slices.Clone(t.bound[w]), s.bind(w, []ChannelSpec{c})...)), nil)
+		s.log.Info("channel bound", "world", world, "network", c.Network, "channel", c.Channel)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.nudge(c)
+	return nil
+}
+
+// Unbind takes a channel out of a world. Whoever was only here through that
+// channel goes offline at no cost; their heroes stay, and so does the
+// channel's grant (see DeleteChannelGrant).
+func (s *Server) Unbind(ctx context.Context, world, network, channel string) error {
+	c := ChannelSpec{Network: network, Channel: channel}
+	err := s.inTurn(ctx, func() error {
+		t := s.topo.Load()
+		w, err := t.changeable(world)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(s.stored, func(o WorldSpec) bool { return o.ID == world })
+		if !slices.ContainsFunc(s.stored[i].Channels, c.same) {
+			return fmt.Errorf("%s %s in world %s: %w", network, channel, world, ErrNotBound)
+		}
+		if err := s.saveWorlds(ctx, forget(s.stored, []ChannelSpec{c})); err != nil {
+			return err
+		}
+		b := t.bindings[bindingKey(network, channel)]
+		if b == nil || b.w != w {
+			return nil // stored, but skipped at start
+		}
+		s.publish(t.with(w, slices.DeleteFunc(slices.Clone(t.bound[w]), func(o *binding) bool { return o == b })), nil)
+		s.drain("channel "+network+" "+channel, b.calls.refuse())
+		w.leaveChannel(b)
+		s.log.Info("channel unbound", "world", world, "network", network, "channel", channel)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.nudge(c)
+	return nil
+}
+
+// Worlds lists every running world, the config's first.
+func (s *Server) Worlds() []WorldInfo {
+	t := s.topo.Load()
+	out := make([]WorldInfo, 0, len(t.worlds))
+	for _, w := range t.worlds {
+		wi := WorldInfo{ID: w.ID, Ruleset: w.Game.Ruleset().Name(), Owner: w.owner, FromConfig: w.fixed}
+		for _, b := range t.bound[w] {
+			wi.Channels = append(wi.Channels, b.info())
+		}
+		out = append(out, wi)
+	}
+	return out
+}
+
+// Channel says which world a channel plays in and whose it is. ok is false when
+// no world plays there.
+func (s *Server) Channel(network, channel string) (info ChannelInfo, ok bool) {
+	b := s.topo.Load().bindings[bindingKey(network, channel)]
+	if b == nil {
+		return ChannelInfo{}, false
+	}
+	return b.info(), true
+}
+
+// PutChannelGrant stores what a streamer granted for their channel, sealed. The
+// channel needn't be bound yet: store the grant, then Bind. If it is bound, the
+// adapter picks the new grant up. The caller must already have checked that the
+// grant is for this channel; the adapters check again.
+func (s *Server) PutChannelGrant(ctx context.Context, network, channel string, t connections.Token) error {
+	if s.vault == nil {
+		return errors.New("no connections configured, so there's nowhere to keep a grant")
+	}
+	c := ChannelSpec{Network: network, Channel: channel}
+	if err := s.checkChannel(c); err != nil {
+		return err
+	}
+	if err := s.vault.Put(ctx, connections.ChannelKey(network, channel), t); err != nil {
+		return err
+	}
+	s.nudgeIfBound(c)
+	return nil
+}
+
+// DeleteChannelGrant forgets a channel's grant. It doesn't revoke it on the
+// platform.
+func (s *Server) DeleteChannelGrant(ctx context.Context, network, channel string) error {
+	if s.vault == nil {
+		return nil
+	}
+	if err := s.vault.Delete(ctx, connections.ChannelKey(network, channel)); err != nil {
+		return err
+	}
+	s.nudgeIfBound(ChannelSpec{Network: network, Channel: channel})
+	return nil
+}
+
+// inTurn runs one change at a time.
+func (s *Server) inTurn(ctx context.Context, change func() error) error {
+	select {
+	case s.turn <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-s.turn }()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return change()
+}
+
+// changeable is the running world with id, if it isn't the config's.
+func (t *topology) changeable(id string) (*World, error) {
+	w := t.byID[id]
+	switch {
+	case w == nil:
+		return nil, fmt.Errorf("world %s: %w", id, ErrNoWorld)
+	case w.fixed:
+		return nil, fmt.Errorf("world %s: %w", id, ErrConfigWorld)
+	}
+	return w, nil
+}
+
+// publish makes t current, and starts added if the server is running.
+func (s *Server) publish(t *topology, added *World) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.topo.Store(t)
+	if added != nil && s.runCtx != nil {
+		added.start(s.runCtx)
+	}
+}
+
+// stopWorld ends a world that's no longer in the topology.
+func (s *Server) stopWorld(w *World, bs []*binding) {
+	s.mu.Lock()
+	stop := w.stop
+	s.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	w.live.Close()
+	s.heartbeat.RemoveWorld(w.ID)
+	waits := []<-chan struct{}{w.calls.refuse()}
+	for _, b := range bs {
+		waits = append(waits, b.calls.refuse())
+	}
+	ticks := make(chan struct{})
+	go func() { w.running.Wait(); close(ticks) }()
+	if done := s.drain("world "+w.ID, append(waits, ticks)...); done != nil {
+		s.leaving[w.ID] = done
+	}
+}
+
+// drain waits for every channel to close. If that takes too long it says so and
+// returns a channel that closes when they finally have.
+func (s *Server) drain(what string, waits ...<-chan struct{}) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		for _, c := range waits {
+			<-c
+		}
+		close(done)
+	}()
+	t := time.NewTimer(drainTimeout)
+	defer t.Stop()
+	select {
+	case <-done:
+		return nil
+	case <-t.C:
+		s.log.Error("still busy long after it was removed", "what", what, "waited", drainTimeout)
+		return done
+	}
+}
+
+// waitGone holds up adding a world until the last one with its ID has stopped
+// touching the heroes.
+func (s *Server) waitGone(ctx context.Context, id string) error {
+	done := s.leaving[id]
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		delete(s.leaving, id)
+		return nil
+	case <-ctx.Done():
+	case <-time.After(drainTimeout):
+	}
+	return fmt.Errorf("world %s is still shutting down: try again shortly", id)
+}
+
+// nudge tells the adapters whose channels changed.
+func (s *Server) nudge(cs ...ChannelSpec) {
+	for _, c := range cs {
+		for _, na := range s.adapters {
+			if na.name != c.Network {
+				continue
+			}
+			if r, ok := na.a.(adapter.Rebinder); ok {
+				r.Rebind(c.Channel)
+				continue
+			}
+			select {
+			case na.restart <- struct{}{}:
+			default: // one's already due, and it'll see this change too
+			}
+		}
+	}
+}
+
+func (s *Server) nudgeIfBound(c ChannelSpec) {
+	if _, ok := s.Channel(c.Network, c.Channel); ok {
+		s.nudge(c)
+	}
+}
+
+// bind makes w's bindings for cs.
+func (s *Server) bind(w *World, cs []ChannelSpec) []*binding {
+	out := make([]*binding, len(cs))
+	for i, c := range cs {
+		out[i] = &binding{
+			key: bindingKey(c.Network, c.Channel), network: c.Network, channel: c.Channel,
+			platform: s.platforms[c.Network], owner: c.Owner, w: w,
+		}
+	}
+	return out
+}
+
+// loadWorlds reads the stored worlds at start and adds them to t. The config
+// always wins: a stored world or channel it now claims is skipped, and kept in
+// the store for when it doesn't. A list we can't read is an error, though:
+// running without it would look like a network nobody had joined.
+func (s *Server) loadWorlds(ctx context.Context, t *topology) (*topology, error) {
+	blob, err := s.base.GetStr(ctx, worldsKey)
+	if err != nil {
+		return nil, fmt.Errorf("can't read the stored worlds: %w", err)
+	}
+	if blob == "" {
+		return t, nil
+	}
+	var saved savedWorlds
+	if err := json.Unmarshal([]byte(blob), &saved); err != nil {
+		return nil, fmt.Errorf("can't read the stored worlds: %w", err)
+	}
+	if saved.Version != worldsVersion {
+		return nil, fmt.Errorf("the stored worlds are version %d and this server reads %d: run the version that wrote them", saved.Version, worldsVersion)
+	}
+	s.stored = saved.Worlds
+	for _, spec := range saved.Worlds {
+		log := s.log.With("world", spec.ID)
+		if w := t.byID[spec.ID]; w != nil {
+			log.Warn("stored world skipped: another world has its id", "from_config", w.fixed)
+			continue
+		}
+		if err := spec.validate(); err != nil {
+			log.Warn("stored world skipped", "err", err)
+			continue
+		}
+		spec = spec.clone()
+		spec.Channels = slices.DeleteFunc(spec.Channels, func(c ChannelSpec) bool {
+			err := s.checkChannels(t, spec.ID, []ChannelSpec{c})
+			if err != nil {
+				log.Warn("stored channel skipped", "network", c.Network, "channel", c.Channel, "err", err)
+			}
+			return err != nil
+		})
+		w, err := s.newWorld(spec.config(), false, nil)
+		if err != nil {
+			return nil, err
+		}
+		w.owner = spec.Owner
+		s.watchTabs(w)
+		t = t.with(w, s.bind(w, spec.Channels))
+	}
+	return t, nil
+}
+
+// saveWorlds stores next and remembers it. If the write fails, it may still
+// have landed, so the old list is put back as best we can.
+func (s *Server) saveWorlds(ctx context.Context, next []WorldSpec) error {
+	write := func(ws []WorldSpec) error {
+		blob, err := json.Marshal(savedWorlds{Version: worldsVersion, Worlds: ws})
+		if err != nil {
+			return err
+		}
+		// Once it's begun, a caller giving up doesn't leave it in doubt.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+		defer cancel()
+		return s.base.SetStr(ctx, worldsKey, string(blob))
+	}
+	if err := write(next); err != nil {
+		if undo := write(s.stored); undo != nil {
+			s.log.Error("couldn't save the worlds, or put the old list back: a restart may see the change that failed", "err", undo)
+		}
+		return fmt.Errorf("saving the worlds: %w", err)
+	}
+	s.stored = next
+	return nil
+}
+
+// forget is ws without cs in any of them.
+func forget(ws []WorldSpec, cs []ChannelSpec) []WorldSpec {
+	out := make([]WorldSpec, len(ws))
+	for i, w := range ws {
+		out[i] = w.clone()
+		out[i].Channels = slices.DeleteFunc(out[i].Channels, func(c ChannelSpec) bool { return slices.ContainsFunc(cs, c.same) })
+	}
+	return out
+}
+
+func (c ChannelSpec) same(o ChannelSpec) bool {
+	return bindingKey(c.Network, c.Channel) == bindingKey(o.Network, o.Channel)
+}
+
+func (spec WorldSpec) clone() WorldSpec {
+	spec.Channels = slices.Clone(spec.Channels)
+	return spec
+}
+
+func (spec WorldSpec) config() WorldConfig {
+	wc := WorldConfig{
+		ID: spec.ID, Ruleset: spec.Ruleset,
+		Interval: Duration(spec.Interval), BaseTTL: Duration(spec.BaseTTL),
+		QuestInterval: Duration(spec.QuestInterval), QuestDuration: Duration(spec.QuestDuration),
+		Presence: WorldPresenceConfig{Strict: spec.Strict},
+	}
+	if spec.AlwaysLive {
+		wc.Live = liveAlways
+	}
+	return wc
+}
+
+func (spec WorldSpec) validate() error {
+	bad := func(format string, args ...any) error {
+		return fmt.Errorf("%w: %s", ErrBadWorld, fmt.Sprintf(format, args...))
+	}
+	if !store.ValidWorld(spec.ID) {
+		return bad("id %q: want 1-32 of [a-z0-9-]", spec.ID)
+	}
+	if _, err := game.RulesetByName(spec.Ruleset); err != nil {
+		return bad("%v", err)
+	}
+	if min(spec.Interval, spec.BaseTTL, spec.QuestInterval, spec.QuestDuration) < 0 {
+		return bad("durations must not be negative")
+	}
+	if spec.Strict && spec.Ruleset != "stream" {
+		return bad("strict needs the stream ruleset")
+	}
+	return nil
+}
+
+// checkChannels says why world can't have cs, if it can't.
+func (s *Server) checkChannels(t *topology, world string, cs []ChannelSpec) error {
+	for i, c := range cs {
+		if err := s.checkChannel(c); err != nil {
+			return err
+		}
+		if b := t.bindings[bindingKey(c.Network, c.Channel)]; b != nil {
+			return fmt.Errorf("%s %s is in world %s: %w", c.Network, c.Channel, b.w.ID, ErrChannelTaken)
+		}
+		if slices.ContainsFunc(cs[:i], c.same) {
+			return fmt.Errorf("%s %s is twice in world %s: %w", c.Network, c.Channel, world, ErrChannelTaken)
+		}
+	}
+	return nil
+}
+
+// checkChannel keeps out names no platform has. They may come from a web form
+// and end up in an IRC command.
+func (s *Server) checkChannel(c ChannelSpec) error {
+	if _, ok := s.platforms[c.Network]; !ok {
+		return fmt.Errorf("%w: no adapter named %q", ErrBadWorld, c.Network)
+	}
+	if c.Channel == "" || len(c.Channel) > maxChannel || strings.ContainsFunc(c.Channel, func(r rune) bool {
+		return unicode.IsSpace(r) || !unicode.IsPrint(r) || r == ',' || r == '|'
+	}) {
+		return fmt.Errorf("%w: channel %q isn't a channel name", ErrBadWorld, c.Channel)
+	}
+	return nil
+}

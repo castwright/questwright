@@ -20,7 +20,11 @@ var platformsWithStreams = map[string]bool{"twitch": true, "youtube": true, "kic
 var platformsWithSharedNicks = map[string]bool{"discord": true, "youtube": true}
 
 // worldChannel is one of a world's bindings, with its adapter's type.
-type worldChannel struct{ network, channel, platform string }
+type worldChannel struct {
+	key                        string // bindingKey(network, channel)
+	network, channel, platform string
+	stream                     string // whose stream it is; see binding.stream
+}
 
 // chatSource names chat activity among a world's presence sources.
 const chatSource = "chat"
@@ -38,33 +42,45 @@ func (w *World) listSink(channelKey string) presence.Sink {
 	return w.present.From("list:" + channelKey)
 }
 
+// leaveChannel forgets whatever w knew from b, which is no longer bound.
+// Whoever was only here through it goes offline.
+func (w *World) leaveChannel(b *binding) {
+	if w.watch != nil {
+		w.watch.forget(b.key)
+	}
+	if w.activity != nil {
+		w.activity.Forget(b.network, b.channel)
+	}
+	w.present.Release("list:" + b.key)
+	w.Game.LeaveChannel(b.network, b.channel) // anyone who got in by a command, not a source
+}
+
 // watch is what a stream world knows about being watched: which of its
 // channels are live, and in a strict world, who Twitch says is in chat.
 type watch struct {
-	always   bool // no stream to wait for
+	always   bool // live: always
 	strict   bool
-	channels []worldChannel
+	shared   bool // its channels can change, and belong to several streamers
+	channels func() []worldChannel
 
 	mu      sync.Mutex
-	live    map[string]bool   // bindingKey → on air
-	chatter map[string]string // bindingKey + login → Twitch user ID
-	inChat  map[string]int    // Twitch user ID → how many of our channels they're in
+	live    map[string]bool           // bindingKey → on air
+	chatter map[string]string         // bindingKey + login → Twitch user ID
+	inChat  map[string]map[string]int // Twitch user ID → bindingKey → how many logins they're there under
 }
 
+// newWatch watches wc's own channels. A world whose channels can change swaps
+// in its own list.
 func newWatch(wc WorldConfig, types map[string]string) *watch {
-	w := &watch{always: true, strict: wc.Presence.Strict,
-		live: map[string]bool{}, chatter: map[string]string{}, inChat: map[string]int{}}
+	var fixed []worldChannel
 	for _, b := range wc.Channels {
-		typ := types[b.Network]
-		w.channels = append(w.channels, worldChannel{network: b.Network, channel: b.Channel, platform: typ})
-		if platformsWithStreams[typ] {
-			w.always = false
-		}
+		fixed = append(fixed, worldChannel{network: b.Network, channel: b.Channel, platform: types[b.Network]})
 	}
-	if wc.Live == liveAlways {
-		w.always = true
+	return &watch{
+		always: wc.Live == liveAlways, strict: wc.Presence.Strict,
+		channels: func() []worldChannel { return fixed },
+		live:     map[string]bool{}, chatter: map[string]string{}, inChat: map[string]map[string]int{},
 	}
-	return w
 }
 
 // setLive records a channel's state and reports whether it changed.
@@ -76,9 +92,44 @@ func (w *watch) setLive(key string, live bool) bool {
 	return was != live
 }
 
-// isLive reports whether any of the world's channels is on air.
-func (w *watch) isLive() bool {
+// forget drops what's known about a channel that's been unbound.
+func (w *watch) forget(key string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.live, key)
+	for k, id := range w.chatter {
+		if strings.HasPrefix(k, key+"\x00") {
+			w.left(k, key, id)
+		}
+	}
+}
+
+// left takes one login off a channel's chatters. Caller holds w.mu.
+func (w *watch) left(k, key, id string) {
+	delete(w.chatter, k)
+	if w.inChat[id][key]--; w.inChat[id][key] <= 0 {
+		delete(w.inChat[id], key)
+	}
+	if len(w.inChat[id]) == 0 {
+		delete(w.inChat, id)
+	}
+}
+
+// waits reports whether there's a stream to wait for. A world with nowhere to
+// stream is always live, unless it just hasn't been given a channel yet.
+func (w *watch) waits() bool {
 	if w.always {
+		return false
+	}
+	cs := w.channels()
+	return w.shared && len(cs) == 0 ||
+		slices.ContainsFunc(cs, func(c worldChannel) bool { return platformsWithStreams[c.platform] })
+}
+
+// isLive reports whether any of the world's channels is on air. In a world
+// several streamers share, one going offline changes nothing for the rest.
+func (w *watch) isLive() bool {
+	if !w.waits() {
 		return true
 	}
 	w.mu.Lock()
@@ -91,18 +142,46 @@ func (w *watch) isLive() bool {
 	return false
 }
 
+// liveStreams is whose streams are on air: any of a streamer's channels will do.
+func (w *watch) liveStreams() map[string]bool {
+	cs := w.channels()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := map[string]bool{}
+	for _, c := range cs {
+		if w.live[c.key] {
+			out[c.stream] = true
+		}
+	}
+	return out
+}
+
 // needsChatters reports whether network's chat presence is only half of what
 // a strict world asks for.
 func (w *watch) needsChatters(network string) bool {
-	return w.strict && slices.ContainsFunc(w.channels, func(c worldChannel) bool {
+	return w.strict && slices.ContainsFunc(w.channels(), func(c worldChannel) bool {
 		return c.network == network && c.platform == "twitch"
 	})
 }
 
-func (w *watch) chatting(userID string) bool {
+// chattingIn is which of the world's Twitch chats a user is in.
+func (w *watch) chattingIn(userID string) []worldChannel {
+	cs := w.channels()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.inChat[userID] > 0
+	return slices.DeleteFunc(slices.Clone(cs), func(c worldChannel) bool { return w.inChat[userID][c.key] == 0 })
+}
+
+// chatting reports whether a user is in a chat that counts. In a shared world
+// that's the chat of someone who's live: idling in an offline channel while
+// another streamer works isn't watching.
+func (w *watch) chatting(userID string) bool {
+	in := w.chattingIn(userID)
+	if !w.shared || !w.waits() {
+		return len(in) > 0
+	}
+	live := w.liveStreams()
+	return slices.ContainsFunc(in, func(c worldChannel) bool { return live[c.stream] })
 }
 
 // chattersSink notes who's in one Twitch channel's chat for a strict world,
@@ -118,7 +197,10 @@ func (s chattersSink) Present(network, nick, account, channel string) {
 	k := s.key + "\x00" + strings.ToLower(nick)
 	if _, ok := s.w.chatter[k]; !ok {
 		s.w.chatter[k] = account
-		s.w.inChat[account]++
+		if s.w.inChat[account] == nil {
+			s.w.inChat[account] = map[string]int{}
+		}
+		s.w.inChat[account][s.key]++
 	}
 	s.w.mu.Unlock()
 	s.Sink.Present(network, nick, account, channel)
@@ -128,10 +210,7 @@ func (s chattersSink) Absent(network, nick, account string, reason presence.Abse
 	s.w.mu.Lock()
 	k := s.key + "\x00" + strings.ToLower(nick)
 	if id, ok := s.w.chatter[k]; ok {
-		delete(s.w.chatter, k)
-		if s.w.inChat[id]--; s.w.inChat[id] <= 0 {
-			delete(s.w.inChat, id)
-		}
+		s.w.left(k, s.key, id)
 	}
 	s.w.mu.Unlock()
 	s.Sink.Absent(network, nick, account, reason)
@@ -177,7 +256,11 @@ func (t tabSink) Absent(_, account, _ string, _ presence.AbsentReason) { t.w.Gam
 
 // enlist makes a hero for a viewer who signed in without ever playing in chat.
 func (w *World) enlist(account string) {
-	w.Game.Enlist(account, w.announceIn(account).network, w.accounts.Display(context.Background(), account))
+	in := w.announceIn(account)
+	if cs := w.channels(); in.network == "" && len(cs) > 0 {
+		in = cs[0] // the name still has to come from somewhere
+	}
+	w.Game.Enlist(account, in.network, w.accounts.Display(context.Background(), account))
 }
 
 // streamInfo tells the play client which rules apply and where to watch.
@@ -187,7 +270,7 @@ func (w *World) streamInfo() live.StreamInfo {
 		return info
 	}
 	info.Live = w.watch.isLive()
-	for _, c := range w.watch.channels {
+	for _, c := range w.watch.channels() {
 		if platformsWithStreams[c.platform] {
 			info.Channels = append(info.Channels, live.Channel{Platform: c.platform, Channel: c.channel})
 		}
@@ -205,18 +288,54 @@ func (w *World) platforms() []string {
 }
 
 // announceIn picks the channel news about a tab-only hero goes to: one on a
-// platform they've linked if the world has one, else the world's first.
+// platform they've linked if the world has one, else the world's first. When
+// several streamers share the world, only the one they're watching will do. If
+// we can't tell who that is, it's nowhere: the feed still has the news.
 func (w *World) announceIn(account string) worldChannel {
-	if len(w.watch.channels) == 0 {
+	ids := w.accounts.Identities(context.Background(), account)
+	cs := w.watching(ids)
+	if len(cs) == 0 {
 		return worldChannel{}
 	}
-	for _, id := range w.accounts.Identities(context.Background(), account) {
+	for _, id := range ids {
 		prefix, _, _ := strings.Cut(id, "|")
-		for _, c := range w.watch.channels {
+		for _, c := range cs {
 			if prefix == c.platform || prefix == c.network {
 				return c
 			}
 		}
 	}
-	return w.watch.channels[0]
+	return cs[0]
+}
+
+// watching is the channels of the one streamer a viewer with these identities
+// must be watching, or none if it could be more than one.
+func (w *World) watching(ids []string) []worldChannel {
+	cs := w.watch.channels()
+	only := func(from []worldChannel) string {
+		who := ""
+		for _, c := range from {
+			if who != "" && c.stream != who {
+				return ""
+			}
+			who = c.stream
+		}
+		return who
+	}
+	if !w.watch.shared || len(cs) == 0 || only(cs) != "" {
+		return cs
+	}
+	var in []worldChannel
+	for _, id := range ids {
+		if user, ok := strings.CutPrefix(id, "twitch|"); ok {
+			in = append(in, w.watch.chattingIn(user)...)
+		}
+	}
+	live := w.watch.liveStreams()
+	notLive := func(c worldChannel) bool { return !live[c.stream] }
+	who := only(slices.DeleteFunc(in, notLive))
+	if who == "" && len(in) == 0 {
+		who = only(slices.DeleteFunc(slices.Clone(cs), notLive))
+	}
+	return slices.DeleteFunc(slices.Clone(cs), func(c worldChannel) bool { return c.stream != who })
 }

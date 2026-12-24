@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
 
 	"golang.org/x/oauth2"
 
@@ -48,8 +47,10 @@ func (s *Server) setupConnections() error {
 		}
 		targets = append(targets, connections.Target{Adapter: a.Name})
 		for _, w := range s.cfg.Worlds {
-			if slices.ContainsFunc(w.Channels, func(b ChannelBinding) bool { return b.Network == a.Name }) {
-				targets = append(targets, connections.Target{Adapter: a.Name, World: w.ID})
+			for _, b := range w.Channels {
+				if b.Network == a.Name {
+					targets = append(targets, connections.Target{Adapter: a.Name, World: w.ID, Channel: b.Channel})
+				}
 			}
 		}
 	}
@@ -77,10 +78,18 @@ func (h *hub) BotGrant(ctx context.Context) (oauth2.TokenSource, error) {
 	return h.s.grant(ctx, h.name, connections.BotKey(h.name))
 }
 
+// ChannelGrant prefers the channel's own grant. A config world may still have
+// one from when a grant was for the whole world.
 func (h *hub) ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSource, error) {
-	w := h.s.bindings[bindingKey(h.name, channel)]
-	if w == nil {
+	b := h.binding(channel)
+	if b == nil {
 		return nil, fmt.Errorf("adapter %s: channel %s isn't bound to a world", h.name, channel)
 	}
-	return h.s.grant(ctx, h.name, connections.WorldKey(w.ID, h.name))
+	key := connections.ChannelKey(h.name, channel)
+	if b.w.fixed && h.s.vault != nil {
+		if _, ok, err := h.s.vault.Get(ctx, key); err == nil && !ok {
+			key = connections.WorldKey(b.w.ID, h.name)
+		}
+	}
+	return h.s.grant(ctx, h.name, key)
 }

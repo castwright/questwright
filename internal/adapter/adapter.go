@@ -7,7 +7,11 @@ package adapter
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
+	"sync"
 
 	"golang.org/x/oauth2"
 
@@ -46,15 +50,14 @@ type Hub interface {
 	// Rename says a user changed nick on this network. Each world bound here
 	// follows them, and its ruleset prices the rename.
 	Rename(oldNick, newNick string)
-	// Channels lists the channels bound to this adapter, as configured, so it
-	// knows what to join or subscribe to.
+	// Channels lists the channels bound to this adapter right now, so it knows
+	// what to join or subscribe to. The list can change: see Rebinder.
 	Channels() []string
 	// BotGrant is the OAuth token source for this adapter's bot account, as
 	// connected at /connect. Errors wrap connections.ErrReconnect when someone
 	// has to sign in (again).
 	BotGrant(ctx context.Context) (oauth2.TokenSource, error)
-	// ChannelGrant is the token source for what a streamer granted for
-	// channel's world.
+	// ChannelGrant is the token source for what a streamer granted for channel.
 	ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSource, error)
 }
 
@@ -62,6 +65,63 @@ type Hub interface {
 // mounts its handler at /hooks/<adapter name>, reachable at http.public_url.
 type Webhooks interface {
 	Webhook() http.Handler
+}
+
+// Rebinder is an adapter that can follow a change to its channels without
+// dropping its connection. The server restarts the ones that aren't.
+type Rebinder interface {
+	// Rebind says something about channel changed: it was bound or unbound, or
+	// has a new grant. If it's still in Hub.Channels, start it over; if not,
+	// leave it. Rebind can be called at any time, even with nothing running,
+	// and must return at once. Changes does the bookkeeping.
+	Rebind(channel string)
+}
+
+// Changes collects Rebind calls for an adapter's own loop to act on. Embed it to
+// make an adapter a Rebinder. The zero value is ready to use.
+type Changes struct {
+	mu      sync.Mutex
+	changed map[string]bool // lower-cased channels
+	wake    chan struct{}
+}
+
+// Rebind notes that channel changed.
+func (c *Changes) Rebind(channel string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.changed == nil {
+		c.changed = map[string]bool{}
+	}
+	c.changed[strings.ToLower(channel)] = true
+	select {
+	case c.pending() <- struct{}{}:
+	default:
+	}
+}
+
+// Pending delivers when there's something to Take.
+func (c *Changes) Pending() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pending()
+}
+
+func (c *Changes) pending() chan struct{} {
+	if c.wake == nil {
+		c.wake = make(chan struct{}, 1)
+	}
+	return c.wake
+}
+
+// Take returns the channels that changed since the last Take, lower-cased.
+// Call it before reading Hub.Channels, so a change that lands in between is
+// seen twice rather than missed.
+func (c *Changes) Take() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := slices.Sorted(maps.Keys(c.changed))
+	c.changed = nil
+	return out
 }
 
 // Factory builds an adapter from its config entry. name is the entry's name
