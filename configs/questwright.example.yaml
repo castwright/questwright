@@ -60,7 +60,8 @@ worlds:
     quest_duration: 1h
     # What the bot says in chat unprompted. Commands always get a reply, and the
     # play page always has it all.
-    #   big  — world bosses, quests, and what subs, raids and tips did (stream's default)
+    #   big  — world bosses, quests, who came online, and what subs, raids and tips
+    #          did (stream's default)
     #   all  — every kill, level and find too (classic's default)
     #   none — nothing
     # announce: big

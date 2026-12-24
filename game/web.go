@@ -31,6 +31,7 @@ func (m *Manager) PresentHero(key, network, channel string) bool {
 	m.mu.Unlock()
 	if fresh {
 		m.publish(Event{Kind: EventOnline, Hero: key})
+		m.arrive(key)
 	}
 	return true
 }

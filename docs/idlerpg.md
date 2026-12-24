@@ -407,7 +407,7 @@ capability). On one that doesn't, nobody's verified, so nobody's an admin.
 - `!rpg reset <name>` — erase one character: gear, kills, and the record of its nicks.
 - `!rpg reset all yes` — wipe the **entire** realm for a fresh start, heroes retired
   by a link included (the `yes` is a required guard). The realm's own tallies and its
-  activity feed stay.
+  activity feed stay. Every chat with a hero online is told.
 
 ## Running questwright
 
@@ -455,8 +455,9 @@ http:
   [the heartbeat](live-api.md#the-heartbeat).
 - **Announce** is what the bot says in chat without being asked. `big` keeps it to
   what the whole chat shares: world bosses, quests, realm-wide events, and what a
-  sub, raid, cheer or tip did. `all` adds every kill, level, find and feat, and
-  `none` is silence. Left out, a `stream` world gets `big` and a `classic` one
+  sub, raid, cheer or tip did. It also says who came online: at most one line every
+  5 minutes in a channel, and each hero about once a stream. `all` adds every kill,
+  level, find and feat, and `none` is silence. Left out, a `stream` world gets `big` and a `classic` one
   gets `all`. Commands always get a reply. Whatever chat doesn't hear is on the
   [play page](#the-play-page), and a new hero is told where that is.
 - **Live** follows the bound Twitch, YouTube and Kick channels: any one of them

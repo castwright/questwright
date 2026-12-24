@@ -103,6 +103,10 @@ type Manager struct {
 	// so take it last, and take nothing else while holding it.
 	fmu sync.Mutex
 
+	amu          sync.Mutex
+	arrivals     []string             // heroes who came online and chat hasn't heard about
+	arrivalsTold map[string]time.Time // channel -> its last arrival line; only Tick touches it
+
 	rmu sync.Mutex
 	rng *rand.Rand
 
@@ -148,10 +152,11 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 		store: &heroStore{Store: store}, out: out, resolve: resolve, log: log,
 		interval: interval, baseTTL: baseTTL,
 		questInterval: questInterval, questDuration: questDuration,
-		now:    time.Now,
-		online: map[string]player{},
-		rng:    rand.New(rand.NewSource(time.Now().UnixNano())),
-		rules:  Classic{},
+		now:          time.Now,
+		online:       map[string]player{},
+		rng:          rand.New(rand.NewSource(time.Now().UnixNano())),
+		arrivalsTold: map[string]time.Time{},
+		rules:        Classic{},
 	}
 	m.loadErr = m.load(context.Background())
 	return m
@@ -387,6 +392,7 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 	}
 	if _, enrolled := sheet["level"]; !enrolled {
 		m.enroll(ctx, pkey)
+		m.markArrived(ctx, pkey) // the welcome says it
 		m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
 		m.out.Say(msg.Network, msg.Channel, m.rules.Welcome(msg.Nick)+m.follow())
 		return
@@ -736,8 +742,9 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 				m.out.Say(msg.Network, msg.Channel, "this wipes EVERY character and the active quest. confirm with: !rpg reset all yes")
 				return
 			}
+			everyone := m.entries()
 			n := m.wipeAll(ctx)
-			m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("💥 the realm is wiped clean — %d characters gone. a new age begins.", n))
+			m.tellWiped(msg, everyone, n)
 			return
 		}
 		pkey, ok := m.lookupOne(ctx, msg, fields[2])
@@ -878,6 +885,24 @@ func ReadHeroLevel(ctx context.Context, st store.Store, key string) (level int64
 	}
 	level, ok = sheet["level"]
 	return level, ok, nil
+}
+
+// tellWiped says the realm was reset where it was asked for, and in every other
+// chat that had a hero online: they all just lost theirs.
+func (m *Manager) tellWiped(msg chat.Message, everyone []player, n int) {
+	const line = "💥 the realm is wiped clean — %d characters gone. a new age begins."
+	m.answer(msg.Network, msg.Channel, line, n)
+	if m.announce == AnnounceNone {
+		return
+	}
+	type place struct{ network, channel string }
+	told := map[place]bool{{msg.Network, msg.Channel}: true}
+	for _, p := range everyone {
+		if at := (place{p.network, p.channel}); p.network != "" && !told[at] {
+			told[at] = true
+			m.out.Say(at.network, at.channel, fmt.Sprintf(line, n))
+		}
+	}
 }
 
 // wipeAll erases every character and clears the active quest. Returns the count.
@@ -1103,6 +1128,7 @@ func (m *Manager) Tick() {
 	if step < 1 {
 		step = 1
 	}
+	m.tellArrivals(context.Background())
 	m.weatherTick(context.Background())    // roll a fresh sky when the old one blows out
 	m.worldEventTick(context.Background()) // begin/end a realm-wide modifier
 	m.maybeEvent(context.Background())
@@ -1478,6 +1504,7 @@ func (m *Manager) setOnline(network, nick, account, channel, key string) {
 	m.mu.Unlock()
 	if fresh {
 		m.publish(Event{Kind: EventOnline, Hero: key})
+		m.arrive(key)
 	}
 }
 
