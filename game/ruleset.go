@@ -73,6 +73,9 @@ type Ruleset interface {
 
 	Welcome(nick string) string // what a new hero is told
 	StatusNote() string         // the aside after !rpg's status line
+	// QuestRisk ends a quest's announcement and its !rpg quest line, saying what
+	// would ruin it. kind is "time", "map" or "hunt".
+	QuestRisk(kind string) (launch, status string)
 	// Fellows is how many heroes !rpg who works the fellowship bonus out from:
 	// here is those on the asker's network, world is everyone online.
 	Fellows(here, world int) int
@@ -130,6 +133,17 @@ func (Classic) Welcome(nick string) string {
 }
 
 func (Classic) StatusNote() string { return "stop talking, it hurts." }
+
+func (Classic) QuestRisk(kind string) (launch, status string) {
+	switch kind {
+	case "map":
+		return " one stray word or wandering step and the party is lost.", " one stray word or step and it's ruined."
+	case "hunt":
+		return " — but a stray word or departure still ends it.", " one peep or departure and it's ruined."
+	default:
+		return " — but only if every one of them stays put and SILENT.", " — one peep or departure and it's ruined."
+	}
+}
 
 // Fellows is the asker's network, which is what classic has always shown. The
 // bonus heroes get counts the whole world, so in a world on several networks it
@@ -222,6 +236,17 @@ func (*Stream) Welcome(nick string) string {
 }
 
 func (*Stream) StatusNote() string { return "keep chatting, it's free." }
+
+func (*Stream) QuestRisk(kind string) (launch, status string) {
+	switch kind {
+	case "map":
+		return " chat all you like, it won't slow them down.", " chatting won't hurt it."
+	case "hunt":
+		return " — and chatting is free.", " chatting won't hurt it."
+	default:
+		return " — chat all you like, it won't hold them up.", " — chatting won't hurt it."
+	}
+}
 
 // Fellows is the whole world: the bonus heroes really get.
 func (*Stream) Fellows(_, world int) int { return world }

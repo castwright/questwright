@@ -12,12 +12,12 @@ import (
 // Quests are idlerpg.net's marquee event: the gods periodically draft a party of
 // idle players onto a quest. There are two kinds:
 //
-//   - "time": survive a timer — everyone stays present and SILENT until it elapses.
+//   - "time": survive a timer.
 //   - "map":  the party journeys across the realm to two waypoints in sequence.
 //
-// Either way, finishing speeds the whole party's clock; if any quester talks,
-// parts, quits, is kicked, or changes nick, the quest collapses and the party is
-// shoved backward. Only one quest runs at a time. State persists as a JSON blob in
+// Either way, finishing speeds the whole party's clock. The world's Ruleset says
+// what ruins a quest: in classic, if any quester talks, parts, quits, is kicked,
+// or changes nick, it collapses and the party is shoved backward. Only one quest runs at a time. State persists as a JSON blob in
 // the shared store, so an active quest survives a bot restart and the play page
 // can draw it.
 
@@ -165,9 +165,10 @@ func (m *Manager) activate(ctx context.Context, q *quest, announce string) {
 func (m *Manager) startTimeQuest(ctx context.Context, party []player) {
 	q := m.newQuest("time", party)
 	q.Deadline = m.now().Add(m.questDuration).Unix()
+	risk, _ := m.rules.QuestRisk(q.Kind)
 	m.activate(ctx, q, fmt.Sprintf(
-		"⚔️ a quest begins! %s have been chosen by the gods to %s. they return in %s — but only if every one of them stays put and SILENT.",
-		strings.Join(nicksOf(party), ", "), q.Desc, dur(int64(m.questDuration/time.Second))))
+		"⚔️ a quest begins! %s have been chosen by the gods to %s. they return in %s%s",
+		strings.Join(nicksOf(party), ", "), q.Desc, dur(int64(m.questDuration/time.Second)), risk))
 }
 
 // startMapQuest launches a journey across the realm to two waypoints in sequence.
@@ -177,9 +178,10 @@ func (m *Manager) startMapQuest(ctx context.Context, party []player) {
 	q.X1, q.Y1 = m.roll(mapSize+1), m.roll(mapSize+1)
 	q.X2, q.Y2 = m.roll(mapSize+1), m.roll(mapSize+1)
 	q.Stage = 0
+	risk, _ := m.rules.QuestRisk(q.Kind)
 	m.activate(ctx, q, fmt.Sprintf(
-		"🗺️ a quest begins! %s set out to %s — a journey from [%d,%d] to [%d,%d], then on to [%d,%d]. one stray word or wandering step and the party is lost.",
-		strings.Join(nicksOf(party), ", "), q.Desc, q.X, q.Y, q.X1, q.Y1, q.X2, q.Y2))
+		"🗺️ a quest begins! %s set out to %s — a journey from [%d,%d] to [%d,%d], then on to [%d,%d].%s",
+		strings.Join(nicksOf(party), ", "), q.Desc, q.X, q.Y, q.X1, q.Y1, q.X2, q.Y2, risk))
 }
 
 // startHuntQuest launches a slay-N-foes-before-the-clock quest.
@@ -188,9 +190,10 @@ func (m *Manager) startHuntQuest(ctx context.Context, party []player) {
 	q.Deadline = m.now().Add(m.questDuration).Unix()
 	q.Target = int64(len(party)*4 + 6) // scales with the party size
 	q.Progress = 0
+	risk, _ := m.rules.QuestRisk(q.Kind)
 	m.activate(ctx, q, fmt.Sprintf(
-		"🏹 a hunt begins! %s must together slay %d foes within %s. every monster any of them fells counts — but a stray word or departure still ends it.",
-		strings.Join(nicksOf(party), ", "), q.Target, dur(int64(m.questDuration/time.Second))))
+		"🏹 a hunt begins! %s must together slay %d foes within %s. every monster any of them fells counts%s",
+		strings.Join(nicksOf(party), ", "), q.Target, dur(int64(m.questDuration/time.Second)), risk))
 }
 
 // failHuntQuest ends a hunt that ran out the clock without reaching its target.
