@@ -144,6 +144,8 @@ type WorldConfig struct {
 	StreamTokenEnv string `yaml:"stream_token_env"`
 	// Channels this world plays in. A channel belongs to one world only.
 	Channels []ChannelBinding `yaml:"channels"`
+	// Admins may use the Dungeon Master commands in this world.
+	Admins []AdminConfig `yaml:"admins"`
 }
 
 // WorldPresenceConfig tunes who counts as here in one world.
@@ -381,6 +383,9 @@ func (c *Config) validate() error {
 		}
 	}
 	if err := c.validateAdapters(); err != nil {
+		return err
+	}
+	if err := c.validateAdmins(); err != nil {
 		return err
 	}
 	if err := c.validatePresence(); err != nil {
