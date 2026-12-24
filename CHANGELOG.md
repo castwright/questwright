@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/castwright/questwright/compare/v0.24.1...v0.25.0) (2026-12-24)
+
+
+### Features
+
+* **login:** remove an account's password on the web ([9f284f6](https://github.com/castwright/questwright/commit/9f284f670f8a36084de50b765572169cb8c72882))
+
 ## [0.24.1](https://github.com/castwright/questwright/compare/v0.24.0...v0.24.1) (2026-12-24)
 
 
