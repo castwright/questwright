@@ -82,6 +82,14 @@ jobs:
             head=$now
           done
           echo "Release PR head: $head"
+          # On a rerun the last try's runs are on this same commit, so note the newest of each
+          # workflow first: only one that comes after it is ours.
+          newest() {
+            gh run list -R "$GITHUB_REPOSITORY" --workflow "$1" --event workflow_dispatch \
+              --commit "$head" --limit 1 --json databaseId --jq '.[0].databaseId // 0'
+          }
+          declare -A before
+          for wf in ci.yml commit-checks.yml; do before[$wf]=$(newest "$wf"); done
           gh workflow run ci.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH"
           gh workflow run commit-checks.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH" -f title="$(jq -r .title <<<"$pr")"
           echo "number=$(jq -r .number <<<"$pr")" >> "$GITHUB_OUTPUT"
@@ -110,9 +118,9 @@ jobs:
           for wf in ci.yml commit-checks.yml; do
             id=
             for _ in $(seq 1 30); do
-              id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" --event workflow_dispatch \
-                --commit "$head" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-              [[ -n "$id" ]] && break
+              id=$(newest "$wf")
+              (( id > before[$wf] )) && break
+              id=
               sleep 5
             done
             [[ -n "$id" ]] || { echo "$wf never started on $head (the branch is now at $(tip))"; exit 1; }

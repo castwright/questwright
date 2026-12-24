@@ -342,6 +342,24 @@ func (b *tab) makeHero(viewer string) {
 	b.sees("hero", "Level 0")
 }
 
+// startChrome starts a Chrome with a throwaway profile. A busy CI machine can take
+// longer to start one than chromedp waits, so it gets a second try.
+func startChrome(t *testing.T) context.Context {
+	t.Helper()
+	var err error
+	for range 2 {
+		chrome, stop := chromedp.NewContext(context.Background())
+		if err = chromedp.Do(chrome); err == nil {
+			t.Cleanup(stop)
+			return chrome
+		}
+		stop()
+		t.Logf("start Chrome: %v", err)
+	}
+	t.Fatalf("start Chrome (these tests need Chrome or Chromium installed): %v", err)
+	return nil
+}
+
 func TestBrowser(t *testing.T) {
 	cases := []struct {
 		name, viewer string
@@ -365,12 +383,8 @@ func TestBrowser(t *testing.T) {
 		worlds[i] = newPlayWorld(t, c.viewer)
 	}
 
-	// One Chrome with a throwaway profile; every case gets its own cookies.
-	chrome, stop := chromedp.NewContext(context.Background())
-	t.Cleanup(stop)
-	if err := chromedp.Do(chrome); err != nil {
-		t.Fatalf("start Chrome (these tests need Chrome or Chromium installed): %v", err)
-	}
+	// One Chrome; every case gets its own cookies.
+	chrome := startChrome(t)
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -382,8 +396,7 @@ func TestBrowser(t *testing.T) {
 // With nobody to use them, How to play doesn't list the admin commands.
 func TestBrowserHelpWithoutAdmins(t *testing.T) {
 	pw := newPlayWorld(t, "Bob", func(c *Config) { c.Worlds[0].Admins = nil })
-	chrome, stop := chromedp.NewContext(context.Background())
-	t.Cleanup(stop)
+	chrome := startChrome(t)
 	b := openTab(chrome, t, pw)
 	b.click("more", "How to play")
 	b.sees("page-body", game.Affixes()[0].Cmd) // the last section before them
