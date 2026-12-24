@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.19.0](https://github.com/castwright/questwright/compare/v0.18.1...v0.19.0) (2026-12-24)
+
+
+### Features
+
+* **publicapi:** add a versioned, read-only API across worlds ([173e97e](https://github.com/castwright/questwright/commit/173e97e75b774d266294de028832cbbca87cf4c7))
+* **publicapi:** versioned read-only API at /api/v1/ ([6dba7ba](https://github.com/castwright/questwright/commit/6dba7ba0f242c8ad3d9074453b1296c8502db91b))
+* **server:** serve the public API at /api/v1/ when http.public_api is on ([06bbebf](https://github.com/castwright/questwright/commit/06bbebfea37c4d1ab2048a82b0b6875a60658e02))
+
 ## [0.18.1](https://github.com/castwright/questwright/compare/v0.18.0...v0.18.1) (2026-12-23)
 
 
