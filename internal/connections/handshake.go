@@ -68,26 +68,35 @@ func (h *Handshake) cookie(value string, maxAge int) *http.Cookie {
 
 // Begin sends the browser to p to grant scopes. purpose comes back from Open.
 func (h *Handshake) Begin(w http.ResponseWriter, r *http.Request, p Provider, scopes []string, purpose any) error {
-	what, err := json.Marshal(purpose)
+	to, err := h.Start(w, p, scopes, purpose)
 	if err != nil {
 		return err
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+	return nil
+}
+
+// Start is Begin for a page that links to p instead. It returns the address.
+func (h *Handshake) Start(w http.ResponseWriter, p Provider, scopes []string, purpose any) (string, error) {
+	what, err := json.Marshal(purpose)
+	if err != nil {
+		return "", err
 	}
 	st := handshakeState{State: randomString(), Verifier: oauth2.GenerateVerifier(), Expires: h.now().Add(handshakeTTL), For: what}
 	plain, err := json.Marshal(st)
 	if err != nil {
-		return err
+		return "", err
 	}
 	aead, err := newAEAD(h.Key)
 	if err != nil {
-		return err
+		return "", err
 	}
 	http.SetCookie(w, h.cookie(seal(aead, plain, []byte(h.Label)), int(handshakeTTL.Seconds())))
 	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(st.Verifier)}
 	for k, v := range p.Endpoint.AuthParams {
 		opts = append(opts, oauth2.SetAuthURLParam(k, v))
 	}
-	http.Redirect(w, r, p.config(h.redirectURL(), scopes).AuthCodeURL(st.State, opts...), http.StatusSeeOther)
-	return nil
+	return p.config(h.redirectURL(), scopes).AuthCodeURL(st.State, opts...), nil
 }
 
 // Returned is a browser back from the platform with a code.
@@ -134,6 +143,15 @@ func (b *Returned) Grant(ctx context.Context, p Provider) (Token, error) {
 		return Token{}, err
 	}
 	return fromOAuth2(tok, scopesOf(tok)), nil
+}
+
+// Refreshed is t, or a new token for the same grant if t has run out.
+func (p Provider) Refreshed(ctx context.Context, t Token) (Token, error) {
+	tok, err := p.config("", nil).TokenSource(ctx, t.OAuth2()).Token()
+	if err != nil {
+		return Token{}, err
+	}
+	return fromOAuth2(tok, t.Scopes), nil
 }
 
 // Revoke asks the platform to forget a grant. typ is the adapter type. On YouTube

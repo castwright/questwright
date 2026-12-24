@@ -18,6 +18,10 @@ var studioPlatforms = []string{"twitch", "youtube", "kick"}
 func (s *Server) setupStudio(ctx context.Context) error {
 	nc := s.cfg.Network
 	if !nc.on() {
+		// Someone may have been half way in or out when it was last on.
+		if err := studio.Settle(ctx, studio.Config{Net: studioNet{s}, Store: s.base, Log: s.log.With("component", "studio")}); err != nil {
+			s.log.Error("couldn't finish what /studio was in the middle of; trying again at the next start", "err", err)
+		}
 		return nil
 	}
 	if err := s.ensureShared(ctx, nc.SharedWorld); err != nil {
@@ -121,7 +125,31 @@ func (n studioNet) MoveChannel(ctx context.Context, world string, c studio.Chann
 }
 
 func (n studioNet) Unbind(ctx context.Context, c studio.Channel) error {
-	return n.Server.Unbind(ctx, c.World, c.Adapter, c.Name)
+	return unlessGone(n.Server.Unbind(ctx, c.World, c.Adapter, c.Name))
+}
+
+func (n studioNet) RemoveWorld(ctx context.Context, id string) error {
+	return unlessGone(n.Server.RemoveWorld(ctx, id))
+}
+
+func (n studioNet) RemoveIfEmpty(ctx context.Context, id string) error {
+	empty := false
+	if err := n.inTurn(ctx, func() error {
+		empty = slices.ContainsFunc(n.stored, func(o WorldSpec) bool { return o.ID == id && o.Founder != "" && len(o.Channels) == 0 })
+		return nil
+	}); err != nil || !empty {
+		return err
+	}
+	return n.RemoveWorld(ctx, id)
+}
+
+// unlessGone is err, unless it says there was nothing to take away. What's in the
+// config now isn't what the studio made, whatever it's called.
+func unlessGone(err error) error {
+	if errors.Is(err, ErrConfigWorld) || errors.Is(err, ErrNoWorld) || errors.Is(err, ErrNotBound) {
+		return nil
+	}
+	return err
 }
 
 func (n studioNet) PutGrant(ctx context.Context, adapter, name string, t connections.Token) error {
@@ -137,13 +165,9 @@ func (n studioNet) DeleteGrant(ctx context.Context, adapter, name string) error 
 }
 
 func (n studioNet) Grant(ctx context.Context, adapter, name string) (connections.Token, error) {
-	ts, err := n.grant(ctx, adapter, connections.ChannelKey(adapter, name))
-	if err != nil {
-		return connections.Token{}, err
+	if n.vault == nil {
+		return connections.Token{}, nil
 	}
-	t, err := ts.Token()
-	if err != nil {
-		return connections.Token{}, err
-	}
-	return connections.Token{AccessToken: t.AccessToken}, nil
+	t, _, err := n.vault.Get(ctx, connections.ChannelKey(adapter, name))
+	return t, err
 }

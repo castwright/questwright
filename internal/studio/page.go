@@ -59,6 +59,10 @@ func (s *Service) render(w http.ResponseWriter, status int, t *template.Template
 	}
 }
 
+var onwardPage = page("onward", `connect`, `<h1>Over to {{title .Platform}}</h1>
+<p>Sign in there with the account you stream on, and allow what it asks. You'll come straight back here.</p>
+<p><a class="btn" href="{{.URL}}">Continue to {{title .Platform}}</a><a class="btn" href="/studio">Never mind</a></p>`)
+
 var leftPage = page("left", `you've left`, `<h1>{{if .Gone}}{{range $i, $c := .Gone}}{{if $i}}, {{end}}{{.Title}}{{end}} {{if eq (len .Gone) 1}}is{{else}}are{{end}} out{{else}}That world is gone{{end}}</h1>
 {{if .Gone}}<p>We've stopped playing there and deleted the access you gave us.</p>{{end}}
 <p>Heroes stay on the server. Come back and they'll be where they were.</p>

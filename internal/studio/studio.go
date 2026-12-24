@@ -2,7 +2,7 @@
 // editing a config file.
 //
 //	GET  /studio               what you have here, and the forms to change it
-//	POST /studio/connect       → the platform, to grant access to a channel
+//	POST /studio/connect       a link to the platform, to grant access to a channel
 //	GET  /studio/callback      ← the platform; the channel starts playing
 //	POST /studio/leave         take a channel out
 //	POST /studio/world         change your own world's settings
@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -81,17 +80,20 @@ type Network interface {
 
 	Worlds() []World
 	Channel(adapter, name string) (Channel, bool)
-	AddWorld(ctx context.Context, w World) error // ErrWorldTaken if the ID is
-	RemoveWorld(ctx context.Context, id string) error
+	AddWorld(ctx context.Context, w World) error      // ErrWorldTaken if the ID is
+	RemoveWorld(ctx context.Context, id string) error // nil if it's gone already, or the config's
+	// RemoveIfEmpty removes a world that was made for someone and has no channels,
+	// even if it isn't running.
+	RemoveIfEmpty(ctx context.Context, id string) error
 	SetWorldRules(ctx context.Context, id string, alwaysLive, strict bool) error
 	PastWorld(ctx context.Context, founder string) (id string, err error)
 	// MoveChannel binds c in world and unbinds it from wherever it was, along
 	// with was, all in one step.
 	MoveChannel(ctx context.Context, world string, c Channel, was ...Channel) error
-	Unbind(ctx context.Context, c Channel) error
+	Unbind(ctx context.Context, c Channel) error // from c.World, and nil if it isn't there
 
 	PutGrant(ctx context.Context, adapter, name string, t connections.Token) error
-	Grant(ctx context.Context, adapter, name string) (connections.Token, error) // refreshed if need be
+	Grant(ctx context.Context, adapter, name string) (connections.Token, error) // as it's stored: it may have run out
 	DeleteGrant(ctx context.Context, adapter, name string) error
 
 	NewStreamToken(ctx context.Context, world, acct string) (string, error)
@@ -128,12 +130,13 @@ type Config struct {
 type Service struct {
 	c      Config
 	sealer *connections.Sealer
-	csp    string
 
 	turn chan struct{} // held by the one change being made
 	st   state         // only touch it in a turn
 
-	signups, admins ratelimit.ByAddress
+	signups, returns, admins ratelimit.ByAddress
+
+	cancels cancels
 }
 
 const (
@@ -142,6 +145,7 @@ const (
 	maxForm    = 8 << 10
 
 	exchangeTimeout = 20 * time.Second // the platform's part of coming back
+	revokeTimeout   = 10 * time.Second // and of leaving
 	changeTimeout   = time.Minute      // ours
 )
 
@@ -160,8 +164,8 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	}
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
 	s := &Service{
-		c: c, sealer: sealer, csp: contentPolicy(c.Platforms), turn: make(chan struct{}, 1),
-		signups: ratelimit.ByAddress{Max: signupRate}, admins: ratelimit.ByAddress{Max: adminRate},
+		c: c, sealer: sealer, turn: make(chan struct{}, 1),
+		signups: ratelimit.ByAddress{Max: signupRate}, returns: ratelimit.ByAddress{Max: signupRate}, admins: ratelimit.ByAddress{Max: adminRate},
 	}
 	if err := s.load(ctx); err != nil {
 		return nil, err
@@ -172,19 +176,24 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	return s, nil
 }
 
-// contentPolicy lets a page have its own stylesheet and forms, and nothing else.
-// Chrome holds a form's redirect to form-action too, so the platforms are in it.
-func contentPolicy(ps []Platform) string {
-	forms := []string{"'self'"}
-	for _, p := range ps {
-		if u, err := url.Parse(p.Provider.Endpoint.AuthURL); err == nil {
-			if origin := u.Scheme + "://" + u.Host; !slices.Contains(forms, origin) {
-				forms = append(forms, origin)
-			}
-		}
+// Settle finishes, or undoes, whatever the last run was in the middle of, for a
+// server that isn't serving the studio. It only needs c's Net, Store and Log.
+func Settle(ctx context.Context, c Config) error {
+	if c.Now == nil {
+		c.Now = time.Now
 	}
-	return "default-src 'none'; style-src '" + styleHash + "'; form-action " + strings.Join(forms, " ") + "; base-uri 'none'; frame-ancestors 'none'"
+	s := &Service{c: c}
+	if err := s.load(ctx); err != nil {
+		return err
+	}
+	return s.settle(ctx)
 }
+
+// contentPolicy lets a page have its own stylesheet and forms, and nothing else.
+// Chrome holds a form to form-action through every redirect, and a platform can
+// send someone through a login page on any host. So no form here ends up at one:
+// connecting goes through a page with a link.
+var contentPolicy = "default-src 'none'; style-src '" + styleHash + "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 // Handler serves the routes in the package doc.
 func (s *Service) Handler() http.Handler {
@@ -209,7 +218,7 @@ func (s *Service) Handler() http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", s.csp)
+		h.Set("Content-Security-Policy", contentPolicy)
 		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 		mux.ServeHTTP(w, r)
 	})
@@ -391,7 +400,12 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, sess login.Ses
 			return err
 		}
 	}
-	return s.handshake().Begin(w, r, p.Provider, p.Provider.Endpoint.ChannelScopes, why)
+	to, err := s.handshake().Start(w, p.Provider, p.Provider.Endpoint.ChannelScopes, why)
+	if err != nil {
+		return err
+	}
+	s.render(w, http.StatusOK, onwardPage, map[string]string{"Platform": p.Type, "URL": to})
+	return nil
 }
 
 func linkFirst(typ string) *problem {
@@ -405,6 +419,11 @@ func linkFirst(typ string) *problem {
 }
 
 func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
+	// The cookie's good for one try, but only a browser that plays along drops it.
+	if err := s.limited(w, r, &s.returns); err != nil {
+		s.fail(w, err)
+		return
+	}
 	var why purpose
 	back, err := s.handshake().Open(w, r, &why)
 	var declined *connections.Declined
@@ -431,6 +450,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), exchangeTimeout)
 	defer cancel()
+	asked := s.cancels.now()
 	grant, err := back.Grant(ctx, p.Provider)
 	if err != nil {
 		s.c.Log.Warn("studio: code exchange failed", "platform", p.Type, "err", err)
@@ -448,7 +468,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if c.Title == "" {
 		c.Title = c.Name
 	}
-	if err := s.enroll(r.Context(), why, c, grant); err != nil {
+	if err := s.enroll(r.Context(), why, c, grant, asked); err != nil {
 		s.discard(r.Context(), p, c.ident(), grant)
 		s.fail(w, err)
 		return
@@ -483,9 +503,13 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) b
 	if t.AccessToken == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
 	defer cancel()
-	if err := connections.Revoke(ctx, s.c.Client, p.Type, p.Provider, t); err != nil {
+	t, err := p.Provider.Refreshed(ctx, t) // Twitch won't take back a token that's run out
+	if err == nil {
+		err = connections.Revoke(ctx, s.c.Client, p.Type, p.Provider, t)
+	}
+	if err != nil {
 		s.c.Log.Warn("studio: couldn't revoke a grant on the platform", "platform", p.Type, "err", err)
 		return false
 	}
@@ -494,7 +518,7 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token) b
 
 func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var gone []Channel
-	var revoked bool
+	var grants []withdrawn
 	err := s.inTurn(r.Context(), func(ctx context.Context) error {
 		h := s.holds(ctx, sess.Account)
 		i := slices.IndexFunc(h.channels, func(c Channel) bool {
@@ -505,19 +529,19 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 		}
 		gone = h.channels[i : i+1]
 		var err error
-		revoked, err = s.takeOut(ctx, sess.Account, h.channels[i].World, gone, false)
+		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, gone, false)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.left(w, gone, revoked)
+	s.left(w, gone, s.cancel(r.Context(), grants))
 	return nil
 }
 
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var gone []Channel
-	var revoked bool
+	var grants []withdrawn
 	err := s.inTurn(r.Context(), func(ctx context.Context) error {
 		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
 		if !ok {
@@ -525,13 +549,13 @@ func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login
 		}
 		gone = world.Channels
 		var err error
-		revoked, err = s.takeOut(ctx, sess.Account, world.ID, gone, true)
+		grants, err = s.takeOut(ctx, sess.Account, world.ID, gone, true)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.left(w, gone, revoked)
+	s.left(w, gone, s.cancel(r.Context(), grants))
 	return nil
 }
 

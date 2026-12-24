@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/connections"
@@ -34,6 +36,7 @@ type platforms struct {
 	down    bool     // revoking fails
 	person  string   // whoever's at the keyboard on the platform's own sign-in page
 	slow    func()   // run while a code is being traded, if set
+	stuck   func()   // and before answering a revoke
 }
 
 func newPlatforms(t *testing.T) *platforms {
@@ -69,6 +72,12 @@ func newPlatforms(t *testing.T) *platforms {
 		})
 	})
 	mux.HandleFunc("POST /{platform}/revoke", func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		stuck := p.stuck
+		p.mu.Unlock()
+		if stuck != nil {
+			stuck()
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.down {
@@ -279,8 +288,15 @@ func (b *browser) post(path string, form ...string) reply {
 	return b.do(req)
 }
 
+var onward = regexp.MustCompile(`<a class="btn" href="([^"]+/authorize[^"]+)"`)
+
+// stateOf is the state on the way to a platform, by redirect or by link.
 func stateOf(p reply) string {
-	u, _ := url.Parse(p.location)
+	at := p.location
+	if m := onward.FindStringSubmatch(p.body); m != nil {
+		at = html.UnescapeString(m[1])
+	}
+	u, _ := url.Parse(at)
 	return u.Query().Get("state")
 }
 
@@ -308,7 +324,7 @@ func (b *browser) account() string {
 func (b *browser) connect(platform, who, world, code string) reply {
 	b.t.Helper()
 	p := b.post("/studio/connect", "platform", platform, "world", world, "invite", code)
-	if p.code != http.StatusSeeOther {
+	if p.code != http.StatusOK {
 		return p
 	}
 	return b.get("/studio/callback?code=" + url.QueryEscape(who) + "&state=" + stateOf(p))
@@ -324,8 +340,8 @@ func (b *browser) mustConnect(platform, who, world, code string) *browser {
 
 var tags = regexp.MustCompile(`(?s)<style>.*?</style>|<[^>]*>`)
 
-func text(html string) string {
-	return strings.Join(strings.Fields(tags.ReplaceAllString(html, " ")), " ")
+func text(page string) string {
+	return strings.Join(strings.Fields(tags.ReplaceAllString(page, " ")), " ")
 }
 
 var onceCode = regexp.MustCompile(`<div class="once"><code>([^<]+)</code>`)
@@ -1031,5 +1047,145 @@ func TestStudioRestart(t *testing.T) {
 	r.consistent("restarted")
 	if code, _, _ := getOverlay(t, r.web, "everyone", token); code != http.StatusOK {
 		t.Errorf("bob's token = %d", code)
+	}
+}
+
+// The server dies while removing a streamer's world, and by the time it's back
+// the config has a world, or a channel, by that name. The change still finishes,
+// and nobody else waits on it.
+func TestStudioChangeMeetsTheConfig(t *testing.T) {
+	for name, form := range map[string][]string{
+		"/studio/world/remove": {"world", "ann"},
+		"/studio/leave":        {"platform", "twitch", "channel", "ann"},
+	} {
+		for _, takes := range []string{"world", "channel", "adapter"} {
+			t.Run(name+" "+takes, func(t *testing.T) {
+				clash := false
+				r := newStudio(t, func(c *Config) {
+					if !clash {
+						return
+					}
+					switch takes {
+					case "world":
+						c.Worlds = append(c.Worlds, WorldConfig{ID: "ann", Ruleset: "stream"})
+					case "channel":
+						c.Worlds[0].Channels = append(c.Worlds[0].Channels, ChannelBinding{Network: "tw", Channel: "ann"})
+					case "adapter":
+						c.Adapters = slices.DeleteFunc(c.Adapters, func(a AdapterConfig) bool { return a.Name == "tw" })
+						c.Worlds[0].Channels = c.Worlds[0].Channels[:1]
+					}
+				})
+				ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", r.invite())
+				r.st.set(2, true)
+				if p := ann.post(name, form...); p.code != http.StatusInternalServerError {
+					t.Fatalf("with the store gone = %d", p.code)
+				}
+				r.st.set(0, false)
+				clash = true
+				r.restart()
+				if left := r.pendingOps(); len(left) > 0 {
+					t.Errorf("never finished: %v", left)
+				}
+				r.invite() // fails the test if it can't
+				// Nothing of the old world is waiting for the config to change back.
+				clash = false
+				r.restart()
+				if r.worldOf("tw", "ann") != "" {
+					t.Error("the channel came back")
+				}
+				r.consistent("the config changed back")
+			})
+		}
+	}
+}
+
+// A platform that takes its time holds up whoever's leaving, and nobody else.
+func TestStudioSlowPlatformHoldsUpNobodyElse(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann, bob := r.browser().signIn("youtube", "UCannieannieannieanniean AnnTube"), r.browser().signIn("twitch", "2 Bob")
+	ann.mustConnect("youtube", "UCannieannieannieanniean AnnTube", "shared", "")
+	asked, answer := make(chan struct{}), make(chan struct{})
+	r.at.set(func() { r.at.stuck = func() { close(asked); <-answer } })
+	left := make(chan reply)
+	go func() {
+		left <- ann.post("/studio/leave", "platform", "youtube", "channel", "UCannieannieannieanniean")
+	}()
+	<-asked
+	done := make(chan reply)
+	go func() { done <- bob.connect("twitch", "2 Bob", "shared", "") }()
+	select {
+	case p := <-done:
+		if p.code != http.StatusSeeOther {
+			t.Errorf("bob = %d %s", p.code, text(p.body))
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("bob's waiting on ann's platform")
+	}
+	// Google cancels everything ann granted, so a new grant now would go too.
+	again := r.browser().signIn("youtube", "UCannieannieannieanniean AnnTube")
+	if p := again.connect("youtube", "UCannieannieannieanniean AnnTube", "shared", ""); p.code != http.StatusConflict {
+		t.Errorf("connecting while the old grant's being cancelled = %d %s", p.code, text(p.body))
+	}
+	r.consistent("while leaving")
+	r.at.set(func() { r.at.stuck = nil })
+	// This one's grant is issued before the cancelling ends, and it's back after.
+	r.at.set(func() { r.at.slow = func() { r.at.set(func() { r.at.slow = nil }); close(answer); <-left } })
+	if p := again.connect("youtube", "UCannieannieannieanniean AnnTube", "shared", ""); p.code != http.StatusConflict {
+		t.Errorf("connecting across the end of it = %d %s", p.code, text(p.body))
+	}
+	again.mustConnect("youtube", "UCannieannieannieanniean AnnTube", "shared", "")
+	r.consistent("back")
+}
+
+// One trip to the platform is one code, however often the way back is replayed.
+func TestStudioCallbackIsLimited(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	b := r.browser().signIn("twitch", "1 Ann")
+	p := b.post("/studio/connect", "platform", "twitch", "world", "shared")
+	var cookies []string
+	for _, c := range (&http.Response{Header: p.header}).Cookies() {
+		cookies = append(cookies, c.Name+"="+c.Value)
+	}
+	before := r.at.issued
+	var last reply
+	for range 50 {
+		req, _ := http.NewRequest(http.MethodGet, r.web.URL+"/studio/callback?code=junk&state="+url.QueryEscape(stateOf(p)), nil)
+		req.Header.Set("Cookie", strings.Join(cookies, "; "))
+		last = b.do(req)
+	}
+	if last.code != http.StatusTooManyRequests {
+		t.Errorf("the fiftieth = %d", last.code)
+	}
+	if n := r.at.issued - before; n > 20 { // the library asks twice when it's refused
+		t.Errorf("%d requests to the platform", n)
+	}
+}
+
+// Turning enrollment off after a crash still finishes what was going on.
+func TestStudioFinishesWithEnrollmentOff(t *testing.T) {
+	for at := 1; ; at++ {
+		off := false
+		r := newStudio(t, func(c *Config) {
+			if off {
+				c.Network.Enrollment = "off"
+			}
+		})
+		ann, code := r.browser().signIn("twitch", "1 Ann"), r.invite()
+		r.st.set(at, true)
+		ann.connect("twitch", "1 Ann", "own", code)
+		if r.st.count() < at {
+			return
+		}
+		r.st.set(0, false)
+		off = true
+		r.restart()
+		when := fmt.Sprintf("write %d failed, then off", at)
+		r.consistent(when)
+		if blob, _ := r.base.GetStr(t.Context(), "studio:state"); strings.Contains(blob, `"open"`) {
+			t.Errorf("%s: still open: %s", when, blob)
+		}
+		if p := ann.get("/studio"); p.code != http.StatusNotFound {
+			t.Errorf("%s: /studio = %d", when, p.code)
+		}
 	}
 }

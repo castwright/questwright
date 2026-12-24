@@ -390,7 +390,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, account.ErrLinkedElsewhere):
 		s.message(w, http.StatusConflict, "Already someone else's",
-			"That "+st.Platform+" account is linked to another questwright account. Sign in with it and unlink it there first.")
+			"That "+st.Platform+" account is linked to another questwright account. If that one's yours, sign out and sign in with it instead.")
 		return
 	case err != nil:
 		s.message(w, http.StatusInternalServerError, "Something broke", "Linking failed. Try again.")

@@ -3,7 +3,8 @@
 package server
 
 import (
-	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -13,12 +14,24 @@ import (
 // the only thing that holds a form's redirects to the page's
 // Content-Security-Policy.
 func TestBrowserStudio(t *testing.T) {
-	r := newStudio(t)
-	chrome, stop := chromedp.NewContext(context.Background())
-	t.Cleanup(stop)
-	if err := chromedp.Do(chrome); err != nil {
-		t.Fatalf("start Chrome (these tests need Chrome or Chromium installed): %v", err)
-	}
+	// Twitch may send someone who's signed out through a login page on another
+	// host, and the pages can't know which.
+	var platform string
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		http.Redirect(w, q, platform+"/twitch/authorize?"+q.URL.RawQuery, http.StatusFound)
+	}))
+	defer elsewhere.Close()
+	authorize := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		http.Redirect(w, q, elsewhere.URL+"/?"+q.URL.RawQuery, http.StatusFound)
+	}))
+	defer authorize.Close()
+	r := newStudio(t, func(c *Config) {
+		p := c.Connections.Providers["twitch"]
+		p.AuthURL = authorize.URL + "/authorize"
+		c.Connections.Providers["twitch"] = p
+	})
+	platform = r.at.URL
+	chrome := startChrome(t)
 	b := openTab(chrome, t, &playWorld{web: r.web})
 	b.phone()
 	open := func(path string) {
@@ -55,6 +68,8 @@ func TestBrowserStudio(t *testing.T) {
 	b.must(`document.querySelector('[name=invite]').value = '` + code + `'`)
 	b.must(`(document.querySelector('[value=own]').checked = true, '')`)
 	press("Connect your Twitch channel")
+	says("Over to Twitch")
+	press("Continue to Twitch")
 	says("Your world: ann")
 	b.must(`(document.querySelector('[name=strict]').checked = true, '')`)
 	press("Save")

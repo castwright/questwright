@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/login"
@@ -137,7 +138,7 @@ func (s *Service) finish(ctx context.Context, o op) (done bool, err error) {
 		}
 		return true, s.save(ctx, next)
 	}
-	if w, ok := s.world(o.World); ok && o.NewWorld && w.Founder == o.Channel.ident() { // not one whose ID we wanted
+	if o.NewWorld {
 		if err := s.tidy(ctx, o.World, o.Account); err != nil {
 			return false, err
 		}
@@ -149,16 +150,15 @@ func (s *Service) finish(ctx context.Context, o op) (done bool, err error) {
 }
 
 func (s *Service) finishLeaving(ctx context.Context, o op) error {
-	if _, ok := s.world(o.World); ok && o.Drop {
+	if o.Drop {
 		if err := s.c.Net.RemoveWorld(ctx, o.World); err != nil {
 			return err
 		}
 	}
 	for _, c := range o.Gone {
-		if at, ok := s.c.Net.Channel(c.Adapter, c.Name); ok && at.ID == c.ID && at.World == o.World {
-			if err := s.c.Net.Unbind(ctx, at); err != nil {
-				return err
-			}
+		c.World = o.World
+		if err := s.c.Net.Unbind(ctx, c); err != nil {
+			return err
 		}
 		if err := s.dropGrant(ctx, c); err != nil {
 			return err
@@ -167,9 +167,11 @@ func (s *Service) finishLeaving(ctx context.Context, o op) error {
 	return s.tidy(ctx, o.World, o.Account)
 }
 
-// dropGrant forgets a channel's grant unless the channel is playing.
+// dropGrant forgets a channel's grant unless the channel is playing for a
+// streamer. If the config has taken it over since, that's no reason to go on using
+// access they gave us: the operator can connect it.
 func (s *Service) dropGrant(ctx context.Context, c Channel) error {
-	if _, bound := s.c.Net.Channel(c.Adapter, c.Name); bound {
+	if at, bound := s.c.Net.Channel(c.Adapter, c.Name); bound && !at.FromConfig {
 		return nil
 	}
 	return s.c.Net.DeleteGrant(ctx, c.Adapter, c.Name)
@@ -178,12 +180,11 @@ func (s *Service) dropGrant(ctx context.Context, c Channel) error {
 // tidy cleans up a world acct just left: one made for a streamer goes with its
 // last channel, and a stream token goes with its maker's.
 func (s *Service) tidy(ctx context.Context, id, acct string) error {
-	w, ok := s.world(id)
-	if !ok || w.FromConfig {
-		return nil
+	if err := s.c.Net.RemoveIfEmpty(ctx, id); err != nil {
+		return err
 	}
-	if w.Founder != "" && len(w.Channels) == 0 {
-		return s.c.Net.RemoveWorld(ctx, id)
+	if w, ok := s.world(id); !ok || w.FromConfig {
+		return nil
 	}
 	if !s.holds(ctx, acct).in(id) {
 		return s.c.Net.DeleteStreamToken(ctx, id, acct)
@@ -207,8 +208,14 @@ var (
 
 // enroll makes c play for the account in why. c and grant are the platform's
 // word: this is where the account has to match it.
-func (s *Service) enroll(ctx context.Context, why purpose, c Channel, grant connections.Token) error {
+// asked is when the grant was asked for, by s.cancels.
+func (s *Service) enroll(ctx context.Context, why purpose, c Channel, grant connections.Token, asked int) error {
+	var evicted []withdrawn
+	defer func() { s.cancel(ctx, evicted) }()
 	return s.inTurn(ctx, func(ctx context.Context) error {
+		if c.Platform == "youtube" && s.cancels.since(c.ident(), asked) {
+			return &problem{status: http.StatusConflict, title: "Google's still cancelling the old one", detail: "You've only just taken this channel out. Give it a minute and connect it again."}
+		}
 		// The account that holds the channel's identity runs the channel, so it has
 		// to be this one. Otherwise they'd connect it for somebody else.
 		if s.c.Net.Holder(ctx, c.ident()) != why.Account {
@@ -243,7 +250,8 @@ func (s *Service) enroll(ctx context.Context, why purpose, c Channel, grant conn
 			}
 			// Names get given up and taken by someone else. The platform says this
 			// one is c's now, so whoever had it can't be playing there.
-			if _, err := s.takeOut(ctx, s.c.Net.Holder(ctx, at.ident()), at.World, []Channel{at}, false); err != nil {
+			var err error
+			if evicted, err = s.takeOut(ctx, s.c.Net.Holder(ctx, at.ident()), at.World, []Channel{at}, false); err != nil {
 				return err
 			}
 		}
@@ -361,25 +369,87 @@ func (s *Service) place(ctx context.Context, o op, grant connections.Token) erro
 }
 
 // takeOut unbinds channels from a world, which goes too if drop is set, and
-// forgets their grants. revoked is whether every platform took its grant back.
-func (s *Service) takeOut(ctx context.Context, acct, world string, cs []Channel, drop bool) (revoked bool, err error) {
-	grants := make([]connections.Token, len(cs))
+// forgets their grants. The caller has to pass what it returns to cancel once its
+// turn is over: that's up to the platforms, and nobody else should wait for them.
+func (s *Service) takeOut(ctx context.Context, acct, world string, cs []Channel, drop bool) ([]withdrawn, error) {
+	out := make([]withdrawn, len(cs))
 	for i, c := range cs {
-		if grants[i], err = s.c.Net.Grant(ctx, c.Adapter, c.Name); err != nil {
-			s.c.Log.Info("studio: no working grant to revoke", "platform", c.Platform, "channel", c.Name, "err", err)
+		t, err := s.c.Net.Grant(ctx, c.Adapter, c.Name)
+		if err != nil {
+			s.c.Log.Info("studio: no readable grant to revoke", "platform", c.Platform, "channel", c.Name, "err", err)
 		}
+		out[i] = withdrawn{c, t}
 	}
 	o := op{Kind: leaving, Account: acct, World: world, Gone: cs, Drop: drop}
 	if err := s.begin(ctx, o); err != nil {
-		return false, err
+		return nil, err
 	}
 	if _, err := s.finish(ctx, o); err != nil {
-		return false, err
+		return nil, err
 	}
-	revoked = true
-	for i, c := range cs {
-		p, _ := s.platform(c.Platform)
-		revoked = s.revoke(ctx, p, grants[i]) && revoked
+	for _, w := range out {
+		s.cancels.begin(w.ident())
 	}
-	return revoked, nil
+	return out, nil
+}
+
+// withdrawn is a channel that's out, and the grant it had.
+type withdrawn struct {
+	Channel
+	grant connections.Token
+}
+
+// cancel has the platforms take grants back, and reports whether they all did.
+// Nothing depends on it.
+func (s *Service) cancel(ctx context.Context, ws []withdrawn) bool {
+	all := true
+	for _, w := range ws {
+		p, ok := s.platform(w.Platform)
+		all = ok && s.revoke(ctx, p, w.grant) && all
+		s.cancels.end(w.ident())
+	}
+	return all
+}
+
+// cancels knows whose grants are being taken back. Google takes back everything
+// someone granted us at once, so a new grant that's issued before that's over goes
+// with the old.
+type cancels struct {
+	mu    sync.Mutex
+	clock int            // counts the ones that have ended
+	open  map[string]int // identity → how many are going on
+	ended map[string]int // identity → the clock when its last one ended
+}
+
+func (c *cancels) begin(ident string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.open == nil {
+		c.open, c.ended = map[string]int{}, map[string]int{}
+	}
+	c.open[ident]++
+}
+
+func (c *cancels) end(ident string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.clock++
+	c.ended[ident] = c.clock
+	if c.open[ident]--; c.open[ident] == 0 {
+		delete(c.open, ident)
+	}
+}
+
+// now is for since.
+func (c *cancels) now() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.clock
+}
+
+// since reports whether any of ident's were going on at any point after then.
+func (c *cancels) since(ident string, then int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.open[ident] > 0 || c.ended[ident] > then
 }

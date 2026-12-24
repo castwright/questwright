@@ -96,9 +96,11 @@ channel a grant is for, and remembers the platform's own ID for that person — 
 the questwright account they used.
 
 - **Linking accounts** brings the channel along to the account that survives.
-- **`!unlink`** takes it away again. Whoever signs in with that platform account
-  gets the channel, its world and its settings. Whoever stays on the old account
-  loses all three.
+- **If that platform account is ever unlinked,** the channel goes with it, and so do
+  its world and settings. Whoever signs in with the platform account next runs them.
+  Whoever stays on the old account doesn't. There's no way to unlink a Twitch, YouTube
+  or Kick account yet, though: it takes a private message to the bot, and only Discord
+  and IRC deliver those.
 - **Nobody can take a channel over.** A channel only connects for the account its
   platform sign-in is linked to.
 - **Renames** are fine. Connecting again moves the channel to its new name. If
@@ -119,7 +121,7 @@ runs the server.
      Boss fights and quests are everybody's.
    - **A world of your own** — heroes, bosses and settings that are just your
      community's.
-3. Put in your code, if it asks, and allow access on the platform's page.
+3. Put in your code, if it asks, then continue to the platform and allow access.
 
 That's it. Type `!rpg` in your chat to check. On more than one platform? Link the
 other account from the same page and connect that too: one channel per platform.
@@ -151,8 +153,7 @@ works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
 - You see it once. Making another replaces it.
 - It can show that two chat accounts are the same person, so treat it like a
   password and keep it off screen.
-- Shared your account with someone who's since unlinked theirs? Replace the token.
-  They may still have a copy.
+- Given a copy to someone who shouldn't have it any more? Replace the token.
 
 ### Switching, renaming, leaving
 

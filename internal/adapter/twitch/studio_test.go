@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -107,7 +108,10 @@ func (h *hosted) enroll(code, invite string) *visitor {
 	_ = json.Unmarshal([]byte(me), &who)
 	v.csrf = who.CSRF
 	status, body, loc := v.post("/studio/connect", url.Values{"platform": {"twitch"}, "world": {"shared"}, "invite": {invite}})
-	if status != http.StatusSeeOther || !strings.Contains(loc, "channel%3Aread%3Asubscriptions") {
+	if m := onward.FindStringSubmatch(body); m != nil {
+		loc = html.UnescapeString(m[1])
+	}
+	if status != http.StatusOK || !strings.Contains(loc, "channel%3Aread%3Asubscriptions") {
 		h.t.Fatalf("connect = %d %s\n%s", status, loc, body)
 	}
 	if status, body, loc = v.get("/studio/callback?code=" + code + "&state=" + state(loc)); loc != "/studio?done=connected" {
@@ -115,6 +119,8 @@ func (h *hosted) enroll(code, invite string) *visitor {
 	}
 	return v
 }
+
+var onward = regexp.MustCompile(`href="([^"]+/oauth2/authorize[^"]+)"`)
 
 var copied = regexp.MustCompile(`<div class="once"><code>([^<]+)</code>`)
 

@@ -165,12 +165,15 @@ func (s *Server) RemoveWorld(ctx context.Context, id string) error {
 	err := s.inTurn(ctx, func() error {
 		t := s.topo.Load()
 		w := t.byID[id]
-		if w != nil && w.fixed {
-			return fmt.Errorf("world %s: %w", id, ErrConfigWorld)
-		}
 		next := slices.DeleteFunc(slices.Clone(s.stored), func(o WorldSpec) bool { return o.ID == id })
 		if len(next) == len(s.stored) {
+			if w != nil {
+				return fmt.Errorf("world %s: %w", id, ErrConfigWorld)
+			}
 			return fmt.Errorf("world %s: %w", id, ErrNoWorld)
+		}
+		if w != nil && w.fixed {
+			w = nil // the stored one was skipped at start, because the config has its ID
 		}
 		if err := s.saveWorlds(ctx, next); err != nil {
 			return err
@@ -327,11 +330,12 @@ func (s *Server) Unbind(ctx context.Context, world, network, channel string) err
 	c := ChannelSpec{Network: network, Channel: channel}
 	err := s.inTurn(ctx, func() error {
 		t := s.topo.Load()
-		w, err := t.changeable(world)
-		if err != nil {
+		w := t.byID[world]
+		i := slices.IndexFunc(s.stored, func(o WorldSpec) bool { return o.ID == world })
+		if i < 0 {
+			_, err := t.changeable(world)
 			return err
 		}
-		i := slices.IndexFunc(s.stored, func(o WorldSpec) bool { return o.ID == world })
 		if !slices.ContainsFunc(s.stored[i].Channels, c.same) {
 			return fmt.Errorf("%s %s in world %s: %w", network, channel, world, ErrNotBound)
 		}
