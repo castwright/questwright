@@ -594,9 +594,8 @@ func browserHostileNames(t *testing.T, pw *playWorld, b *tab) {
 		}
 	}
 	noMarkup("the world")
-	if label := b.must(`document.getElementById('scene').getAttribute('aria-label')`); !strings.Contains(label, viewer) {
-		t.Errorf("the scene is labelled %q; want the hero's name as typed", label)
-	}
+	// The raid's scene may still be playing, and that's labelled with the boss.
+	b.until("the hero's name as typed on the scene", fmt.Sprintf(`document.getElementById('scene').getAttribute('aria-label').includes(%q)`, viewer))
 
 	// Guild names, founders and raid foes only show up in the Hall of Fame.
 	const guild, foe = "<b>guild</b>", "<b>foe</b>"
