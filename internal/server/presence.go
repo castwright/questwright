@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -50,6 +51,24 @@ func (w *World) listSink(channelKey string) presence.Sink {
 		return w.Game
 	}
 	return w.present.From("list:" + channelKey)
+}
+
+// listedIn is which chats people are in on the networks these channels are on, by
+// presence.SharedNicks.Key. The game only knows the last one it saw them in, and
+// for someone in two that's whichever list came last.
+func (w *World) listedIn(cs []worldChannel) map[string][]string {
+	out := map[string][]string{}
+	if w.present == nil {
+		return out
+	}
+	var done []string
+	for _, c := range cs {
+		if !slices.Contains(done, c.network) {
+			done = append(done, c.network)
+			maps.Copy(out, w.present.In(c.network))
+		}
+	}
+	return out
 }
 
 // leavingSink tells chat activity when a list says someone left, so having
