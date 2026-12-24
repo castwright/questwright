@@ -158,7 +158,7 @@ func (m *Manager) activate(ctx context.Context, q *quest, announce string) {
 	m.quest = q
 	m.qmu.Unlock()
 	m.saveQuest(ctx, q)
-	m.out.Say(q.Network, q.Channel, announce)
+	m.big(q.Network, q.Channel, "%s", announce)
 }
 
 // startTimeQuest launches a survive-the-timer quest.
@@ -206,8 +206,8 @@ func (m *Manager) failHuntQuest(ctx context.Context) {
 		return
 	}
 	_ = m.store.Del(ctx, questKey())
-	m.out.Say(q.Network, q.Channel, fmt.Sprintf(
-		"🌑 the hunt fails — the party slew only %d of %d foes before time ran out. they slink home empty-handed.", q.Progress, q.Target))
+	m.big(q.Network, q.Channel,
+		"🌑 the hunt fails — the party slew only %d of %d foes before time ran out. they slink home empty-handed.", q.Progress, q.Target)
 }
 
 // questKillCredit counts a monster kill toward an active hunt quest, if the
@@ -265,8 +265,8 @@ func (m *Manager) advanceMapQuest(ctx context.Context) {
 	}
 	m.saveQuest(ctx, q)
 	if reachedWaypoint {
-		m.out.Say(network, channel, fmt.Sprintf(
-			"🧭 the party reached the first waypoint and presses on toward [%d,%d].", x2, y2))
+		m.aside(network, channel,
+			"🧭 the party reached the first waypoint and presses on toward [%d,%d].", x2, y2)
 	}
 }
 
@@ -338,9 +338,9 @@ func (m *Manager) completeQuest(ctx context.Context) {
 	case "hunt":
 		headline = "the hunt is done"
 	}
-	m.out.Say(q.Network, q.Channel, fmt.Sprintf(
+	m.big(q.Network, q.Channel,
 		"🏆 %s! %s %s and return triumphant — the gods speed each of them toward their next level.",
-		headline, strings.Join(questNicks(q), ", "), q.Desc))
+		headline, strings.Join(questNicks(q), ", "), q.Desc)
 }
 
 // questViolation fails the active quest if key belongs to a quester. reason is a
@@ -365,9 +365,9 @@ func (m *Manager) questViolation(ctx context.Context, key, reason string) {
 		amt := m.pctOfTTL(ctx, k, 10, 15)
 		_, _ = m.store.HIncr(ctx, sheetKey(k), "ttl", amt)
 	}
-	m.out.Say(q.Network, q.Channel, fmt.Sprintf(
+	m.big(q.Network, q.Channel,
 		"💥 the quest is RUINED! %s %s — the gods are furious and fling the whole party (%s) backward.",
-		name, reason, strings.Join(questNicks(q), ", ")))
+		name, reason, strings.Join(questNicks(q), ", "))
 }
 
 // questNicks lists the party's display nicks in a stable order.

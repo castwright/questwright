@@ -121,6 +121,7 @@ func TestPostgresURLInTheConfigIsNotRepeated(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	cases := map[string]struct{ yaml, want string }{
+		"unknown announce":   {"store: memory\nworlds:\n  - id: a\n    announce: loud\n", "loud"},
 		"unknown ruleset":    {"store: memory\nworlds:\n  - id: a\n    ruleset: chaos\n", "chaos"},
 		"duplicate world":    {"store: memory\nworlds:\n  - id: a\n  - id: a\n", "duplicate world"},
 		"bad world id":       {"store: memory\nworlds:\n  - id: Bad_ID\n", "Bad_ID"},

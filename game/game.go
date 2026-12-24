@@ -108,7 +108,8 @@ type Manager struct {
 
 	guide string // where the full command guide is, "" when unknown
 
-	rules Ruleset // what chatting, leaving and stream events do in this world
+	rules    Ruleset  // what chatting, leaving and stream events do in this world
+	announce Announce // how much it says in chat unprompted
 
 	pub pubHook // structured events for the live API
 
@@ -193,6 +194,15 @@ func (m *Manager) SetAuthz(fn func(chat.Message) bool) { m.authz = fn }
 // SetGuide sets the link !rpg help gives for the full guide. Without one it says
 // where to look.
 func (m *Manager) SetGuide(url string) { m.guide = url }
+
+// follow is where a new hero can watch their story, for a world that doesn't tell
+// it in chat.
+func (m *Manager) follow() string {
+	if m.announce == AnnounceAll || m.guide == "" {
+		return ""
+	}
+	return " follow along → " + strings.TrimSuffix(m.guide, "#help")
+}
 
 // authorized reports whether the sender may run privileged !rpg commands.
 func (m *Manager) authorized(msg chat.Message) bool {
@@ -378,7 +388,7 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 	if _, enrolled := sheet["level"]; !enrolled {
 		m.enroll(ctx, pkey)
 		m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
-		m.out.Say(msg.Network, msg.Channel, m.rules.Welcome(msg.Nick))
+		m.out.Say(msg.Network, msg.Channel, m.rules.Welcome(msg.Nick)+m.follow())
 		return
 	}
 	m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
@@ -701,7 +711,7 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, "there's no one for the Hand of God to find.")
 			return
 		}
-		m.handOfGod(ctx, p)
+		m.handOfGodAs(ctx, p, m.answer)
 
 	case "raid":
 		// !rpg raid — summon a world boss on demand (for an event, or to test).
@@ -712,7 +722,7 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, "a world boss already stalks the realm.")
 			return
 		}
-		m.spawnWorldBoss(ctx, msg.Network, msg.Channel)
+		m.spawnRaidBoss(ctx, msg.Network, msg.Channel, 0, m.answer)
 
 	case "reset":
 		// !rpg reset <name>  — wipe one character.
@@ -1204,10 +1214,10 @@ func (m *Manager) battle(ctx context.Context, p player, level int64) {
 	if crit {
 		critStr = " a CRITICAL"
 	}
-	m.out.Say(p.network, p.channel, fmt.Sprintf("🗡️ %s [%d] challenged %s [%d] in combat and %s%s — %ds %s.",
-		p.nick, myPow, opp.nick, oppPow, verb, critStr, amt, dir))
+	m.aside(p.network, p.channel, "🗡️ %s [%d] challenged %s [%d] in combat and %s%s — %ds %s.",
+		p, myPow, opp, oppPow, verb, critStr, amt, dir)
 	if downed {
-		m.out.Say(p.network, p.channel, fmt.Sprintf("💢 %s is beaten down to 0 HP and must recover before pressing on.", p.nick))
+		m.aside(p.network, p.channel, "💢 %s is beaten down to 0 HP and must recover before pressing on.", p)
 	}
 }
 
@@ -1294,15 +1304,17 @@ func (m *Manager) dullItem(ctx context.Context, key string) (slot string, level 
 	return slot, level, true
 }
 
-func (m *Manager) handOfGod(ctx context.Context, p player) {
+func (m *Manager) handOfGod(ctx context.Context, p player) { m.handOfGodAs(ctx, p, m.drama) }
+
+func (m *Manager) handOfGodAs(ctx context.Context, p player, say voice) {
 	amt := m.pctOfTTL(ctx, p.key, 15, 30)
 	if m.roll(2) == 0 {
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -amt)
-		m.drama(p.network, p.channel, "✋ the Hand of God carries %s %ds forward!", p, amt)
+		say(p.network, p.channel, "✋ the Hand of God carries %s %ds forward!", p, amt)
 		return
 	}
 	_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", amt)
-	m.drama(p.network, p.channel, "✋ the Hand of God flings %s %ds backward!", p, amt)
+	say(p.network, p.channel, "✋ the Hand of God flings %s %ds backward!", p, amt)
 }
 
 // randomOnline picks any online player.
@@ -1335,6 +1347,12 @@ func (m *Manager) randomOpponent(key string) (player, bool) {
 // findItem rolls an item drop on level-up; equips + announces it only if it beats
 // what's in that slot (idlerpg.net behavior). It reports whether it equipped one.
 func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
+	return m.findItemAs(ctx, p, level, nil)
+}
+
+// findItemAs is findItem told in say. With nil, epics and legendaries are drama
+// and the rest is an aside.
+func (m *Manager) findItemAs(ctx context.Context, p player, level int64, say voice) bool {
 	slot := itemSlots[m.roll(len(itemSlots))]
 	found := int64(m.roll(int(level)+1) + 1) // 1..level+1
 	rIdx := int64(m.pickRarity(level))
@@ -1352,10 +1370,13 @@ func (m *Manager) findItem(ctx context.Context, p player, level int64) bool {
 	if scrap > 0 {
 		out += fmt.Sprintf(" (salvaged the old one for %dg)", scrap)
 	}
-	m.out.Say(p.network, p.channel, p.nick+out+"!")
-	if rarities[rIdx].named { // epic & legendary finds are feed-worthy; commons aren't
-		m.record(m.publicName(p) + out + "!")
+	if say == nil {
+		say = m.aside
+		if rarities[rIdx].named { // epic & legendary finds are feed-worthy; commons aren't
+			say = m.drama
+		}
 	}
+	say(p.network, p.channel, "%s%s!", p, out)
 	if rarities[rIdx].name == "legendary" {
 		m.awardFeat(ctx, p, 1<<4) // Treasure Hunter
 		m.bumpStat("legendaries", 1)

@@ -99,6 +99,12 @@ func (c *Console) Run(ctx context.Context, hub adapter.Hub) error {
 // AddConsole adds con to cfg as the `console` adapter, bound to its world, and
 // returns the adapter type that builds it.
 func AddConsole(cfg *Config, con *Console) (adapter.Types, error) {
+	for i := range cfg.Worlds {
+		w := &cfg.Worlds[i]
+		if w.ID == con.world && w.Announce == "" && len(w.Channels) == 0 {
+			w.Announce = "all" // nobody's chat to keep clear, and you're here to watch
+		}
+	}
 	if err := cfg.AddAdapter(AdapterConfig{Name: ConsoleNetwork, Type: ConsoleNetwork}, con.world, con.Channel()); err != nil {
 		return nil, fmt.Errorf("console: %w", err)
 	}

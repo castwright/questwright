@@ -129,12 +129,12 @@ func (m *Manager) maybeWorldBoss(ctx context.Context) {
 
 // spawnWorldBoss raises a colossus scaled to the online crowd.
 func (m *Manager) spawnWorldBoss(ctx context.Context, network, channel string) {
-	m.spawnRaidBoss(ctx, network, channel, 0)
+	m.spawnRaidBoss(ctx, network, channel, 0, m.big)
 }
 
 // spawnRaidBoss is spawnWorldBoss with raiders extra level-0 heroes' worth of
 // HP, for a stream raid.
-func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, raiders int64) {
+func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, raiders int64, say voice) {
 	online := m.snapshot()
 	if len(online) == 0 {
 		return
@@ -160,7 +160,7 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 	m.boss = b
 	m.bmu.Unlock()
 	m.saveBoss(ctx, b)
-	m.drama(network, channel,
+	say(network, channel,
 		"🐲 a WORLD BOSS rises — %s, %d HP! every idler strikes it each tick — bring it down before it departs!", b.Name, hp)
 }
 
@@ -179,7 +179,7 @@ func (m *Manager) worldBossTick(ctx context.Context) {
 		return
 	}
 	if m.now().Unix() >= b.Deadline {
-		m.drama(b.Network, b.Channel, "🌑 %s departs unbroken — the realm exhales, and lives to fight another day.", b.Name)
+		m.big(b.Network, b.Channel, "🌑 %s departs unbroken — the realm exhales, and lives to fight another day.", b.Name)
 		m.clearBoss(ctx)
 		return
 	}
@@ -223,7 +223,7 @@ func (m *Manager) rewardWorldBoss(ctx context.Context, b *worldBoss) {
 		n = 1
 	}
 	share := b.MaxHP/(n*2) + 100
-	m.drama(b.Network, b.Channel,
+	m.big(b.Network, b.Channel,
 		"🏆 %s is SLAIN by %d hero(es)! the spoils are shared — +%dg and a great leap forward to each.", b.Name, len(b.Players), share)
 	topKey, topDmg := topDamager(b.Damage)
 	for key, nick := range b.Players {

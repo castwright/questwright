@@ -17,6 +17,34 @@ import (
 	"github.com/castwright/questwright/chat"
 )
 
+// A console world with no real chat tells all; one with a chat, or that says what
+// it wants, is left alone.
+func TestConsoleHearsEverythingUnlessAChatIsBound(t *testing.T) {
+	for name, tc := range map[string]struct {
+		world WorldConfig
+		want  string
+	}{
+		"nobody else":  {WorldConfig{}, "all"},
+		"set already":  {WorldConfig{Announce: "none"}, "none"},
+		"a chat bound": {WorldConfig{Channels: []ChannelBinding{{Network: "tw", Channel: "ann"}}}, ""},
+	} {
+		cfg := testConfig("stream", "stream")
+		cfg.Worlds[0].Announce, cfg.Worlds[0].Channels = tc.world.Announce, tc.world.Channels
+		if len(tc.world.Channels) > 0 {
+			cfg.Adapters = []AdapterConfig{{Name: "tw", Type: "twitch"}}
+		}
+		if _, err := AddConsole(cfg, NewConsole(strings.NewReader(""), io.Discard, "hero", "default")); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Worlds[0].Announce; got != tc.want {
+			t.Errorf("%s: announce = %q, want %q", name, got, tc.want)
+		}
+		if got := cfg.Worlds[1].Announce; got != "" {
+			t.Errorf("%s: the other world changed too, to %q", name, got)
+		}
+	}
+}
+
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func TestTickLoopStopsOnCancel(t *testing.T) {

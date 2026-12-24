@@ -2,7 +2,6 @@ package game
 
 import (
 	"context"
-	"fmt"
 )
 
 // Monster encounters are the PvE heart of the D&D layer — and, unlike the level-up
@@ -301,6 +300,5 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			"💀 %s was felled by %s and left for dead — they must recover before pressing on.", p, mon.Name)
 		return
 	}
-	m.out.Say(p.network, p.channel, fmt.Sprintf(
-		"🩸 %s fled %s, bloodied but alive.", p.nick, mon.Name))
+	m.aside(p.network, p.channel, "🩸 %s fled %s, bloodied but alive.", p, mon.Name)
 }

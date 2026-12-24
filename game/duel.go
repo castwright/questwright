@@ -100,7 +100,7 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 		winner, ws, ls = opp, oppWins, chWins
 	}
 	wins, _ := m.store.HIncr(ctx, sheetKey(winner.key), duelWinsField(), 1)
-	m.drama(msg.Network, msg.Channel,
+	m.answer(msg.Network, msg.Channel,
 		"⚔️ %s [%d] and %s [%d] spar — %s takes it %d–%d! (friendly; %s's %s career win.)",
 		ch, chPow, opp, oppPow, winner, ws, ls, winner, ordinal(wins))
 }

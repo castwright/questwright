@@ -244,7 +244,7 @@ one-line summary (and your title).
 
 Monster and boss kills mint **gold**. The world map's landmarks are functional
 stops where you spend it. `!rpg travel <town>` heads you toward one — you walk
-there over the next ticks (arrival is announced) — and `!rpg town` tells you where
+there over the next ticks (arrival is announced, [in chat or on the play page](#running-questwright)) — and `!rpg town` tells you where
 you are. While standing at a town you can use its service:
 
 - **Inn** (`!rpg rest`) — heal to full.
@@ -424,6 +424,7 @@ worlds:
     base_ttl: 2m          # time from level 0 to 1 (grows ~1.16x per level after)
     quest_interval: 6h    # average gap between quests
     quest_duration: 1h    # how long a quest runs
+    announce: big         # what the bot says in chat unprompted
 presence:
   chat_activity_window: 10m
 http:
@@ -452,6 +453,12 @@ http:
   shake up the world (loot drops, world bosses, godsends). A signed-in viewer
   with the game tab open idles too, for as long as the stream is live — see
   [the heartbeat](live-api.md#the-heartbeat).
+- **Announce** is what the bot says in chat without being asked. `big` keeps it to
+  what the whole chat shares: world bosses, quests, realm-wide events, and what a
+  sub, raid, cheer or tip did. `all` adds every kill, level, find and feat, and
+  `none` is silence. Left out, a `stream` world gets `big` and a `classic` one
+  gets `all`. Commands always get a reply. Whatever chat doesn't hear is on the
+  [play page](#the-play-page), and a new hero is told where that is.
 - **Live** follows the bound Twitch, YouTube and Kick channels: any one of them
   on air counts. A world with none of those is always live. `live: always` on a
   world counts open tabs even off air.
@@ -811,6 +818,7 @@ questwright --config questwright.yaml --console default
 ```
 
 Each line you type is a chat message in that world, and its replies print
-back. Type `!rpg` to join. For a world where you want to *watch* things happen,
+back. Type `!rpg` to join. A world with no chat channels of its own tells you
+everything here, unless its `announce` says otherwise. For a world where you want to *watch* things happen,
 shrink the timers — e.g. `interval: 5s`, `base_ttl: 30s`, `quest_interval: 15m`,
 `quest_duration: 5m`.

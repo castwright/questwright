@@ -197,6 +197,10 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 	if err != nil {
 		return nil, fmt.Errorf("world %s: %w", wc.ID, err)
 	}
+	announce, err := game.AnnounceByName(wc.Announce, rules)
+	if err != nil {
+		return nil, fmt.Errorf("world %s: %w", wc.ID, err)
+	}
 	w := &World{ID: wc.ID, Store: store.Scoped(s.base, wc.ID), netPlatform: s.platforms, fixed: fixed}
 	w.channels = func() []worldChannel { return s.topo.Load().played[w] }
 	// Accounts are global (the unscoped store); each world gets its own
@@ -215,6 +219,7 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 	w.Game = g
 	shared := func(network string) bool { return platformsWithSharedNicks[s.platforms[network]] }
 	g.SetRuleset(rules)
+	g.SetAnnounce(announce)
 	g.SetSharedNicks(shared)
 	if len(wc.Admins) > 0 {
 		g.SetAuthz(adminCheck(wc.Admins, s.platforms))
