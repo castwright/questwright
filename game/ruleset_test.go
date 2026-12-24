@@ -133,11 +133,13 @@ func TestStreamRaidSpawnsScaledWorldBoss(t *testing.T) {
 	small, _, stSmall := newMgr()
 	small.SetRuleset(&Stream{})
 	enrollOnline(small, "alice")
+	_ = stSmall.HSet(ctx, sheetKey("net|alice"), "level", 40) // strong enough that neither raid is the most they can take
 	small.StreamEvent(StreamEvent{Kind: Raid, Network: "net", Channel: "#chan", Actor: "raider", Count: 1})
 
 	big, r, stBig := newMgr()
 	big.SetRuleset(&Stream{})
 	enrollOnline(big, "alice")
+	_ = stBig.HSet(ctx, sheetKey("net|alice"), "level", 40) // strong enough that neither raid is the most they can take
 	big.StreamEvent(StreamEvent{Kind: Raid, Network: "net", Channel: "#chan", Actor: "raider", Count: 50})
 
 	sb, _ := ReadWorldBoss(ctx, stSmall)
