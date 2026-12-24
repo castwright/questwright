@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.2](https://github.com/castwright/questwright/compare/v0.23.1...v0.23.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **studio:** cancel access after a failed leave, and other review follow-ups ([d2a2e38](https://github.com/castwright/questwright/commit/d2a2e3871fe79176b4e2f35382dfdb08476c90c6))
+
 ## [0.23.1](https://github.com/castwright/questwright/compare/v0.23.0...v0.23.1) (2026-12-24)
 
 
