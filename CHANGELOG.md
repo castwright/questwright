@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/castwright/questwright/compare/v0.23.3...v0.24.0) (2026-12-24)
+
+
+### Features
+
+* **login:** unlink an account on the web ([348e76d](https://github.com/castwright/questwright/commit/348e76d07cb13ffbdc7951296eb382954c9fa6ee))
+
 ## [0.23.3](https://github.com/castwright/questwright/compare/v0.23.2...v0.23.3) (2026-12-24)
 
 
