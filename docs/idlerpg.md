@@ -116,7 +116,7 @@ one-line summary (and your title).
 - **Companions.** Slay a boss and a beast may take to you — a wolf, dire boar,
   hawk, imp, or owlbear. Your companion fights at your side in every monster
   encounter, adding a small passive bonus to your attack and damage. `!rpg pet`
-  shows yours; it also shows on your hero sheet.
+  shows yours, and so does your hero sheet.
 - **PvP battles.** Leveling up pits you against a random online player, weighted by
   power, with a chance of a critical hit. Win and your clock speeds up; lose and it
   slows (and takes HP). This is automatic — it just happens on level-up.
