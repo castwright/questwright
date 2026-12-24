@@ -344,6 +344,8 @@ func TestRepliesAsBotWhileLive(t *testing.T) {
 	f := newFakeYouTube(t)
 	a := start(t, f, streamerHub())
 	a.Say("youtube", "UCstreamer", "too early")
+	a.Say("youtube", "UCnobody", "next") // once this is picked up, the first one was dealt with
+	waitFor(t, "the early reply to be dropped", func() bool { return len(a.out) == 0 })
 	f.set(func(f *fakeYouTube) { f.live = true })
 	waitFor(t, "live", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.live["UCstreamer"] != nil })
 	a.Say("youtube", "UCstreamer", strings.Repeat("x", 250))
