@@ -44,7 +44,9 @@ platform they watch on. No password, nothing to install.
 Linking two identities that each have a hero in the same world means one has
 to go. The side with more total levels stays; the other side's heroes
 **retire** — off the leaderboards, out of their guild, offline. Nothing is
-deleted, but retired heroes don't come back.
+deleted: `!unlink` the identity a hero was retired with and play from it in chat
+again, and the hero is back on the leaderboard at the level it had. Its guild
+doesn't come with it.
 
 Before anything retires, the page lists exactly which heroes (world and level)
 and asks you to confirm. If either side levels up while the confirm page sits

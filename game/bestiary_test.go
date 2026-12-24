@@ -154,3 +154,33 @@ func TestBestiaryStatusCommand(t *testing.T) {
 		t.Fatalf("unknown players are reported, got %q", got)
 	}
 }
+
+// An account can be called "realm". Its bestiary isn't the realm's.
+func TestAHeroCalledRealmHasTheirOwnBestiary(t *testing.T) {
+	m, _, st := newMgr()
+	ctx := context.Background()
+	species := bestiary[0].Name
+	_ = st.HSet(ctx, "rpg:bt:realm", species, 40) // a world from before they were told apart
+	m.recordKill(ctx, "realm", species)
+	m.recordKill(ctx, "net|alice", species)
+
+	entries, err := ReadBestiary(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name == species && e.Kills != 42 {
+			t.Errorf("the realm's tally = %d; want the 40 it had and 2 more", e.Kills)
+		}
+	}
+	if own, _ := st.HGetAll(ctx, bestiaryKey("realm")); own[species] != 1 {
+		t.Errorf("the hero's own kills = %v; want 1", own)
+	}
+	m.eraseHero(ctx, "realm")
+	if own, _ := st.HGetAll(ctx, bestiaryKey("realm")); len(own) != 0 {
+		t.Errorf("wiping the hero left %v", own)
+	}
+	if realm, _ := st.HGetAll(ctx, realmBestiaryKey()); realm[species] != 42 {
+		t.Errorf("wiping the hero left the realm with %v", realm)
+	}
+}

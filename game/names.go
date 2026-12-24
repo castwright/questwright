@@ -34,11 +34,26 @@ func (m *Manager) sawNick(network, nick, key string) {
 	}
 	ctx := context.Background()
 	if sheet, _ := m.store.HGetAll(ctx, sheetKey(key)); sheet["retired"] != 0 {
-		_ = m.store.HSet(ctx, sheetKey(key), "retired", 0) // back in use after an !unlink
+		m.unretire(ctx, key, sheet["level"]) // back in use after an !unlink
 	}
 	_ = m.store.SetStr(ctx, wearsKey(network, key), foldNick(nick))
 	_ = m.store.HSet(ctx, wornByKey(network, nick), key, m.now().Unix())
 	_ = m.store.HSet(ctx, nicksKey(key), strings.ToLower(network)+"|"+foldNick(nick), 1)
+}
+
+// unretire undoes Retire, except for the guild the hero left.
+func (m *Manager) unretire(ctx context.Context, key string, level int64) {
+	_ = m.store.HSet(ctx, sheetKey(key), "retired", 0)
+	m.rank(ctx, key, level)
+	_ = m.store.ZRem(ctx, retiredKey(), key)
+	m.publish(Event{Kind: EventLevel, Hero: key})
+}
+
+// rank puts a hero on the leaderboard at level, wherever they were on it before.
+func (m *Manager) rank(ctx context.Context, key string, level int64) {
+	if score, err := m.store.ZScore(ctx, boardKey(), key); err == nil {
+		_, _ = m.store.ZIncr(ctx, boardKey(), key, level-score)
+	}
 }
 
 // nicksKey lists every "network|nick" a hero has been seen under, so wiping it
@@ -60,9 +75,7 @@ func (m *Manager) eraseHero(ctx context.Context, key string) {
 		shownKey(key), namedByKey(key), classKey(key), raceKey(key), stashKey(key), mountKey(key),
 		petKey(key), dungeonKey(key), bestiaryKey(key), collectionKey(key), sheetKey(key),
 	} {
-		if k != realmBestiaryKey() { // a hero called "realm" would share it
-			_ = m.store.Del(ctx, k)
-		}
+		_ = m.store.Del(ctx, k)
 	}
 }
 
