@@ -326,6 +326,40 @@ func ReadBrief(ctx context.Context, store store.Store, key string) (Brief, bool)
 	}, true
 }
 
+// Figure is what it takes to draw a hero on the map.
+type Figure struct {
+	Class string `json:"class"`
+	Pet   string `json:"pet"` // companion's kind, empty if none
+	Level int64  `json:"level"`
+	X     int    `json:"x"` // 0 until first placed
+	Y     int    `json:"y"`
+}
+
+// ReadFigure returns the figure for key, and whether there is such a hero.
+func ReadFigure(ctx context.Context, store store.Store, key string) (Figure, bool) {
+	sheet, err := store.HGetAll(ctx, sheetKey(key))
+	if err != nil {
+		return Figure{}, false
+	}
+	level, ok := sheet["level"]
+	if !ok {
+		return Figure{}, false
+	}
+	class, _ := store.GetStr(ctx, classKey(key))
+	pet, _ := store.GetStr(ctx, petKey(key))
+	return Figure{Class: class, Pet: pet, Level: level, X: int(sheet["mx"]), Y: int(sheet["my"])}, true
+}
+
+// ReadPlace returns where on the map key's hero is, and whether they're on it.
+func ReadPlace(ctx context.Context, store store.Store, key string) (x, y int, ok bool) {
+	sheet, err := store.HGetAll(ctx, sheetKey(key))
+	if err != nil {
+		return 0, 0, false
+	}
+	px, py, placed := playerPos(sheet)
+	return int(px), int(py), placed
+}
+
 // ReadQuest returns the active quest, or nil when none is running.
 func ReadQuest(ctx context.Context, store store.Store) (*QuestView, error) {
 	blob, err := store.GetStr(ctx, questKey())

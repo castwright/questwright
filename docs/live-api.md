@@ -21,7 +21,7 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 | `GET /api/help` | The command reference `!rpg help` lists, in groups, plus classes, races, alignments, companions and item affixes. `admin` is the admin commands, left out in a world with no admins. |
 | `GET /api/hall` | The Hall of Fame: the top 10 by level, kills, gold, duel wins and rebirths (`boards`), then every guild by its members' summed levels (`guilds`). Heroes on zero only show on the level board. |
 | `GET /api/bestiary` | Every species, how many have fallen realm-wide, and `seen` of `total`. A species nobody has slain has an empty `name`. |
-| `GET /api/world` | The map, who's online, the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
+| `GET /api/world` | The map, who's online (as the `online` event has them), the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
 
 A hero is the sheet the play page shows (`level`, `ttl`, `hp`, `items`, `location`, …) plus `online`.
 `key` is an opaque ID: it stays the same across restarts, and it doesn't say which
@@ -38,7 +38,8 @@ own hero.
 |---|---|---|
 | `feed` | everyone | `{ts, text}` — a feed line. Heroes go by their `name`. Some never reach chat, depending on the world's [`announce`](idlerpg.md#running-questwright) |
 | `level` | everyone | `{key, name, level}` — the boards moved: a hero levelled up, or left the boards (refetch `/api/boards`) |
-| `online` | everyone | `{key, name, online}` — a hero came online or went offline |
+| `online` | everyone | `{key, name, online, class, pet, level, x, y}` — a hero came online or went offline |
+| `moves` | everyone | `{secs, heroes: [{key, x, y}]}` — where everyone online is after a tick, 200 at most, and how long until the next one. It isn't kept for resume |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
 | `hero` | only that hero's own viewer | the full sheet, on connect and every tick while online |
 | `fight` | everyone | a hero just fought: see [Fights](#fights) |
