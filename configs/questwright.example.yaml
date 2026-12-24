@@ -76,7 +76,8 @@ presence:
 http:
   addr: ":8080"
   # public_url: "https://questwright.example"   # needed for sign-ins (connections, login)
-  # trust_forwarded: true   # behind one reverse proxy: count live-stream limits by X-Forwarded-For
+  # trust_forwarded: true   # behind one reverse proxy: count per-address limits by X-Forwarded-For
+  # public_api: true        # read-only JSON for third parties at /api/v1/, see docs/public-api.md
 
 # Platforms that need a sign-in (Twitch, YouTube, Kick) connect at /connect:
 # once for the bot account, once per streamer's channel. Grants are stored

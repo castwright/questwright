@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "ts": 1766499900,
+      "text": "linda_tv reached level 42!"
+    },
+    {
+      "ts": 1766499000,
+      "text": "bob reached level 7!"
+    }
+  ],
+  "total": 2,
+  "limit": 25,
+  "offset": 0,
+  "next_offset": null
+}

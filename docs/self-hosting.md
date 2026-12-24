@@ -197,7 +197,8 @@ http:
   `<public_url>/connect/callback` and `<public_url>/login/callback`.
 - **`trust_forwarded`** counts viewers by the last address in `X-Forwarded-For`
   instead of the proxy's own. Each address gets 20 live streams, so without it
-  all your viewers share 20. Turn it on only behind a proxy: with nothing in
+  all your viewers share 20. The [public API](public-api.md)'s limit works the same
+  way. Turn it on only behind a proxy: with nothing in
   front, anyone can send that header.
 - **One proxy, not two.** Only the last address counts. With a CDN or a tunnel in
   front of your proxy, the last address is the CDN's, and you're back to sharing 20

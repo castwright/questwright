@@ -1,0 +1,81 @@
+{
+  "rank": 1,
+  "key": "093e73a9a25e4839d5307085",
+  "name": "linda_tv",
+  "level": 42,
+  "class": "wizard",
+  "race": "elf",
+  "online": true,
+  "ttl": 5400,
+  "rebirths": 1,
+  "hp": 223,
+  "max_hp": 223,
+  "power": 80,
+  "gold": 1250,
+  "kills": 96,
+  "duel_wins": 4,
+  "title": "the Veteran",
+  "align": "true neutral",
+  "pet": "wolf",
+  "mount": "warhorse",
+  "guild": "Night Owls",
+  "x": 120,
+  "y": 200,
+  "biome": "forest",
+  "location": "roaming, near Quietford",
+  "items": [
+    {
+      "slot": "weapon",
+      "level": 31,
+      "rarity": "epic",
+      "name": "Stormcaller",
+      "affix": [
+        "vampiric"
+      ]
+    },
+    {
+      "slot": "boots",
+      "level": 12,
+      "rarity": "common",
+      "name": "",
+      "affix": []
+    }
+  ],
+  "abilities": [
+    {
+      "name": "STR",
+      "score": 10,
+      "mod": 0
+    },
+    {
+      "name": "DEX",
+      "score": 14,
+      "mod": 2
+    },
+    {
+      "name": "CON",
+      "score": 12,
+      "mod": 1
+    },
+    {
+      "name": "INT",
+      "score": 17,
+      "mod": 3
+    },
+    {
+      "name": "WIS",
+      "score": 13,
+      "mod": 1
+    },
+    {
+      "name": "CHA",
+      "score": 8,
+      "mod": -1
+    }
+  ],
+  "feats": [
+    "First Blood"
+  ],
+  "species": 0,
+  "species_all": 27
+}

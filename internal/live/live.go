@@ -13,14 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/castwright/questwright/game"
+	"github.com/castwright/questwright/internal/ratelimit"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
 )
@@ -129,7 +128,7 @@ type API struct {
 
 	closed bool // the world is gone
 
-	overlayLimit, tipLimit rateLimit
+	overlayLimit, tipLimit ratelimit.Limit
 	tips                   tipLog
 }
 
@@ -159,7 +158,7 @@ func New(c Config) *API {
 	}
 	a := &API{
 		c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{},
-		overlayLimit: rateLimit{max: streamRate}, tipLimit: rateLimit{max: tipRate},
+		overlayLimit: ratelimit.Limit{Max: streamRate}, tipLimit: ratelimit.Limit{Max: tipRate},
 	}
 	// Start from the clock, not 0, so ids keep rising across restarts and one
 	// from the last run is never taken for one of ours. In milliseconds: no
@@ -544,17 +543,7 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 
 // clientIP is the address streams are counted against.
 func (a *API) clientIP(r *http.Request) string {
-	if a.c.TrustForwarded {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			return strings.TrimSpace(parts[len(parts)-1])
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+	return ratelimit.ClientIP(r, a.c.TrustForwarded)
 }
 
 func lastEventID(r *http.Request) (uint64, bool) {
