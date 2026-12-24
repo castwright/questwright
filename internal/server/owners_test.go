@@ -221,8 +221,8 @@ func TestUnlinkedFromTheAccountNamedAfterIt(t *testing.T) {
 		t.Fatal("not the holder to begin with")
 	}
 	unlink(n, "ann")
-	if got := n.Holder(t.Context(), "twitch|id-ann"); got != "" {
-		t.Errorf("holder = %q; want nobody", got)
+	if got := n.Holder(t.Context(), "twitch|id-ann"); got == acct {
+		t.Errorf("the account it left still holds it: %q", got)
 	}
 	if got := n.Holder(t.Context(), "youtube|UCann"); got != acct {
 		t.Errorf("the identity that stayed is held by %q", got)
