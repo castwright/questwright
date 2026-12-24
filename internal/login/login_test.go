@@ -529,6 +529,25 @@ func TestNextRedirectStaysLocal(t *testing.T) {
 	}
 }
 
+// Browsers drop tabs and newlines from an address and read \ as /, and
+// http.Redirect cleans up dot segments, so each of these could leave the site.
+func TestNextStaysHere(t *testing.T) {
+	for _, next := range []string{
+		"", "play", "https://evil.example/", "//evil.example", `/\evil.example`,
+		"/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "\t//evil.example", "/\x00/evil.example",
+		`/./\evil.example`, `/a/../\evil.example`, "/.//evil.example", "/a/..//evil.example", `/w/a\b`,
+	} {
+		if got := localPath(next); got != "/login" {
+			t.Errorf("localPath(%q) = %q; want /login", next, got)
+		}
+	}
+	for _, next := range []string{"/", "/login", "/studio", "/w/everyone/", "/w/a/?tab=board&x=1", "/w/a/#hero"} {
+		if got := localPath(next); got != next {
+			t.Errorf("localPath(%q) = %q; want it as it was", next, got)
+		}
+	}
+}
+
 func TestLogout(t *testing.T) {
 	h := newHarness(t)
 	h.idp.add("c1", user{"1234", "Bob"})
