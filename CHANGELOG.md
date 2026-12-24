@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/castwright/questwright/compare/v0.38.0...v0.39.0) (2026-12-24)
+
+
+### Features
+
+* **play:** town and travel buttons ([549854d](https://github.com/castwright/questwright/commit/549854d6ca5d5f4fb29c80be0b5096cf42f63934))
+
 ## [0.38.0](https://github.com/castwright/questwright/compare/v0.37.0...v0.38.0) (2026-12-24)
 
 
