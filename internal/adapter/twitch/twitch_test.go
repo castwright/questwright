@@ -21,6 +21,7 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/server"
 	"github.com/castwright/questwright/presence"
 )
@@ -87,6 +88,11 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 		}
 		var data []user
 		for _, l := range r.URL.Query()["login"] {
+			if strings.Contains(l, "!") {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"status":400,"message":"Invalid login names, emails or IDs in request"}`)
+				return
+			}
 			for _, id := range identities {
 				if id.Login == l {
 					data = append(data, user{ID: id.UserID, Login: l})
@@ -241,6 +247,7 @@ type fakeHub struct {
 	channels []string
 	grants   map[string]string // channel → token
 	botToken string
+	grantErr error // ChannelGrant fails with it
 
 	mu       sync.Mutex
 	lines    []chat.Message
@@ -299,9 +306,14 @@ func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
 }
 
 func (h *fakeHub) ChannelGrant(_ context.Context, channel string) (oauth2.TokenSource, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.grantErr != nil {
+		return nil, h.grantErr
+	}
 	tok, ok := h.grants[channel]
 	if !ok {
-		return nil, errors.New("no grant")
+		return nil, fmt.Errorf("no grant: %w", connections.ErrReconnect)
 	}
 	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok}), nil
 }

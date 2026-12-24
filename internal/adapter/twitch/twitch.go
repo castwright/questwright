@@ -306,11 +306,15 @@ func (r *connection) loop(ctx context.Context) {
 
 // join starts the channels with these logins. If it fails, none started.
 func (r *connection) join(ctx context.Context, logins []string) error {
-	found, err := r.botAPI.users(ctx, logins)
+	found, bad, err := r.botAPI.knownUsers(ctx, logins)
 	if err != nil {
 		return fmt.Errorf("looking up channels: %w", err)
 	}
 	for _, l := range logins {
+		if slices.Contains(bad, l) {
+			r.a.log.Warn("Twitch says that can't be a channel's name; skipping it", "channel", l)
+			continue
+		}
 		u, ok := found[l]
 		if !ok {
 			r.a.log.Warn("no Twitch channel by that name; skipping it", "channel", l)
@@ -449,6 +453,9 @@ func (r *connection) followEvents(ctx context.Context, c *channel) {
 func (r *connection) readEvents(ctx context.Context, c *channel) error {
 	a := r.a
 	ts, err := r.hub.ChannelGrant(ctx, c.login)
+	if err != nil && !errors.Is(err, connections.ErrReconnect) {
+		return fmt.Errorf("reading the streamer's grant: %w", err) // the store may be back in a moment
+	}
 	if err != nil {
 		a.log.Info("no streamer grant for this channel: chat only, no subs/raids/chatters", "channel", c.login, "err", err)
 		return nil

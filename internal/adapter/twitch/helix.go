@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -126,6 +127,30 @@ var errEmpty = errors.New("empty answer")
 type user struct {
 	ID    string `json:"id"`
 	Login string `json:"login"`
+}
+
+// knownUsers is users, except that a login Twitch won't even look up is left out
+// and handed back in bad. One of those fails the whole request, so it's split
+// until the bad one is on its own.
+func (h *helix) knownUsers(ctx context.Context, logins []string) (found map[string]user, bad []string, err error) {
+	found, err = h.users(ctx, logins)
+	var ae *apiError
+	if !errors.As(err, &ae) || ae.Status != http.StatusBadRequest {
+		return found, nil, err
+	}
+	if len(logins) == 1 {
+		return map[string]user{}, logins, nil
+	}
+	found = map[string]user{}
+	for _, half := range [][]string{logins[:len(logins)/2], logins[len(logins)/2:]} {
+		f, b, err := h.knownUsers(ctx, half)
+		if err != nil {
+			return nil, nil, err
+		}
+		maps.Copy(found, f)
+		bad = append(bad, b...)
+	}
+	return found, bad, nil
 }
 
 // users looks up accounts by login.

@@ -1,6 +1,7 @@
 package twitch
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -167,5 +168,52 @@ func (f *fakeTwitch) lastSession() string {
 func TestLoginsOnceEach(t *testing.T) {
 	if got := strings.Join(logins([]string{"Foo", "#foo", "bar"}), " "); got != "foo bar" {
 		t.Fatalf("logins = %q", got)
+	}
+}
+
+// A name Twitch won't look up costs that channel, not the ones asked about with
+// it: not when it's bound, and not at the next start.
+func TestBadNameIsSkipped(t *testing.T) {
+	f := newFakeTwitch(t)
+	hub := connectedHub()
+	hub.grants["second"] = "second-token"
+	a := newTestAdapter(t, f)
+	stop := run(t, a, hub)
+	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 9 })
+	hub.setChannels("streamer", "bad!name", "second")
+	a.Rebind("bad!name")
+	a.Rebind("second")
+	waitFor(t, "second to join", func() bool { return a.channel("second") != nil })
+	if a.channel("bad!name") != nil {
+		t.Error("joined a channel that can't exist")
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	a = newTestAdapter(t, f)
+	stop = run(t, a, hub)
+	waitFor(t, "both to join on a new start", func() bool { return a.channel("streamer") != nil && a.channel("second") != nil })
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Not being able to read a grant right now isn't the same as not having one.
+func TestUnreadableGrantIsRetried(t *testing.T) {
+	old := retryAfter
+	retryAfter = 20 * time.Millisecond
+	defer func() { retryAfter = old }()
+	f := newFakeTwitch(t)
+	hub := connectedHub()
+	hub.grantErr = errors.New("the store is away")
+	stop := run(t, newTestAdapter(t, f), hub)
+	f.sessionOf("bot-token")
+	time.Sleep(50 * time.Millisecond)
+	hub.mu.Lock()
+	hub.grantErr = nil
+	hub.mu.Unlock()
+	f.sessionOf("streamer-token")
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
 }
