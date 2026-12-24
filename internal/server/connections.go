@@ -57,7 +57,7 @@ func (s *Server) setupConnections() error {
 	s.flow = &connections.Flow{
 		Vault: s.vault, Key: key, AdminToken: admin, PublicURL: s.cfg.HTTP.PublicURL,
 		Providers: s.providers, Targets: targets, Log: s.log.With("component", "connect"),
-		Connected: s.connected,
+		Connected: s.connected, TrustForwarded: s.cfg.HTTP.TrustForwarded,
 	}
 	return nil
 }
