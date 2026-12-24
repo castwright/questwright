@@ -690,6 +690,45 @@ func TestStudioFollowsTheIdentity(t *testing.T) {
 	}
 }
 
+// Unlinking on the web says which channels and worlds go, and then they do.
+func TestStudioWebUnlink(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("youtube", tube+" AnnTube").signIn("twitch", "id-ann Ann")
+	ann.mustConnect("twitch", "id-ann Ann", "own", "").mustConnect("youtube", tube+" AnnTube", "shared", "")
+	r.browser().signIn("twitch", "id-bob Bob").mustConnect("twitch", "id-bob Bob", "shared", "")
+	token := once(t, ann.post("/studio/token", "world", "ann"))
+
+	asked := ann.post("/login/unlink", "id", "twitch|id-ann")
+	for _, want := range []string{"Ann on Twitch, playing in ann", "The world ann"} {
+		if !strings.Contains(asked.body, want) {
+			t.Errorf("the page doesn't say %q: %s", want, text(asked.body))
+		}
+	}
+	for _, not := range []string{"AnnTube", "Bob", "default"} {
+		if strings.Contains(asked.body, not) {
+			t.Errorf("%q isn't going anywhere: %s", not, text(asked.body))
+		}
+	}
+	if code, _, _ := getOverlay(t, r.web, "ann", token); code != http.StatusOK {
+		t.Fatalf("after only asking, the token = %d", code)
+	}
+
+	if p := ann.post("/login/unlink", "id", "twitch|id-ann", "confirm", "1"); p.code != http.StatusOK {
+		t.Fatalf("unlinking = %d %s", p.code, text(p.body))
+	}
+	if code, _, _ := getOverlay(t, r.web, "ann", token); code != http.StatusUnauthorized {
+		t.Errorf("the old account's token = %d; want 401", code)
+	}
+	if p := ann.post("/studio/world/remove", "world", "ann"); p.code != http.StatusNotFound {
+		t.Errorf("whoever stayed on the account removes the world: %d", p.code)
+	}
+	if body := r.browser().signIn("twitch", "id-ann Ann").get("/studio").body; !strings.Contains(body, "Your world: ann") {
+		t.Errorf("whoever signs in with it next sees: %s", text(body))
+	}
+	r.consistent("unlinked")
+}
+
 func TestStudioRenames(t *testing.T) {
 	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
 	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")

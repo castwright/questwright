@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -64,9 +65,30 @@ func (s *Server) setupLogin() error {
 	s.login, err = login.New(login.Config{
 		// Sign-in has its own front end; replies never go anywhere from it.
 		Accounts: s.newAccounts(), Store: s.base, Key: key, PublicURL: s.cfg.HTTP.PublicURL,
-		Providers: provs, Log: s.log.With("component", "login"),
+		Providers: provs, Runs: s.runs, Log: s.log.With("component", "login"),
 	})
 	return err
+}
+
+// runs is what goes along with a platform identity: the channels it proved are
+// its own, and the worlds made for it.
+func (s *Server) runs(_ context.Context, ident string) login.Runs {
+	var out login.Runs
+	for _, w := range s.Worlds() {
+		if w.FromConfig {
+			continue
+		}
+		if w.Founder == ident {
+			out.Worlds = append(out.Worlds, w.ID)
+		}
+		for _, c := range w.Channels {
+			platform := s.platforms[c.Network]
+			if c.ID != "" && account.PlatformIdentity(platform, c.ID) == ident {
+				out.Channels = append(out.Channels, login.RunsChannel{Title: cmp.Or(c.Title, c.Channel), Platform: platform, World: w.ID})
+			}
+		}
+	}
+	return out
 }
 
 // worldHeroes is account.Heroes across every world, running or not. A world that

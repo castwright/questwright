@@ -7,6 +7,7 @@
 //	GET  /login/{platform}    → the platform's sign-in (PKCE); ?next=/local/path
 //	GET  /login/callback      ← the platform; signs in, or links when already signed in
 //	POST /login/confirm       carry out (or, with cancel, drop) a link that retires a hero
+//	POST /login/unlink        what unlinking an identity takes with it; with confirm, do it
 //	POST /login/code          a one-time code for !link <code> on IRC
 //	POST /logout
 //
@@ -83,10 +84,21 @@ type Config struct {
 	Key       []byte      // 32 bytes; seals the flow cookie
 	PublicURL string      // https://questwright.example
 	Providers map[string]Provider
+	Runs      func(ctx context.Context, ident string) Runs // nil when nobody runs anything
 	Log       *slog.Logger
 	Now       func() time.Time
 	Client    *http.Client // for the "who am I" calls; nil is a 10s-timeout client
 }
+
+// Runs is what a streamer runs here by way of one platform identity. It goes
+// wherever that identity goes.
+type Runs struct {
+	Channels []RunsChannel
+	Worlds   []string // IDs
+}
+
+// RunsChannel is a channel in Runs.
+type RunsChannel struct{ Title, Platform, World string }
 
 // Service serves sign-in and answers "who is this request?".
 type Service struct {
@@ -95,6 +107,7 @@ type Service struct {
 	sealer    *connections.Sealer
 	publicURL string
 	providers map[string]Provider
+	runs      func(ctx context.Context, ident string) Runs
 	log       *slog.Logger
 	now       func() time.Time
 	client    *http.Client
@@ -108,7 +121,7 @@ func New(c Config) (*Service, error) {
 	}
 	s := &Service{
 		accts: c.Accounts, store: c.Store, sealer: sealer,
-		publicURL: strings.TrimRight(c.PublicURL, "/"), providers: c.Providers,
+		publicURL: strings.TrimRight(c.PublicURL, "/"), providers: c.Providers, runs: c.Runs,
 		log: c.Log, now: c.Now, client: c.Client,
 	}
 	if s.now == nil {
@@ -249,6 +262,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /login/callback", s.callback)
 	mux.HandleFunc("GET /login/{platform}", s.start)
 	mux.HandleFunc("POST /login/confirm", s.confirm)
+	mux.HandleFunc("POST /login/unlink", s.unlink)
 	mux.HandleFunc("POST /login/code", s.code)
 	mux.HandleFunc("POST /logout", s.logout)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,23 +90,44 @@ func (m *Manager) members(ctx context.Context, acct string) ([]string, error) {
 	return ids, nil
 }
 
-// home is the key ident plays under on its own. The caller holds changing.
+// home is the key ident plays under on its own, and makes a note of what
+// findHome worked out. The caller holds changing.
 func (m *Manager) home(ctx context.Context, ident string) (string, error) {
-	kept, err := m.store.GetStr(ctx, keptKey(ident))
+	h, err := m.findHome(ctx, ident)
 	if err != nil {
 		return "", err
 	}
-	if kept != "" {
-		if taken, err := m.taken(ctx, kept, ident); err != nil {
-			return "", err
-		} else if !taken {
-			return kept, nil
-		}
+	if h.lost {
 		if err := m.store.Del(ctx, keptKey(ident)); err != nil { // theirs for good
 			return "", err
 		}
 	}
-	return m.ownHome(ctx, ident)
+	if h.fresh {
+		return h.key, m.store.SetStr(ctx, homeKey(ident), h.key)
+	}
+	return h.key, nil
+}
+
+// foundHome is where an identity's home is, and what has changed about it.
+type foundHome struct {
+	key   string
+	lost  bool // somebody else has the account it kept
+	fresh bool // somebody else has its last home, so this is a new one
+}
+
+// findHome works out home without writing anything. The caller holds changing.
+func (m *Manager) findHome(ctx context.Context, ident string) (foundHome, error) {
+	kept, err := m.store.GetStr(ctx, keptKey(ident))
+	if err != nil {
+		return foundHome{}, err
+	}
+	if kept != "" {
+		if taken, err := m.taken(ctx, kept, ident); err != nil || !taken {
+			return foundHome{key: kept}, err
+		}
+	}
+	key, fresh, err := m.findOwnHome(ctx, ident)
+	return foundHome{key: key, lost: kept != "", fresh: fresh}, err
 }
 
 // keep makes acct the home of the one identity on it, if there's just one. Call
@@ -134,19 +156,26 @@ func (m *Manager) keep(ctx context.Context, acct string) error {
 // ownHome is ident's home among the keys named after it, picking a fresh one if
 // somebody else has the last. The caller holds changing.
 func (m *Manager) ownHome(ctx context.Context, ident string) (string, error) {
-	key, err := m.store.GetStr(ctx, homeKey(ident))
+	key, fresh, err := m.findOwnHome(ctx, ident)
+	if err != nil || !fresh {
+		return key, err
+	}
+	return key, m.store.SetStr(ctx, homeKey(ident), key)
+}
+
+func (m *Manager) findOwnHome(ctx context.Context, ident string) (key string, fresh bool, err error) {
+	key, err = m.store.GetStr(ctx, homeKey(ident))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if key == "" {
 		key = ident
 	}
 	taken, err := m.taken(ctx, key, ident)
 	if err != nil || !taken {
-		return key, err
+		return key, false, err
 	}
-	key = nextHome(ident, key)
-	return key, m.store.SetStr(ctx, homeKey(ident), key)
+	return nextHome(ident, key), true, nil
 }
 
 // taken reports whether the account at key belongs to somebody other than ident.
@@ -224,56 +253,130 @@ func (m *Manager) settle(ctx context.Context, ident, display string) (string, er
 	return m.goHome(ctx, ident, display)
 }
 
+var (
+	// ErrNotLinked: the identity isn't on that account. Whose it is, if anyone's,
+	// is their business.
+	ErrNotLinked = errors.New("that identity isn't linked to this account")
+	// ErrOnlyIdentity: nobody could ever get back in to the account it'd leave.
+	ErrOnlyIdentity = errors.New("that's the only identity on its account")
+)
+
 func (m *Manager) unlink(msg chat.Message) {
-	ctx := context.Background()
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
-	from, reply := m.leave(ctx, id, msg.Nick)
-	m.reply(msg, reply)
-	if from != "" {
+	from, err := m.leave(context.Background(), "", id, msg.Nick)
+	switch {
+	case errors.Is(err, ErrNotLinked):
+		m.reply(msg, "this identity isn't linked.")
+	case errors.Is(err, ErrOnlyIdentity):
+		m.reply(msg, "this is the only identity on its account, so there's nothing to unlink it from.")
+	case err != nil:
+		m.reply(msg, "couldn't unlink this identity, try again.")
+	default:
+		m.reply(msg, "unlinked this identity from '"+from+"'. Heroes on that account stay with it.")
 		m.departed(from)
 	}
 }
 
-// leave takes id off its account. It returns the account it left, or "" if it
-// didn't, and what to tell them.
-func (m *Manager) leave(ctx context.Context, id, nick string) (from, reply string) {
-	const broke = "couldn't unlink this identity, try again."
+// LeavePlan is what unlinking an identity from its account will do. The account
+// and its heroes stay with whoever's left on it.
+type LeavePlan struct {
+	Account, Identity string
+	Home              string           // the key it plays under afterwards
+	Heroes            map[string]int64 // the heroes waiting for it there, world → level
+}
+
+// EndsSessions reports whether browsers signed in with the identity are signed
+// out. Otherwise it takes them along to an account of its own.
+func (p LeavePlan) EndsSessions() bool { return p.Home == p.Identity }
+
+// PlanLeave works out what taking ident off acct does, without doing it.
+func (m *Manager) PlanLeave(ctx context.Context, acct, ident string) (LeavePlan, error) {
+	home, err := m.whereNext(ctx, acct, ident)
+	if err != nil {
+		return LeavePlan{}, err
+	}
+	return LeavePlan{Account: acct, Identity: ident, Home: home, Heroes: m.heroesOf(ctx, home)}, nil
+}
+
+func (m *Manager) whereNext(ctx context.Context, acct, ident string) (home string, err error) {
 	done, err := m.begin(ctx)
 	if err != nil {
-		return "", broke
+		return "", err
 	}
 	defer done()
+	if _, err := m.canLeave(ctx, acct, ident); err != nil {
+		return "", err
+	}
+	h, err := m.findHome(ctx, ident)
+	return h.key, err
+}
+
+// Leave takes ident off acct, as !unlink does. The caller must have checked that
+// whoever's asking is signed in to acct.
+func (m *Manager) Leave(ctx context.Context, acct, ident string) error {
+	// Chat shows a hero's name, so its new account can only be called what this
+	// one is if this one is named after it.
+	name := ""
+	if first, _, _ := strings.Cut(acct, "#"); first == ident {
+		name = m.Display(ctx, acct)
+	}
+	from, err := m.leave(ctx, acct, ident, name)
+	if err == nil {
+		m.departed(from)
+	}
+	return err
+}
+
+// canLeave is the account id is on, and an error if it can't leave it. It has to
+// be acct, unless that's "". The caller holds changing.
+func (m *Manager) canLeave(ctx context.Context, acct, id string) (from string, err error) {
 	from, err = m.store.GetStr(ctx, linkKey(id))
 	if err != nil {
-		return "", broke
+		return "", err
 	}
-	if from == "" {
-		return "", "this identity isn't linked."
+	if from == "" || acct != "" && from != acct {
+		return "", ErrNotLinked
 	}
 	ids, err := m.members(ctx, from)
 	if err != nil {
-		return "", broke
+		return "", err
 	}
-	alone := !slices.ContainsFunc(ids, func(other string) bool { return other != id })
+	if slices.ContainsFunc(ids, func(other string) bool { return other != id }) {
+		return from, nil
+	}
 	if h, err := m.store.GetStr(ctx, pwKey(from)); err != nil {
-		return "", broke
-	} else if alone && h == "" {
-		// Nobody could ever get back in to what it left.
-		return "", "this is the only identity on its account, so there's nothing to unlink it from."
+		return "", err
+	} else if h == "" {
+		return "", ErrOnlyIdentity
+	}
+	return from, nil
+}
+
+// leave takes id off acct, or off whatever it's on if acct is "", and returns
+// the account it left. name is for its new account, if it gets one.
+func (m *Manager) leave(ctx context.Context, acct, id, name string) (from string, err error) {
+	done, err := m.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	from, err = m.canLeave(ctx, acct, id)
+	if err != nil {
+		return "", err
 	}
 	if err := m.leaving(ctx, from); err != nil {
-		return "", broke
+		return "", err
 	}
-	if _, err := m.goHome(ctx, id, nick); err != nil {
+	if _, err := m.goHome(ctx, id, name); err != nil {
 		m.log.Error("unlink failed part way", "identity", id, "account", from, "err", err)
-		return "", broke
+		return "", err
 	}
 	if err := m.left(ctx, from, id); err != nil {
 		// It has left all the same: a list entry counts only if the link agrees.
 		m.log.Warn("an unlinked identity is still on its old account's list", "identity", id, "account", from, "err", err)
 	}
 	m.log.Info("identity unlinked", "identity", id, "account", from)
-	return from, "unlinked this identity from '" + from + "'. Heroes on that account stay with it."
+	return from, nil
 }
 
 // SetOnLeave wires in what to do once an identity has left an account, or a link
