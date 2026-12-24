@@ -63,25 +63,36 @@ var onwardPage = page("onward", `connect`, `<h1>Over to {{title .Platform}}</h1>
 <p>Sign in there with the account you stream on, and allow what it asks. You'll come straight back here.</p>
 <p><a class="btn" href="{{.URL}}">Continue to {{title .Platform}}</a><a class="btn" href="/studio">Never mind</a></p>`)
 
-var leftPage = page("left", `you've left`, `<h1>{{if .Gone}}{{range $i, $c := .Gone}}{{if $i}}, {{end}}{{.Title}}{{end}} {{if eq (len .Gone) 1}}is{{else}}are{{end}} out{{else}}That world is gone{{end}}</h1>
+var leftPage = page("left", `you've left`, `{{define "at"}}<ul>{{range .}}<li><a href="{{.URL}}" rel="noreferrer">Apps connected to your {{title .Type}} account</a></li>{{end}}</ul>{{end}}
+<h1>{{if .Gone}}{{range $i, $c := .Gone}}{{if $i}}, {{end}}{{.Title}}{{end}} {{if eq (len .Gone) 1}}is{{else}}are{{end}} out{{else}}That world is gone{{end}}</h1>
 {{if .Gone}}<p>We've stopped playing there and deleted the access you gave us.</p>{{end}}
 <p>Heroes stay on the server. Come back and they'll be where they were.</p>
-{{if .Gone}}<p>{{if .Revoked}}We've told {{range $i, $p := .Platforms}}{{if $i}} and {{end}}{{title $p.Type}}{{end}} too. To check, or to remove anything that's left:{{else}}We couldn't cancel it on the platform's side as well, so do that yourself:{{end}}</p>
-<ul>{{range .Platforms}}<li><a href="{{.URL}}" rel="noreferrer">Apps connected to your {{title .Type}} account</a></li>{{end}}</ul>{{end}}
+{{with .Told}}<p>We've told {{range $i, $p := .}}{{if $i}} and {{end}}{{title $p.Type}}{{end}} too. To check, or to remove anything that's left:</p>
+{{template "at" .}}{{end}}
+{{with .Refused}}<p>We couldn't cancel it on the platform's side as well, so do that yourself:</p>
+{{template "at" .}}{{end}}
+{{with .Spared}}<p>We haven't asked Google to cancel it. Something else on this server uses the same YouTube channel, like its bot, and Google would disconnect that too. If you want all of it gone, do that yourself:</p>
+{{template "at" .}}{{end}}
 <p><a class="btn" href="/studio">Back to the studio</a></p>`)
 
 type revokeAt struct{ Type, URL string }
 
-func (s *Service) left(w http.ResponseWriter, gone []Channel, revoked bool) {
-	v := struct {
-		Gone      []Channel
-		Revoked   bool
-		Platforms []revokeAt
-	}{Gone: gone, Revoked: revoked}
-	for _, c := range gone {
-		at := revokeAt{Type: c.Platform, URL: revokePages[c.Platform]}
-		if !slices.Contains(v.Platforms, at) {
-			v.Platforms = append(v.Platforms, at)
+func (s *Service) left(w http.ResponseWriter, out []owed, went map[string]outcome) {
+	var v struct {
+		Gone                  []Channel
+		Told, Refused, Spared []revokeAt
+	}
+	for _, o := range out {
+		v.Gone = append(v.Gone, o.Channel)
+		list := &v.Refused
+		switch went[o.ID] {
+		case cancelled:
+			list = &v.Told
+		case spared:
+			list = &v.Spared
+		}
+		if at := (revokeAt{Type: o.Channel.Platform, URL: revokePages[o.Channel.Platform]}); !slices.Contains(*list, at) {
+			*list = append(*list, at)
 		}
 	}
 	s.render(w, http.StatusOK, leftPage, v)

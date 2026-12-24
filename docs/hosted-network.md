@@ -68,6 +68,13 @@ internet.
   joining past that. The extra channels just won't hear their chat.
 - **YouTube's quota is shared.** Every channel polls on the one Google Cloud
   project. [Do the math](idlerpg.md#youtube) before you offer it.
+- **Give a YouTube bot its own Google account.** When a streamer leaves, we ask Google
+  to cancel their access, and Google cancels everything that account has allowed this
+  server. If the bot is on the very channel that's leaving, we notice and don't ask. If
+  it's on another channel of the same Google account — yours, most likely, if you stream
+  too — we can't tell, and taking your channel out disconnects the bot as well.
+  Connecting it again at `/connect` brings it back. The same goes for a channel in your
+  config.
 - **`max_worlds`** counts worlds that belong to streamers, not the shared one or
   yours. At the limit people can still join the shared world. `0` means everyone
   shares.
@@ -179,4 +186,5 @@ If the platform couldn't be reached, the page says so, and the server keeps tryi
 a day. You can always cancel access there yourself: [Twitch](https://www.twitch.tv/settings/connections),
 [Google](https://myaccount.google.com/permissions) or
 [Kick](https://kick.com/settings/connections). On Google that ends everything you've
-allowed this server to do, not just the channel.
+allowed this server to do, not just the channel. So if something else on the server
+uses your YouTube channel, like its bot, we don't ask Google, and the page tells you.

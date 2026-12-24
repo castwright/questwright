@@ -96,6 +96,9 @@ type Network interface {
 	PutGrant(ctx context.Context, adapter, name string, t connections.Token) error
 	Grant(ctx context.Context, adapter, name string) (connections.Token, error) // as it's stored: it may have run out
 	DeleteGrant(ctx context.Context, adapter, name string) error
+	// UsesYouTube reports whether the server holds any grant from this YouTube
+	// channel: a bot's, or for playing there. It's an error if it can't tell.
+	UsesYouTube(ctx context.Context, channelID string) (bool, error)
 
 	NewStreamToken(ctx context.Context, world, acct string) (string, error) // ErrNobody if there's nobody on acct
 	DeleteStreamToken(ctx context.Context, world, acct string) error
@@ -564,9 +567,8 @@ func (s *Service) revoke(ctx context.Context, p Platform, t connections.Token, r
 }
 
 func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Session) error {
-	var gone []Channel
 	var grants []owed
-	before := false // whether the platform cancelled it before now
+	var before *goner // if it was out before, with nothing left to cancel
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
 		h := s.holds(ctx, sess.Account)
 		i := slices.IndexFunc(h.channels, func(c Channel) bool {
@@ -579,50 +581,46 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 				return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel") && slices.Contains(h.idents, c.ident())
 			}
 			if grants = s.owing(func(w owed) bool { return theirs(w.Channel) }); len(grants) > 0 {
-				gone = []Channel{grants[0].Channel}
 				return nil
 			}
 			for _, g := range s.gone {
 				if theirs(g.Channel) {
-					gone, before = []Channel{g.Channel}, g.cancelled
+					before = &g
 					return nil
 				}
 			}
 			return notYours
 		}
-		gone = h.channels[i : i+1]
 		var err error
-		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, gone, false)
+		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, h.channels[i:i+1], false)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	if len(grants) == 0 {
-		s.left(w, gone, before)
+	if before != nil {
+		s.left(w, []owed{{Channel: before.Channel}}, map[string]outcome{"": before.went})
 		return nil
 	}
-	s.left(w, gone, s.cancel(context.WithoutCancel(r.Context()), grants))
+	s.left(w, grants, s.cancel(context.WithoutCancel(r.Context()), grants))
 	return nil
 }
 
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
-	var gone []Channel
 	var grants []owed
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
 		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
 		if !ok {
 			return notYours
 		}
-		gone = world.Channels
 		var err error
-		grants, err = s.takeOut(ctx, sess.Account, world.ID, gone, true)
+		grants, err = s.takeOut(ctx, sess.Account, world.ID, world.Channels, true)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.left(w, gone, s.cancel(context.WithoutCancel(r.Context()), grants))
+	s.left(w, grants, s.cancel(context.WithoutCancel(r.Context()), grants))
 	return nil
 }
 
