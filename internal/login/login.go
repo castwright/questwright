@@ -130,6 +130,7 @@ const (
 // Session is a signed-in browser.
 type Session struct {
 	id      string
+	ident   string // the identity that signed in; "" in sessions from before it was kept
 	Account string
 	CSRF    string
 	Expires time.Time
@@ -147,6 +148,7 @@ type Pending struct {
 
 type sessionRecord struct {
 	Account string    `json:"a"`
+	Ident   string    `json:"i,omitempty"`
 	CSRF    string    `json:"c"`
 	Expires time.Time `json:"e"`
 	Pending *Pending  `json:"p,omitempty"`
@@ -166,7 +168,8 @@ func randomToken() string {
 }
 
 // Session returns the request's session, sliding its expiry forward at most
-// once a day. ok is false when signed out or expired.
+// once a day. ok is false when signed out or expired, or when the identity that
+// signed in has been unlinked since.
 func (s *Service) Session(r *http.Request) (Session, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil || c.Value == "" {
@@ -186,7 +189,14 @@ func (s *Service) Session(r *http.Request) (Session, bool) {
 		_ = s.store.Del(ctx, sessionKey(c.Value))
 		return Session{}, false
 	}
-	sess := Session{id: c.Value, Account: s.accts.Current(ctx, rec.Account), CSRF: rec.CSRF, Expires: rec.Expires, Pending: rec.Pending}
+	acct, ok := s.accts.SessionAccount(ctx, rec.Account, rec.Ident)
+	if !ok {
+		return Session{}, false
+	}
+	sess := Session{id: c.Value, ident: rec.Ident, Account: acct, CSRF: rec.CSRF, Expires: rec.Expires, Pending: rec.Pending}
+	if acct != rec.Account {
+		sess.Pending = nil // it was for the account they were on
+	}
 	if rec.Expires.Sub(now) < sessionTTL-24*time.Hour || sess.Account != rec.Account {
 		sess.Expires = now.Add(sessionTTL)
 		_ = s.save(ctx, sess)
@@ -195,7 +205,7 @@ func (s *Service) Session(r *http.Request) (Session, bool) {
 }
 
 func (s *Service) save(ctx context.Context, sess Session) error {
-	blob, err := json.Marshal(sessionRecord{Account: sess.Account, CSRF: sess.CSRF, Expires: sess.Expires, Pending: sess.Pending})
+	blob, err := json.Marshal(sessionRecord{Account: sess.Account, Ident: sess.ident, CSRF: sess.CSRF, Expires: sess.Expires, Pending: sess.Pending})
 	if err != nil {
 		return err
 	}
@@ -204,8 +214,8 @@ func (s *Service) save(ctx context.Context, sess Session) error {
 
 func (s *Service) secure() bool { return strings.HasPrefix(s.publicURL, "https://") }
 
-func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, acct string) error {
-	sess := Session{id: randomToken(), Account: acct, CSRF: randomToken(), Expires: s.now().Add(sessionTTL)}
+func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, acct, ident string) error {
+	sess := Session{id: randomToken(), ident: ident, Account: acct, CSRF: randomToken(), Expires: s.now().Add(sessionTTL)}
 	if err := s.save(ctx, sess); err != nil {
 		return err
 	}
@@ -356,7 +366,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	if !signedIn {
 		acct, err := s.accts.SignIn(ctx, ident, display)
 		if err == nil {
-			err = s.startSession(ctx, w, acct)
+			err = s.startSession(ctx, w, acct, ident)
 		}
 		if err != nil {
 			s.log.Error("login: sign-in failed", "err", err)

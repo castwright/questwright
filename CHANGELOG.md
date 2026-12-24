@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.1](https://github.com/castwright/questwright/compare/v0.21.0...v0.21.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **connections:** start a channel or bot as soon as it's connected ([c5257ce](https://github.com/castwright/questwright/commit/c5257ceed11f0673566148710285ad7ba5ff339f))
+
 ## [0.21.0](https://github.com/castwright/questwright/compare/v0.20.2...v0.21.0) (2026-12-24)
 
 

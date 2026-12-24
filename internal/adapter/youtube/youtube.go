@@ -192,18 +192,28 @@ func (a *Adapter) Say(_, target, text string) {
 // Action is IRC's /me; YouTube has none.
 func (a *Adapter) Action(network, target, text string) { a.Say(network, target, "* "+text) }
 
-// Run watches every bound channel until ctx ends, each on its own, so they come
-// and go without touching the others. A channel without a grant is skipped with
+// Run settles who replies, then watches every bound channel until ctx ends, each
+// on its own, so they come and go without touching the others. A channel without a grant is skipped with
 // a log line; one whose grant can't be read right now is tried again.
 func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	var bot *api
 	var botID string
-	if ts, err := hub.BotGrant(ctx); err == nil {
+	ts, err := hub.BotGrant(ctx)
+	if err == nil {
 		bot = a.newAPI(ts)
-		if botID, err = bot.myChannel(ctx); err != nil {
-			a.log.Warn("bot account grant doesn't work; replying as each streamer instead", "err", err)
-			bot = nil
-		}
+		botID, err = bot.myChannel(ctx)
+	}
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return nil
+	case !noGood(err):
+		return fmt.Errorf("bot account: %w", err) // the server runs us again soon
+	case ts == nil:
+		a.log.Info("no bot account connected; replying as each streamer", "err", err)
+	default:
+		a.log.Warn("bot account grant doesn't work; replying as each streamer instead", "err", err)
+		bot = nil
 	}
 
 	a.Take()                        // about to read the whole list
@@ -254,6 +264,16 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	}
 	wg.Wait()
 	return nil
+}
+
+// noGood reports whether err is about the grant itself, so that trying again
+// would get the same answer. A 403 can also be the quota running out.
+func noGood(err error) bool {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		return ae.Status == http.StatusUnauthorized || ae.Reason == "insufficientPermissions"
+	}
+	return errors.Is(err, connections.ErrReconnect) || errors.Is(err, errNoChannel)
 }
 
 func (a *Adapter) newAPI(ts oauth2.TokenSource) *api {

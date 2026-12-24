@@ -138,6 +138,7 @@ type fakeHub struct {
 	channels []string
 	grants   map[string]string
 	bot      string
+	botErr   error // BotGrant fails with it
 
 	mu       sync.Mutex
 	grantErr error // what reading any channel's grant gives, if set
@@ -190,8 +191,11 @@ func (h *fakeHub) setChannels(cs ...string) {
 }
 
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
+	if h.botErr != nil {
+		return nil, h.botErr
+	}
 	if h.bot == "" {
-		return nil, errors.New("not connected")
+		return nil, fmt.Errorf("not connected: %w", connections.ErrReconnect)
 	}
 	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: h.bot}), nil
 }

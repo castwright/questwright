@@ -24,6 +24,8 @@ type api struct {
 // errChatEnded means the broadcast's chat is over (or gone).
 var errChatEnded = errors.New("live chat ended")
 
+var errNoChannel = errors.New("the account has no YouTube channel")
+
 type apiError struct {
 	Status  int
 	Reason  string
@@ -95,7 +97,7 @@ func (a *api) myChannel(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if len(resp.Items) == 0 {
-		return "", errors.New("the account has no YouTube channel")
+		return "", errNoChannel
 	}
 	return resp.Items[0].ID, nil
 }

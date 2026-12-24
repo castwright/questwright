@@ -44,6 +44,8 @@ type player struct {
 	channel string
 	key     string // resolved character key (state is stored under this)
 	web     bool   // here through an open game tab; network and channel are where to announce
+
+	seenAs, account string // who they came online as, which a rename doesn't change
 }
 
 // String is the hero's nick, so announcements can take a player for %s.
@@ -1369,7 +1371,7 @@ func (m *Manager) setOnline(network, nick, account, channel, key string) {
 	}
 	m.mu.Lock()
 	fresh := !m.onlineKeyLocked(key)
-	m.online[m.shared.Key(network, nick, account)] = player{network: network, nick: nick, channel: channel, key: key}
+	m.online[m.shared.Key(network, nick, account)] = player{network: network, nick: nick, channel: channel, key: key, seenAs: nick, account: account}
 	m.mu.Unlock()
 	if fresh {
 		m.publish(Event{Kind: EventOnline, Hero: key})

@@ -11,7 +11,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -142,7 +141,8 @@ func newFakeKick(t *testing.T) *fakeKick {
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
 
 type fakeHub struct {
-	bot string
+	bot    string
+	botErr error // BotGrant fails with it
 
 	mu       sync.Mutex
 	channels []string
@@ -201,8 +201,11 @@ func (h *fakeHub) setGrant(ch, token string) {
 }
 
 func (h *fakeHub) BotGrant(context.Context) (oauth2.TokenSource, error) {
+	if h.botErr != nil {
+		return nil, h.botErr
+	}
 	if h.bot == "" {
-		return nil, errors.New("not connected")
+		return nil, fmt.Errorf("not connected: %w", connections.ErrReconnect)
 	}
 	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: h.bot}), nil
 }
