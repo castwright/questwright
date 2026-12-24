@@ -7,6 +7,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -53,6 +54,7 @@ func (p player) String() string { return p.nick }
 
 // Resolver maps a sender's (network, account, nick) to their canonical player key
 // — the account/identity system, so a linked person is one character everywhere.
+// It returns "" when it can't tell right now, and then the game does nothing.
 type Resolver func(network, account, nick string) string
 
 // Manager runs the game for one bot.
@@ -233,6 +235,11 @@ func (m *Manager) notify(network, nick, text string) {
 }
 
 func (m *Manager) command(msg chat.Message, fields []string) {
+	const unreachable = "the realm is unreachable right now."
+	if m.resolve(msg.Network, msg.Account, msg.Nick) == "" {
+		m.out.Say(msg.Network, msg.Channel, unreachable)
+		return
+	}
 	if len(fields) >= 2 {
 		switch strings.ToLower(fields[1]) {
 		case "top":
@@ -347,11 +354,15 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 	}
 	ctx := context.Background()
 	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
+	if pkey == "" { // it worked a moment ago
+		m.out.Say(msg.Network, msg.Channel, unreachable)
+		return
+	}
 	key := sheetKey(pkey)
 	sheet, err := m.store.HGetAll(ctx, key)
 	if err != nil {
 		m.log.Warn("idlerpg read failed", "err", err)
-		m.out.Say(msg.Network, msg.Channel, "the realm is unreachable right now.")
+		m.out.Say(msg.Network, msg.Channel, unreachable)
 		return
 	}
 	if _, enrolled := sheet["level"]; !enrolled {
@@ -771,16 +782,32 @@ func (m *Manager) wipeChar(ctx context.Context, key string) {
 
 // Retire takes the hero under key out of play when account linking merges it
 // away: off the boards, out of its guild and offline. Its sheet and items stay
-// in the store, unreachable, so nothing is destroyed.
-func (m *Manager) Retire(key string) {
+// in the store, unreachable, so nothing is destroyed. After an error the hero may
+// still be in play: call it again.
+func (m *Manager) Retire(key string) error {
 	ctx := context.Background()
 	m.dropFromGuild(ctx, key)
-	_ = m.store.ZRem(ctx, boardKey(), key)
-	if m.playing(ctx, key) { // never write to a sheet that isn't there: that would enrol them
-		_ = m.store.HSet(ctx, sheetKey(key), "retired", 1) // no longer answers to its name
-		_, _ = m.store.ZIncr(ctx, retiredKey(), key, 1)    // off the board, so wipeAll finds it here
-	}
+	err := errors.Join(m.store.ZRem(ctx, boardKey(), key), m.markRetired(ctx, key))
 	m.dropHero(key)
+	return err
+}
+
+// markRetired stops key's hero answering to its name.
+func (m *Manager) markRetired(ctx context.Context, key string) error {
+	sheet, err := m.store.HGetAll(ctx, sheetKey(key))
+	if err != nil {
+		return err
+	}
+	if _, enrolled := sheet["level"]; !enrolled || sheet["retired"] != 0 {
+		return nil // never write to a sheet that isn't there: that would enrol them
+	}
+	if _, err := m.store.ZIncr(ctx, retiredKey(), key, 1); err != nil { // off the board, so wipeAll finds it here
+		return err
+	}
+	if err := m.store.HSet(ctx, sheetKey(key), "retired", 1); !errors.Is(err, errNoHero) {
+		return err
+	}
+	return nil // wiped just now
 }
 
 // dropHero takes key offline on every nick and tells the live API it's gone
