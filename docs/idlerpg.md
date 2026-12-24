@@ -346,6 +346,10 @@ the leaderboard. It updates live.
   page: every command (same source as `!rpg help`), the top heroes and guilds,
   and which foes the realm has met. Each has its own link — `#help`, `#hall`,
   `#bestiary` — so you can paste one in chat.
+- **Buttons for towns.** Pick a town and set out for it. Once you're there, rest,
+  shop, enchant or get revived without typing — each button says what it costs.
+  They follow the same rules as the `!rpg` commands, and chat doesn't hear
+  about it.
 - **Fights play out as battles.** Crossed swords over someone else mean there's
   one to watch. Dungeon rooms, stops in town and world bosses get a scene of
   their own too. The page only acts out what already happened — watching or not

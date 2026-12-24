@@ -65,24 +65,20 @@ func playerPos(sheet map[string]int64) (int64, int64, bool) {
 }
 
 // setTravel points a character at a town; they walk there over the next ticks.
-func (m *Manager) setTravel(msg chat.Message, fields []string) {
-	if len(fields) < 3 {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg travel <town>. towns: "+townNames())
-		return
+func (m *Manager) setTravel(p player, name string) string {
+	if name == "" {
+		return "usage: !rpg travel <town>. towns: " + townNames()
 	}
-	t, idx, ok := townByName(strings.Join(fields[2:], " "))
+	t, idx, ok := townByName(name)
 	if !ok {
-		m.out.Say(msg.Network, msg.Channel, "no such town. towns: "+townNames())
-		return
+		return "no such town. towns: " + townNames()
 	}
 	ctx := context.Background()
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
-	if s, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(s) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+	if s, _ := m.store.HGetAll(ctx, sheetKey(p.key)); len(s) == 0 {
+		return "you're not playing. !rpg to start the grind."
 	}
-	_ = m.store.HSet(ctx, sheetKey(pkey), "dest", int64(idx+1))
-	m.out.Say(msg.Network, msg.Channel, msg.Nick+" sets out for "+t.Name+".")
+	_ = m.store.HSet(ctx, sheetKey(p.key), "dest", int64(idx+1))
+	return p.nick + " sets out for " + t.Name + "."
 }
 
 // townStatus reports where a character is on the map.
@@ -121,50 +117,46 @@ func serviceHint(service string) string {
 }
 
 // rest heals to full at an inn.
-func (m *Manager) rest(msg chat.Message) {
-	m.townService(msg, "inn", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
+func (m *Manager) rest(p player) string {
+	return m.serve(p.key, "inn", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		if sheet["dmg"] == 0 && !poisoned(sheet) {
-			return msg.Nick + " is already hale and unpoisoned."
+			return p.nick + " is already hale and unpoisoned."
 		}
 		_ = m.store.HSet(ctx, sheetKey(pkey), "dmg", 0)
 		m.curePoison(ctx, pkey)
 		m.visited(pkey, t, DidRest, "", 0)
-		return fmt.Sprintf("%s rests at %s and recovers to full HP.", msg.Nick, t.Name)
+		return fmt.Sprintf("%s rests at %s and recovers to full HP.", p.nick, t.Name)
 	})
 }
 
 // shop quotes the market price.
-func (m *Manager) shop(msg chat.Message) {
-	m.townService(msg, "market", func(_ context.Context, _ string, sheet map[string]int64, t *town) string {
+func (m *Manager) shop(p player) string {
+	return m.serve(p.key, "market", func(_ context.Context, _ string, sheet map[string]int64, t *town) string {
 		lvl := sheet["level"]
 		return fmt.Sprintf("%s market: a level-%d item for %dg. !rpg buy <slot> — slots: %s",
 			t.Name, lvl+1, shopPrice(lvl), strings.Join(itemSlots, ", "))
 	})
 }
 
-// buy purchases a level-appropriate item for a slot.
-func (m *Manager) buy(msg chat.Message, fields []string) {
-	if len(fields) >= 3 && strings.EqualFold(fields[2], "potion") {
-		m.buyPotion(msg)
-		return
+// buy purchases a level-appropriate item for a slot, a potion or a mount.
+func (m *Manager) buy(p player, what string) string {
+	slot := strings.ToLower(what)
+	switch {
+	case slot == "potion":
+		return m.buyPotion(p)
+	case slot == "mount":
+		return m.buyMount(p)
+	case !isItemSlot(slot):
+		return "usage: !rpg buy <slot|potion|mount>. slots: " + strings.Join(itemSlots, ", ")
 	}
-	if len(fields) >= 3 && strings.EqualFold(fields[2], "mount") {
-		m.buyMount(msg)
-		return
-	}
-	if len(fields) < 3 || !isItemSlot(fields[2]) {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg buy <slot|potion|mount>. slots: "+strings.Join(itemSlots, ", "))
-		return
-	}
-	slot := strings.ToLower(fields[2])
-	m.townService(msg, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
+	return m.serve(p.key, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		lvl := sheet["level"]
 		price := shopPrice(lvl)
 		if sheet["gold"] < price {
 			return fmt.Sprintf("not enough gold — the %s wants %dg (you have %dg).", t.Name, price, sheet["gold"])
 		}
 		newLvl := lvl + 1
-		if newLvl <= sheet[itemField(slot)]*rarityMult(sheet[rarityField(slot)])/100 {
+		if !improves(sheet, slot, newLvl) {
 			return fmt.Sprintf("your %s is already better than what's on the shelf.", slot)
 		}
 		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
@@ -173,18 +165,18 @@ func (m *Manager) buy(msg chat.Message, fields []string) {
 		_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), 0)
 		_ = m.store.Del(ctx, nameKey(pkey, slot))
 		m.visited(pkey, t, DidBuy, slot, price)
-		return fmt.Sprintf("%s buys a level-%d %s for %dg.", msg.Nick, newLvl, slot, price)
+		return fmt.Sprintf("%s buys a level-%d %s for %dg.", p.nick, newLvl, slot, price)
 	})
 }
 
 // revive clears the downed state at a temple, for a price.
-func (m *Manager) revive(msg chat.Message) {
-	m.townService(msg, "temple", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
+func (m *Manager) revive(p player) string {
+	return m.serve(p.key, "temple", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		class, _ := m.store.GetStr(ctx, classKey(pkey))
 		if !isDowned(sheet, class) {
-			return msg.Nick + " isn't downed — no need for the temple."
+			return p.nick + " isn't downed — no need for the temple."
 		}
-		price := 15 + sheet["level"]*4
+		price := revivePrice(sheet["level"])
 		if sheet["gold"] < price {
 			return fmt.Sprintf("the priests of %s want %dg to revive you (you have %dg).", t.Name, price, sheet["gold"])
 		}
@@ -192,17 +184,12 @@ func (m *Manager) revive(msg chat.Message) {
 		_ = m.store.HSet(ctx, sheetKey(pkey), "dmg", 0)
 		m.curePoison(ctx, pkey)
 		m.visited(pkey, t, DidRevive, "", price)
-		return fmt.Sprintf("the temple of %s revives %s — full HP, -%dg.", t.Name, msg.Nick, price)
+		return fmt.Sprintf("the temple of %s revives %s — full HP, -%dg.", t.Name, p.nick, price)
 	})
 }
 
-// townService is the shared gate for a service command: it loads the character,
-// checks they're standing at a town offering `service`, and runs `do`.
-func (m *Manager) townService(msg chat.Message, service string, do func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string) {
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
-	m.out.Say(msg.Network, msg.Channel, m.serve(pkey, service, do))
-}
-
+// serve is the shared gate for a service command: it loads the character, checks
+// they're standing at a town offering `service`, and runs `do`.
 func (m *Manager) serve(pkey, service string, do func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string) string {
 	m.smu.Lock()
 	defer m.smu.Unlock()
@@ -223,6 +210,13 @@ func (m *Manager) serve(pkey, service string, do func(ctx context.Context, pkey 
 }
 
 func shopPrice(level int64) int64 { return (level + 1) * 8 }
+
+func revivePrice(level int64) int64 { return 15 + level*4 }
+
+// improves reports whether a plain item of that level beats what's in slot.
+func improves(sheet map[string]int64, slot string, level int64) bool {
+	return level > sheet[itemField(slot)]*rarityMult(sheet[rarityField(slot)])/100
+}
 
 func isItemSlot(s string) bool {
 	s = strings.ToLower(s)

@@ -3,8 +3,6 @@ package game
 import (
 	"context"
 	"fmt"
-
-	"github.com/castwright/questwright/chat"
 )
 
 // Status effects are temporary conditions measured in ticks. Poison is a
@@ -55,13 +53,15 @@ func blessed(sheet map[string]int64) bool { return sheet["bless"] > 0 }
 
 const blessTicks = 8 // how many ticks a bought blessing lasts
 
+func blessPrice(level int64) int64 { return 25 + level*3 }
+
 // bless handles !rpg bless at a temple — buy a temporary combat blessing.
-func (m *Manager) bless(msg chat.Message) {
-	m.townService(msg, "temple", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
+func (m *Manager) bless(p player) string {
+	return m.serve(p.key, "temple", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		if blessed(sheet) {
-			return msg.Nick + " already walks under a blessing."
+			return p.nick + " already walks under a blessing."
 		}
-		price := 25 + sheet["level"]*3
+		price := blessPrice(sheet["level"])
 		if sheet["gold"] < price {
 			return fmt.Sprintf("the priests of %s ask %dg for a blessing (you have %dg).", t.Name, price, sheet["gold"])
 		}
@@ -69,7 +69,7 @@ func (m *Manager) bless(msg chat.Message) {
 		_ = m.store.HSet(ctx, sheetKey(pkey), "bless", blessTicks)
 		m.visited(pkey, t, DidBless, "", price)
 		return fmt.Sprintf("🕊️ the temple of %s blesses %s — +%d attack, +%d damage in the wilds for a while. -%dg.",
-			t.Name, msg.Nick, blessAtk, blessDmg, price)
+			t.Name, p.nick, blessAtk, blessDmg, price)
 	})
 }
 

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"github.com/castwright/questwright/chat"
 )
 
 // Enchanting is the high-end gold sink: at a market you can pay to push an
@@ -21,16 +19,14 @@ func enchantCost(level, curRarity int64) int64 {
 }
 
 // enchant handles !rpg enchant <slot> at a market.
-func (m *Manager) enchant(msg chat.Message, fields []string) {
-	if len(fields) < 3 || !isItemSlot(fields[2]) {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg enchant <slot>. slots: "+strings.Join(itemSlots, ", "))
-		return
+func (m *Manager) enchant(p player, what string) string {
+	if !isItemSlot(what) {
+		return "usage: !rpg enchant <slot>. slots: " + strings.Join(itemSlots, ", ")
 	}
-	slot := strings.ToLower(fields[2])
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
+	slot := strings.ToLower(what)
 	var line string // what they did, "" if nothing
 	var legendary bool
-	reply := m.serve(pkey, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
+	reply := m.serve(p.key, "market", func(ctx context.Context, pkey string, sheet map[string]int64, t *town) string {
 		lvl := sheet[itemField(slot)]
 		if lvl <= 0 {
 			return "you have no " + slot + " to enchant — find or buy one first."
@@ -63,9 +59,8 @@ func (m *Manager) enchant(msg chat.Message, fields []string) {
 		}
 		line += affixSuffix(afx)
 		m.visited(pkey, t, DidEnchant, slot, cost)
-		return "✨ " + msg.Nick + line + fmt.Sprintf(" for %dg.", cost)
+		return "✨ " + p.nick + line + fmt.Sprintf(" for %dg.", cost)
 	})
-	p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
 	if legendary {
 		m.awardFeat(context.Background(), p, 1<<4) // Treasure Hunter
 		m.bumpStat("legendaries", 1)
@@ -73,5 +68,5 @@ func (m *Manager) enchant(msg chat.Message, fields []string) {
 	if line != "" {
 		m.record("✨ " + m.publicName(p) + line + "!") // feed-worthy
 	}
-	m.out.Say(msg.Network, msg.Channel, reply)
+	return reply
 }

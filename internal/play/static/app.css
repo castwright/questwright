@@ -60,6 +60,11 @@ button:disabled { opacity: .55; cursor: default; }
 .sub { color: var(--dim); font-size: .92rem; }
 .pitch { max-width: 34rem; margin: .5rem 0 .9rem; }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.town { margin-top: .8rem; }
+.town .row { margin-top: .6rem; align-items: center; }
+.town button { text-align: left; }
+.town [role=status]:not(:empty) { margin-top: .6rem; }
+select { font: inherit; font-size: .92rem; color: var(--text); background: var(--night); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; min-height: 2.25rem; max-width: 100%; }
 
 .bar { height: .55rem; border-radius: 99px; background: #0d1615; overflow: hidden; margin: .25rem 0 .1rem; }
 .bar i { display: block; height: 100%; width: 0; background: var(--ember); transition: width .4s; }

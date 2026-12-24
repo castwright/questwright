@@ -4,11 +4,13 @@ import { Heartbeat } from './heartbeat.js';
 import { Watch } from './player.js';
 import { loadPack, loadSprites } from './sprites.js';
 import { TopDown } from './topdown.js';
+import { Town } from './town.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
 
 const state = { who: null, hero: null, world: null, boards: [], beat: null, link: true, code: null };
 const watch = new Watch($('watch'));
+const town = new Town($('town'), act);
 let scene, heart;
 
 const PLATFORMS = { twitch: 'Twitch', youtube: 'YouTube', kick: 'Kick', discord: 'Discord' };
@@ -123,6 +125,14 @@ function release() {
 }
 const hold = (fn) => { if (scene?.busy) held.push(fn); else fn(); };
 
+// act has your hero do something. If it has a scene, that plays before the page
+// says how it went. The scene's event can land a moment after the answer does.
+async function act(what, which) {
+  const { hero, said } = await post('api/act', state.who.csrf, { do: what, what: which });
+  await new Promise((done) => { setTimeout(() => hold(() => { if (hero) setHero(hero); done(); }), 200); });
+  return said;
+}
+
 // fightsChanged keeps the button for watching someone else's fight in step. The
 // mark on the map does the same thing, but you can't reach that with a keyboard.
 function fightsChanged() {
@@ -211,6 +221,7 @@ function setHero(h) {
   state.ttlAt = Date.now();
   if (before && h.level > before.level) scene?.float(`Level ${h.level}!`);
   drawHero();
+  town.draw(h, state.world.map.towns);
   drawScene();
   drawPresence();
   drawMap();

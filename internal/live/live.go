@@ -136,6 +136,8 @@ type API struct {
 	closed bool // the world is gone
 
 	tools map[string]*tools // Streamer.Key → what their tools have used up; under mu
+
+	acts ratelimit.ByAddress
 }
 
 // New builds the API and installs it as g's publisher. Call Run to start
@@ -164,7 +166,7 @@ func New(c Config) *API {
 	}
 	a := &API{
 		c: c, log: c.Log, inbox: make(chan game.Event, inboxSize), subs: map[*sub]struct{}{},
-		tools: map[string]*tools{},
+		tools: map[string]*tools{}, acts: ratelimit.ByAddress{Max: actRate},
 	}
 	// Start from the clock, not 0, so ids keep rising across restarts and one
 	// from the last run is never taken for one of ours. In milliseconds: no
@@ -423,6 +425,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hall", a.hall)
 	mux.HandleFunc("GET /api/bestiary", a.bestiary)
 	mux.HandleFunc("GET /api/stream", a.stream)
+	mux.HandleFunc("POST /api/act", a.act)
 	if a.c.StreamToken != "" || a.c.Streamer != nil {
 		mux.HandleFunc("GET /api/overlay", a.overlay)
 		if a.c.Tip != nil || a.c.Streamer != nil {
@@ -470,10 +473,12 @@ func (a *API) heroView(ctx context.Context, key string) (HeroView, bool) {
 	return HeroView{CharView: cv, Online: a.c.Game.IsOnline(key)}, true
 }
 
-// ownView is your own hero: the public sheet plus what's in your stash.
+// ownView is your own hero: the public sheet plus what's in your stash and what
+// they could do where they are.
 type ownView struct {
 	HeroView
-	Stash []game.ItemView `json:"stash"`
+	Stash  []game.ItemView `json:"stash"`
+	Offers []game.Offer    `json:"offers"`
 }
 
 func (a *API) ownView(ctx context.Context, key string) (ownView, bool) {
@@ -481,7 +486,7 @@ func (a *API) ownView(ctx context.Context, key string) (ownView, bool) {
 	if !ok {
 		return ownView{}, false
 	}
-	return ownView{HeroView: h, Stash: game.ReadStash(ctx, a.c.Store, key)}, true
+	return ownView{HeroView: h, Stash: game.ReadStash(ctx, a.c.Store, key), Offers: game.ReadOffers(ctx, a.c.Store, key)}, true
 }
 
 type meView struct {
@@ -498,12 +503,16 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	a.writeMe(w, r, v.Account)
 }
 
-func (a *API) writeMe(w http.ResponseWriter, r *http.Request, account string) {
+func (a *API) meView(r *http.Request, account string) meView {
 	out := meView{Account: account}
 	if h, ok := a.ownView(r.Context(), account); ok {
 		out.Hero = &h
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
+}
+
+func (a *API) writeMe(w http.ResponseWriter, r *http.Request, account string) {
+	writeJSON(w, http.StatusOK, a.meView(r, account))
 }
 
 // enlist makes the viewer's hero and answers like /api/me. Doing it twice is
