@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -366,5 +368,55 @@ func TestPastWorldsHaveHeirs(t *testing.T) {
 	must(t, err)
 	if err := n.AddWorld(ctx, made("old", "twitch|2")); !errors.Is(err, ErrWorldExists) {
 		t.Errorf("a new world over someone's heroes = %v", err)
+	}
+}
+
+// readOnly notices anything being written.
+type readOnly struct {
+	store.Store
+	on     atomic.Bool
+	writes atomic.Int32
+}
+
+func (r *readOnly) note() {
+	if r.on.Load() {
+		r.writes.Add(1)
+	}
+}
+
+func (r *readOnly) SetStr(ctx context.Context, key, value string) error {
+	r.note()
+	return r.Store.SetStr(ctx, key, value)
+}
+
+func (r *readOnly) HSet(ctx context.Context, key, field string, value int64) error {
+	r.note()
+	return r.Store.HSet(ctx, key, field, value)
+}
+
+func (r *readOnly) Del(ctx context.Context, key string) error {
+	r.note()
+	return r.Store.Del(ctx, key)
+}
+
+// Looking up whose a channel is only looks, even for an identity that's been
+// unlinked, one nobody's signed in with, and one from before accounts kept track
+// of who left.
+func TestLookingUpAnOwnerWritesNothing(t *testing.T) {
+	st := &readOnly{Store: store.NewMem()}
+	n, err := newNetwork(networkConfig(), quietLog(), st)
+	must(t, err)
+	defer n.Close()
+	ctx := t.Context()
+	acct := signIn(t, n, "twitch|id-ann")
+	link(t, n, acct, "youtube|UCann")
+	unlink(n, "ann")
+	must(t, st.HSet(ctx, "acct:links:twitch|id-old", "twitch|id-old", 0))
+	st.on.Store(true)
+	for _, ident := range []string{"twitch|id-ann", "twitch|id-nobody", "twitch|id-old", "youtube|UCann"} {
+		n.Holder(ctx, ident)
+	}
+	if got := st.writes.Load(); got != 0 {
+		t.Errorf("%d writes", got)
 	}
 }
