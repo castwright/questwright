@@ -516,3 +516,26 @@ func TestForwardedFor(t *testing.T) {
 		t.Fatalf("untrusted clientIP = %q, want the peer", got)
 	}
 }
+
+// Closing ends the open streams and refuses new ones.
+func TestCloseEndsStreams(t *testing.T) {
+	r := newRig(t, nil)
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	r.api.Close()
+	r.api.Close() // twice is fine
+	for deadline := time.After(5 * time.Second); ; {
+		select {
+		case _, open := <-frames:
+			if open {
+				continue
+			}
+		case <-deadline:
+			t.Fatal("the stream outlived its world")
+		}
+		break
+	}
+	if resp, _ := r.stream(t, nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a stream on a closed world = %d; want 404", resp.StatusCode)
+	}
+}

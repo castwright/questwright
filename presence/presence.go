@@ -143,6 +143,11 @@ func (c *Channel) Run(ctx context.Context, sink Sink) error {
 type Activity struct {
 	Shared SharedNicks // set it before the first Observe
 
+	// Follow reports someone present again when they speak in another channel,
+	// so news about them goes where they are now. Set it before the first
+	// Observe, in a world where it matters whose channel that is.
+	Follow bool
+
 	window     time.Duration
 	now        func() time.Time
 	sweepEvery time.Duration
@@ -153,8 +158,8 @@ type Activity struct {
 }
 
 type speaker struct {
-	network, nick, account string
-	last                   time.Time
+	network, nick, account, channel string
+	last                            time.Time
 }
 
 // NewActivity returns a chat-activity source with the given window. now is the
@@ -181,7 +186,8 @@ func (a *Activity) Observe(msg chat.Message) {
 	if ok {
 		sp.last = a.now()
 	}
-	if ok && strings.EqualFold(sp.nick, msg.Nick) {
+	moved := ok && a.Follow && !strings.EqualFold(sp.channel, msg.Channel)
+	if ok && !moved && strings.EqualFold(sp.nick, msg.Nick) {
 		a.mu.Unlock()
 		return
 	}
@@ -190,7 +196,7 @@ func (a *Activity) Observe(msg chat.Message) {
 		a.mu.Unlock()
 		return
 	}
-	a.seen[key] = &speaker{network: msg.Network, nick: msg.Nick, account: msg.Account, last: a.now()}
+	a.seen[key] = &speaker{network: msg.Network, nick: msg.Nick, account: msg.Account, channel: msg.Channel, last: a.now()}
 	a.mu.Unlock()
 	sink.Present(msg.Network, msg.Nick, msg.Account, msg.Channel)
 }
@@ -202,15 +208,31 @@ func (a *Activity) Sweep() {
 		return
 	}
 	now := a.now()
+	a.expire(sink, func(sp *speaker) bool { return now.Sub(sp.last) >= a.window })
+}
+
+// Forget marks absent everyone last heard from in one channel, for when a world
+// leaves it.
+func (a *Activity) Forget(network, channel string) {
+	a.expire(a.slot.get(), func(sp *speaker) bool {
+		return sp.network == network && strings.EqualFold(sp.channel, channel)
+	})
+}
+
+// expire marks absent every speaker over picks. sink may be nil.
+func (a *Activity) expire(sink Sink, over func(*speaker) bool) {
 	var gone []*speaker
 	a.mu.Lock()
 	for k, sp := range a.seen {
-		if now.Sub(sp.last) >= a.window {
+		if over(sp) {
 			gone = append(gone, sp)
 			delete(a.seen, k)
 		}
 	}
 	a.mu.Unlock()
+	if sink == nil {
+		return
+	}
 	for _, sp := range gone {
 		sink.Absent(sp.network, sp.nick, sp.account, Timeout)
 	}

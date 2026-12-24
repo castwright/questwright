@@ -133,3 +133,30 @@ func TestHeartbeatUnknownWorldAndCleanup(t *testing.T) {
 		t.Fatalf("left behind: %d accounts, %d sessions", len(r.seen), len(r.sessions))
 	}
 }
+
+func TestHeartbeatRemoveWorld(t *testing.T) {
+	r := newHB()
+	r.beat("a", "t1")
+	r.RemoveWorld("a")
+	r.a.take()
+	r.clk.advance(BeatWindow)
+	r.Sweep()
+	if res := r.beat("a", "t1"); res.Present || res.Reason != "unsupported" {
+		t.Fatalf("beat in a removed world = %+v", res)
+	}
+	eq(t, r.a.take())
+
+	// Removed, and even added back, while a beat is being judged.
+	r.AddWorld("a", r.a, func(string) string {
+		r.RemoveWorld("a")
+		r.AddWorld("a", r.a, func(string) string { return "" })
+		return ""
+	})
+	if res := r.beat("a", "t1"); res.Present {
+		t.Fatalf("a beat outlived its world: %+v", res)
+	}
+	eq(t, r.a.take())
+	if res := r.beat("a", "t1"); !res.Present {
+		t.Fatalf("beat after adding it back = %+v", res)
+	}
+}

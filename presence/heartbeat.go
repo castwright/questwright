@@ -45,7 +45,7 @@ type Heartbeat struct {
 	now func() time.Time
 
 	mu       sync.Mutex
-	worlds   map[string]beatWorld
+	worlds   map[string]*beatWorld
 	seen     map[string]*tab        // account → its counting tab
 	sessions map[string][]time.Time // session → recent beats
 }
@@ -63,7 +63,7 @@ type tab struct {
 
 // NewHeartbeat returns a heartbeat source with no worlds. now is the clock.
 func NewHeartbeat(now func() time.Time) *Heartbeat {
-	return &Heartbeat{now: now, worlds: map[string]beatWorld{}, seen: map[string]*tab{}, sessions: map[string][]time.Time{}}
+	return &Heartbeat{now: now, worlds: map[string]*beatWorld{}, seen: map[string]*tab{}, sessions: map[string][]time.Time{}}
 }
 
 // AddWorld lets world receive beats. sink gets Present on every counted beat
@@ -74,7 +74,20 @@ func NewHeartbeat(now func() time.Time) *Heartbeat {
 func (h *Heartbeat) AddWorld(world string, sink Sink, gate func(account string) string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.worlds[world] = beatWorld{sink: sink, gate: gate}
+	h.worlds[world] = &beatWorld{sink: sink, gate: gate}
+}
+
+// RemoveWorld stops world's beats and forgets who was in it. Once it returns,
+// the world's sink isn't called again.
+func (h *Heartbeat) RemoveWorld(world string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.worlds, world)
+	for account, t := range h.seen {
+		if t.world == world {
+			delete(h.seen, account)
+		}
+	}
 }
 
 // Beat records one beat.
@@ -93,6 +106,9 @@ func (h *Heartbeat) Beat(b Beat) BeatResult {
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.worlds[b.World] != w {
+		return BeatResult{Reason: "unsupported"} // removed while we asked
+	}
 	now := h.now()
 	cur := h.seen[b.Account]
 	if cur != nil && now.Sub(cur.last) >= BeatWindow {

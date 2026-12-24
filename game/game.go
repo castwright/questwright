@@ -99,6 +99,8 @@ type Manager struct {
 
 	shared   presence.SharedNicks      // networks where a nick isn't enough to tell people apart
 	needsTab func(network string) bool // networks where chat alone doesn't put a hero online
+
+	streams func(network, channel string) string // whose stream a channel is, nil when they're all one
 }
 
 // Manager is the presence sink for its world.
@@ -935,6 +937,31 @@ func (m *Manager) Absent(network, nick, account string, reason presence.AbsentRe
 	m.mu.Unlock()
 	if gone {
 		m.publish(Event{Kind: EventOffline, Hero: p.key})
+	}
+}
+
+// LeaveChannel is the world no longer playing in a channel. Whoever was online
+// there goes offline, whatever the ruleset charges for leaving: they didn't. A
+// hero with the game open stays, with nowhere to be announced.
+func (m *Manager) LeaveChannel(network, channel string) {
+	var gone []string
+	m.mu.Lock()
+	for entry, p := range m.online {
+		switch {
+		case p.network != network || !strings.EqualFold(p.channel, channel):
+		case p.web:
+			p.network, p.channel = "", ""
+			m.online[entry] = p
+		default:
+			delete(m.online, entry)
+			if !m.onlineKeyLocked(p.key) {
+				gone = append(gone, p.key)
+			}
+		}
+	}
+	m.mu.Unlock()
+	for _, key := range gone {
+		m.publish(Event{Kind: EventOffline, Hero: key})
 	}
 }
 

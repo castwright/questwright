@@ -267,3 +267,27 @@ func TestSharedNicksKey(t *testing.T) {
 		}
 	}
 }
+
+// Follow reports a speaker again when they turn up in another channel; Forget
+// drops the ones last heard from in a channel, and nobody else.
+func TestActivityFollowAndForget(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(0, 0)}
+	a := NewActivity(10*time.Minute, clk.now)
+	a.Follow = true
+	sink := &recSink{}
+	defer a.Attach(sink)()
+	in := func(nick, channel string) {
+		m := say(nick, "hi")
+		m.Channel = channel
+		a.Observe(m)
+	}
+	in("alice", "#a")
+	in("alice", "#A")
+	in("bob", "#a")
+	in("alice", "#b")
+	eq(t, sink.take(), "present net alice acct-alice #a", "present net bob acct-bob #a", "present net alice acct-alice #b")
+	a.Forget("net", "#A")
+	eq(t, sink.take(), "absent net bob timeout")
+	in("bob", "#a") // not remembered as still here
+	eq(t, sink.take(), "present net bob acct-bob #a")
+}

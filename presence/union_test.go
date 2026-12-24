@@ -1,6 +1,9 @@
 package presence
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestUnionHoldsUntilTheLastSourceLetsGo(t *testing.T) {
 	for _, order := range [][2]string{{"chat", "list"}, {"list", "chat"}} {
@@ -46,4 +49,48 @@ func TestUnionRename(t *testing.T) {
 	rec.take()
 	list.Absent("irc", "bobby", "", Timeout)
 	eq(t, rec.take(), "absent irc bobby timeout")
+}
+
+// When a source goes away for good, everyone only it had goes with it.
+func TestUnionRelease(t *testing.T) {
+	rec := &recSink{}
+	u := NewUnion(rec)
+	u.Follow = true
+	a, b := u.From("#a"), u.From("#b")
+	a.Present("tw", "ann", "1", "#a")
+	b.Present("tw", "bob", "2", "#b")
+	b.Present("tw", "cat", "3", "#b")
+	a.Present("tw", "cat", "3", "#a") // in both, last heard from in #a
+	rec.take()
+	u.Release("#a")
+	got := rec.take()
+	slices.Sort(got)
+	eq(t, got, "absent tw ann timeout", "present tw cat 3 #b")
+	u.Release("#b")
+	got = rec.take()
+	slices.Sort(got)
+	eq(t, got, "absent tw bob timeout", "absent tw cat timeout")
+	if len(u.held) != 0 {
+		t.Fatalf("left behind: %v", u.held)
+	}
+}
+
+// Follow moves people to a channel that still has them. Without it, a source
+// letting go says nothing while another holds on.
+func TestUnionFollow(t *testing.T) {
+	for _, follow := range []bool{true, false} {
+		rec := &recSink{}
+		u := NewUnion(rec)
+		u.Follow = follow
+		a, b := u.From("#a"), u.From("#b")
+		b.Present("tw", "ann", "1", "#b")
+		a.Present("tw", "ann", "1", "#a")
+		rec.take()
+		a.Absent("tw", "ann", "", Timeout)
+		if follow {
+			eq(t, rec.take(), "present tw ann 1 #b")
+		} else {
+			eq(t, rec.take())
+		}
+	}
 }

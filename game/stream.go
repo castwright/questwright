@@ -3,7 +3,16 @@ package game
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 )
+
+// SetStreams splits a world between several streamers. of says whose stream a
+// channel is, as any name that's the same for all of that streamer's channels.
+// What happens on a stream then rewards its own viewers and is announced only
+// there. Without it, every channel is one stream. Call it before the world
+// starts.
+func (m *Manager) SetStreams(of func(network, channel string) string) { m.streams = of }
 
 // StreamEvent is the hook platform adapters call when the audience does
 // something: a sub, a raid, a cheer. The world's Ruleset decides what happens;
@@ -32,8 +41,17 @@ func (m *Manager) StreamEvent(ev StreamEvent) bool {
 }
 
 // streamTarget is the hero a stream event rewards: the actor if they're an
-// enrolled hero, else a random present one.
+// enrolled hero, else a random present one. In a world several streamers share,
+// the news stays where the event happened, wherever the hero is.
 func (m *Manager) streamTarget(ctx context.Context, ev StreamEvent) (player, bool) {
+	p, ok := m.pickStreamTarget(ctx, ev)
+	if m.streams != nil {
+		p.network, p.channel = ev.Network, ev.Channel
+	}
+	return p, ok
+}
+
+func (m *Manager) pickStreamTarget(ctx context.Context, ev StreamEvent) (player, bool) {
 	if ev.Actor != "" {
 		if p, ok := m.onlinePlayer(ev.Network, ev.Actor, ev.Account); ok {
 			return p, true
@@ -43,7 +61,39 @@ func (m *Manager) streamTarget(ctx context.Context, ev StreamEvent) (player, boo
 			return player{network: ev.Network, nick: ev.Actor, channel: ev.Channel, key: key}, true
 		}
 	}
+	if m.streams != nil {
+		return m.randomViewer(m.streams(ev.Network, ev.Channel))
+	}
 	return m.randomOnline()
+}
+
+// randomViewer picks a random hero online in one of stream's channels.
+func (m *Manager) randomViewer(stream string) (player, bool) {
+	seen := map[string]bool{}
+	var all []player
+	for _, p := range m.entries() {
+		if !seen[p.key] && m.streams(p.network, p.channel) == stream {
+			seen[p.key] = true
+			all = append(all, p)
+		}
+	}
+	if len(all) == 0 {
+		return player{}, false
+	}
+	return all[m.roll(len(all))], true
+}
+
+// entries is every way anyone is online, so a hero in two channels is here
+// twice.
+func (m *Manager) entries() []player {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keys := slices.Sorted(maps.Keys(m.online))
+	out := make([]player, len(keys))
+	for i, k := range keys {
+		out[i] = m.online[k]
+	}
+	return out
 }
 
 // raidBoss raises a world boss sized for the present crowd plus the raiders.

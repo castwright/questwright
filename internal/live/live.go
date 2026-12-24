@@ -110,7 +110,7 @@ type sub struct {
 	session string
 	ip      string
 	ch      chan frame
-	gone    chan struct{} // closed when the hub drops this stream as slow
+	gone    chan struct{} // closed when the hub drops this stream: too slow, or the world is gone
 	once    sync.Once
 }
 
@@ -126,6 +126,8 @@ type API struct {
 	seq  uint64  // id of the newest public event
 	ring []frame // the newest public events, oldest first
 	subs map[*sub]struct{}
+
+	closed bool // the world is gone
 
 	overlayLimit, tipLimit rateLimit
 	tips                   tipLog
@@ -185,6 +187,20 @@ func (a *API) Run(ctx context.Context) error {
 		case e := <-a.inbox:
 			a.handle(ctx, e)
 		}
+	}
+}
+
+var errClosed = errors.New("no such world")
+
+// Close ends every open stream and refuses new ones. It's for a world that's
+// going away while the server runs.
+func (a *API) Close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.closed = true
+	for s := range a.subs {
+		delete(a.subs, s)
+		s.drop()
 	}
 }
 
@@ -561,6 +577,9 @@ var errTooMany = errors.New("too many streams")
 func (a *API) subscribe(s *sub, last uint64, resume bool) (missed []frame, reset bool, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.closed {
+		return nil, false, errClosed
+	}
 	perSession, perIP := 0, 0
 	for o := range a.subs {
 		if s.session != "" && o.session == s.session {
@@ -603,6 +622,10 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	last, resume := lastEventID(r)
 	missed, reset, err := a.subscribe(s, last, resume)
+	if errors.Is(err, errClosed) {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusTooManyRequests, err.Error())
 		return
@@ -659,7 +682,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-s.gone:
-			return // too slow: the client reconnects with Last-Event-ID
+			return // the client reconnects with Last-Event-ID
 		case f := <-s.ch:
 			if write(f) != nil {
 				return
