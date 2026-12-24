@@ -304,6 +304,7 @@ func (s *Server) SetWorldRules(ctx context.Context, id string, alwaysLive, stric
 		if w.watch.strict.Swap(strict) == strict {
 			return nil
 		}
+		w.watch.forgetChatters() // nobody keeps the list up to date without strict
 		for _, c := range w.channels() {
 			if c.platform == "twitch" {
 				redo = append(redo, ChannelSpec{Network: c.network, Channel: c.channel})

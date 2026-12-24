@@ -61,12 +61,35 @@ func (w *World) chatters(ctx context.Context, key string) []live.Chatter {
 	return w.chattersOn(ctx, key, w.channels())
 }
 
-// chattersOn is chatters for someone who may only know about these channels.
-func (w *World) chattersOn(ctx context.Context, key string, bound []worldChannel) []live.Chatter {
+// identities is everyone a hero is.
+func (w *World) identities(ctx context.Context, key string) []string {
 	ids := w.accounts.Identities(ctx, key)
 	if len(ids) == 0 && w.accounts.Current(ctx, key) == key {
-		ids = []string{key} // never linked: the key is the identity
+		return []string{key} // never linked: the key is the identity
 	}
+	return ids
+}
+
+// inChatOn reports whether Twitch lists a hero in one of these channels' chats. It
+// only knows in a strict world: elsewhere, being on that list puts them online.
+func (w *World) inChatOn(ctx context.Context, key string, cs []worldChannel) bool {
+	if w.watch == nil || !w.watch.strict.Load() {
+		return false
+	}
+	for _, id := range w.identities(ctx, key) {
+		user, ok := strings.CutPrefix(id, "twitch|")
+		if ok && slices.ContainsFunc(w.watch.chattingIn(user), func(in worldChannel) bool {
+			return slices.ContainsFunc(cs, func(c worldChannel) bool { return c.key == in.key })
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// chattersOn is chatters for someone who may only know about these channels.
+func (w *World) chattersOn(ctx context.Context, key string, bound []worldChannel) []live.Chatter {
+	ids := w.identities(ctx, key)
 	var out []live.Chatter
 	for _, id := range ids {
 		platform, user, ok := strings.Cut(id, "|")
@@ -88,15 +111,18 @@ func (w *World) chattersOn(ctx context.Context, key string, bound []worldChannel
 
 // tip gives one online hero a hand. Nobody picks which: a tip only carries a
 // name its donor typed.
-func (w *World) tip(cents int64) bool { return w.tipIn(w.channels(), cents) }
+func (w *World) tip(cents int64) bool { return w.Game.StreamEvent(tipOn(w.channels(), cents)) }
 
-// tipIn is tip for the streamer with these channels. The news goes to the first.
-func (w *World) tipIn(cs []worldChannel, cents int64) bool {
+// tipAmong is tip for the streamer with these channels, whose viewers these are.
+func (w *World) tipAmong(cs []worldChannel, viewers []string, cents int64) bool {
+	return w.Game.StreamEventAmong(tipOn(cs, cents), viewers)
+}
+
+// tipOn is a tip whose news goes to the first of these channels.
+func tipOn(cs []worldChannel, cents int64) game.StreamEvent {
 	var home worldChannel
 	if len(cs) > 0 {
 		home = cs[0]
 	}
-	return w.Game.StreamEvent(game.StreamEvent{
-		Kind: game.Tip, Network: home.network, Channel: home.channel, Amount: cents,
-	})
+	return game.StreamEvent{Kind: game.Tip, Network: home.network, Channel: home.channel, Amount: cents}
 }
