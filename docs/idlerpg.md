@@ -361,11 +361,42 @@ never did. Unlinked, you get a per-platform character, which is fine too. See
 
 ## Admin / Dungeon-Master controls
 
-The game has Dungeon-Master commands, but **`cmd/questwright` has no way to name an
-admin yet**. Type one and the answer is "the gods do not heed you", whoever you are.
-They only work in a program of your own that embeds the `game` package and says who's
-an admin with `SetAuthz`. They're typed in channel, like all `!rpg` commands — "DM"
-here means Dungeon Master, not direct message.
+Name a world's admins in its config, and they can run the Dungeon-Master commands
+there. Anyone else gets "the gods do not heed you". They're typed in channel, like all
+`!rpg` commands — "DM" here means Dungeon Master, not direct message.
+
+```yaml
+worlds:
+  - id: default
+    channels:
+      - {network: twitch, channel: somestreamer}
+      - {network: libera, channel: "#idlerpg"}
+    admins:
+      - {network: twitch, account: "12345678"}
+      - {network: libera, account: yourname}
+```
+
+- `network` is an adapter's name, and the world needs a channel on it. The same person
+  on two networks is two entries.
+- `account` is what the platform verifies, **never a nick or display name** — anyone can
+  take one of those. Someone the platform hasn't verified is never an admin.
+- An admin runs that world only. Worlds added while the server runs don't have any.
+- The server checks the list at start, and won't run with an entry that can't work.
+- With no admins, How to play leaves these commands out.
+
+If the server has [viewer sign-in](#viewer-sign-in), sign in at `/login`: it lists your
+ID on each platform you've linked, after the `|` in `twitch|12345678`. Otherwise:
+
+| Platform | `account` is | Where to find yours |
+|---|---|---|
+| Twitch | your numeric user ID | The [Twitch CLI](https://dev.twitch.tv/docs/cli/api-command/): `twitch api get /users -q login=yourname`, then read `id` |
+| YouTube | your channel ID, `UC…` | [Settings → Advanced settings](https://support.google.com/youtube/answer/3250431), signed in as the channel's owner |
+| Kick | your numeric user ID | `user_id` from Kick's [`GET /public/v1/users`](https://docs.kick.com/apis/users), called with your own token |
+| Discord | your numeric user ID | Turn on Developer Mode, then [Copy User ID](https://support.discord.com/hc/en-us/articles/206346498) from your profile |
+| IRC | your services account | `/whois yournick` while logged in: the "is logged in as" line |
+
+On IRC the network has to say who's logged in on every line (the IRCv3 `account-tag`
+capability). On one that doesn't, nobody's verified, so nobody's an admin.
 
 - `!rpg pause` / `!rpg resume` — freeze or resume the whole game.
 - `!rpg push <name> <secs>` — move a player's clock (negative = toward the next level).

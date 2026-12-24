@@ -119,13 +119,17 @@ func signInAs(t *testing.T, name string) *httptest.Server {
 	return srv
 }
 
-func newPlayWorld(t *testing.T, viewer string) *playWorld {
+func newPlayWorld(t *testing.T, viewer string, tweaks ...func(*Config)) *playWorld {
 	t.Helper()
 	idp := signInAs(t, viewer)
 	srv, web, _ := loginServer(t, streamWorld, func(c *Config) {
 		p := c.Login.Providers["twitch"]
 		p.AuthURL, p.TokenURL, p.APIURL = idp.URL+"/authorize", idp.URL+"/token", idp.URL
 		c.Login.Providers["twitch"] = p
+		c.Worlds[0].Admins = []AdminConfig{{Network: "tw", Account: "777"}} // so How to play lists their commands
+		for _, tweak := range tweaks {
+			tweak(c)
+		}
 	})
 	pw := &playWorld{srv: srv, web: web, tw: twitchHub(srv)}
 	// The server's heartbeat again, on a clock the test can move. In place,
@@ -372,6 +376,19 @@ func TestBrowser(t *testing.T) {
 			t.Parallel()
 			c.run(t, worlds[i], openTab(chrome, t, worlds[i], chromedp.WithNewBrowserContext()))
 		})
+	}
+}
+
+// With nobody to use them, How to play doesn't list the admin commands.
+func TestBrowserHelpWithoutAdmins(t *testing.T) {
+	pw := newPlayWorld(t, "Bob", func(c *Config) { c.Worlds[0].Admins = nil })
+	chrome, stop := chromedp.NewContext(context.Background())
+	t.Cleanup(stop)
+	b := openTab(chrome, t, pw)
+	b.click("more", "How to play")
+	b.sees("page-body", game.Affixes()[0].Cmd) // the last section before them
+	if s := b.must(`document.getElementById('page-body').innerText`); strings.Contains(s, game.AdminHelp().Items[0].Cmd) || strings.Contains(s, "admins") {
+		t.Errorf("How to play lists admin commands in a world without admins:\n%s", s)
 	}
 }
 

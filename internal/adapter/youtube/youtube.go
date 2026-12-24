@@ -28,6 +28,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/adapter/pace"
+	"github.com/castwright/questwright/internal/connections"
 )
 
 // Config is a `youtube` adapter's settings.
@@ -69,6 +70,13 @@ const (
 	maxNickLen    = 32
 	microsPerCent = 10_000
 )
+
+// retryAfter is how long to wait before reading a channel's grant again when
+// the store didn't answer. It doubles up to maxRetry. A var so tests don't wait
+// for it.
+var retryAfter = 5 * time.Second
+
+const maxRetry = 5 * time.Minute
 
 func (c *Config) defaults() error {
 	if c.DiscoverInterval < 0 || c.MinPollInterval < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
@@ -149,7 +157,7 @@ func (a *Adapter) Action(network, target, text string) { a.Say(network, target, 
 
 // Run watches every bound channel until ctx ends, each on its own, so they come
 // and go without touching the others. A channel without a grant is skipped with
-// a log line; it doesn't stop the rest.
+// a log line; one whose grant can't be read right now is tried again.
 func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	var bot *api
 	var botID string
@@ -164,16 +172,13 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	a.Take()                        // about to read the whole list
 	watching := map[string]func(){} // lower-cased channel → stops watching it
 	watch := func(ch string) {
-		ts, err := hub.ChannelGrant(ctx, ch)
-		if err != nil {
-			a.log.Warn("no channel grant: connect it at /connect to play this channel", "channel", ch, "err", err)
-			return
-		}
 		wctx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			a.watch(wctx, hub, ch, a.newAPI(ts), bot, botID)
+			if ts := a.grant(wctx, hub, ch); ts != nil {
+				a.watch(wctx, hub, ch, a.newAPI(ts), bot, botID)
+			}
 		}()
 		watching[strings.ToLower(ch)] = func() { cancel(); <-done }
 	}
@@ -181,7 +186,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 		watch(ch)
 	}
 	if len(watching) == 0 {
-		a.log.Warn("no YouTube channel has a grant yet; nothing to watch")
+		a.log.Warn("no YouTube channel is bound yet; nothing to watch")
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() { a.sendLoop(ctx) })
@@ -214,6 +219,31 @@ func (a *Adapter) newAPI(ts oauth2.TokenSource) *api {
 	return &api{http: a.http, base: a.cfg.APIURL, tokens: ts}
 }
 
+// grant reads a channel's grant, trying again for as long as the store doesn't
+// answer. It returns nil when there's no point: ctx ended, or only a new
+// sign-in will help.
+func (a *Adapter) grant(ctx context.Context, hub adapter.Hub, channel string) oauth2.TokenSource {
+	wait := retryAfter
+	for {
+		ts, err := hub.ChannelGrant(ctx, channel)
+		if err == nil {
+			return ts
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, connections.ErrReconnect) {
+			a.log.Warn("no channel grant: connect it at /connect to play this channel", "channel", channel, "err", err)
+			return nil
+		}
+		a.log.Warn("reading the channel's grant failed; trying again soon", "channel", channel, "err", err, "in", wait)
+		if !sleep(ctx, wait) {
+			return nil
+		}
+		wait = min(wait*2, maxRetry)
+	}
+}
+
 // watch waits for the channel to go live, reads its chat until the broadcast
 // ends, and repeats.
 func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, owner, bot *api, botID string) {
@@ -223,7 +253,11 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 		if ctx.Err() != nil {
 			return
 		}
-		log.Warn("channel grant doesn't work; reconnect it at /connect", "err", err)
+		if errors.Is(err, connections.ErrReconnect) {
+			log.Warn("channel grant doesn't work; reconnect it at /connect", "err", err)
+			return
+		}
+		log.Warn("checking the channel grant failed; trying again soon", "err", err)
 		if !sleep(ctx, errorBackoff) {
 			return
 		}

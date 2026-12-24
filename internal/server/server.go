@@ -204,6 +204,9 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 	shared := func(network string) bool { return platformsWithSharedNicks[s.platforms[network]] }
 	g.SetRuleset(rules)
 	g.SetSharedNicks(shared)
+	if len(wc.Admins) > 0 {
+		g.SetAuthz(adminCheck(wc.Admins, s.platforms))
+	}
 	if s.cfg.HTTP.PublicURL != "" {
 		g.SetGuide(strings.TrimRight(s.cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")
 	}
@@ -236,6 +239,7 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		World: w.ID, Store: w.Store, Game: g, Viewer: s.viewer(), Beat: s.heartbeat.Beat,
 		Stream: w.streamInfo, TrustForwarded: s.cfg.HTTP.TrustForwarded, Log: log,
 		StreamToken: w.streamToken, Chatters: w.chatters, Tip: w.tip,
+		NoAdmins: len(wc.Admins) == 0,
 	}
 	if w.watch != nil {
 		lc.Enlist = w.enlist

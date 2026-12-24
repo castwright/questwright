@@ -18,7 +18,7 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 | `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet). 401 signed out. |
 | `GET /api/hero/<key>` | One hero's sheet, by the `key` the other routes give. 404 if there's no such hero. |
 | `GET /api/boards` | The top 25 heroes by level. |
-| `GET /api/help` | The command reference `!rpg help` lists, in groups, plus the admin commands, classes, races, alignments, companions and item affixes. |
+| `GET /api/help` | The command reference `!rpg help` lists, in groups, plus classes, races, alignments, companions and item affixes. `admin` is the admin commands, left out in a world with no admins. |
 | `GET /api/hall` | The Hall of Fame: the top 10 by level, kills, gold, duel wins and rebirths (`boards`), then every guild by its members' summed levels (`guilds`). Heroes on zero only show on the level board. |
 | `GET /api/bestiary` | Every species, how many have fallen realm-wide, and `seen` of `total`. A species nobody has slain has an empty `name`. |
 | `GET /api/world` | The map, who's online, the world boss, the quest, the weather by biome, the realm-wide event, the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch. |
