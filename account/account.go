@@ -204,7 +204,12 @@ func (m *Manager) link(msg chat.Message, fields []string) {
 		return
 	}
 	name := normName(fields[1])
-	hash, _ := m.store.GetStr(ctx, pwKey(name))
+	hash, err := m.store.GetStr(ctx, pwKey(name))
+	if err != nil {
+		m.log.Error("can't read an account's password", "account", name, "err", err)
+		m.reply(msg, "couldn't check that account just now, try again.")
+		return
+	}
 	if hash == "" {
 		m.reply(msg, "no such account.")
 		return

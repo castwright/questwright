@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/castwright/questwright/account"
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
@@ -453,5 +454,40 @@ func TestLinkIsKeptUntilAStoppedWorldsHeroIsNoted(t *testing.T) {
 	}
 	if got := accounts.Resolve("chat", "", "ann"); got != acct {
 		t.Errorf("ann is on %q; want %q", got, acct)
+	}
+}
+
+// unreadable is a store where key can't be read.
+type unreadable struct {
+	store.Store
+	key string
+}
+
+func (s unreadable) HGetAll(ctx context.Context, key string) (map[string]int64, error) {
+	if strings.HasSuffix(key, s.key) {
+		return nil, errors.New("store down")
+	}
+	return s.Store.HGetAll(ctx, key)
+}
+
+// Zed's hero is the stronger one, in a world whose heroes can't be read.
+func TestLinkDoesntGuessWhichHeroesThereAre(t *testing.T) {
+	srv, _, _ := loginServer(t)
+	ctx := t.Context()
+	w := srv.World("default")
+	for key, lvl := range map[string]int64{"chat|ann": 2, "chat|zed": 9} {
+		w.Game.Enlist(key, "chat", key)
+		must(t, w.Store.HSet(ctx, "rpg:p:"+key, "level", lvl))
+	}
+	acct, err := w.accounts.SignIn(ctx, "chat|zed", "zed")
+	must(t, err)
+	good := srv.base
+	srv.base = unreadable{good, "rpg:p:chat|zed"}
+	if p, err := w.accounts.PlanLink(ctx, acct, "chat|ann"); !errors.Is(err, account.ErrHeroesUnread) {
+		t.Errorf("planned %+v, %v", p, err)
+	}
+	srv.base = good
+	if p, err := w.accounts.PlanLink(ctx, acct, "chat|ann"); err != nil || p.Survivor != "chat|zed" {
+		t.Errorf("planned %+v, %v", p, err)
 	}
 }
