@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -36,7 +37,9 @@ type fakeYouTube struct {
 	ended     bool
 	backlog   []map[string]any
 	queue     []map[string]any
-	served    int // message pages served
+	said      []map[string]any // what's been in the chat since; a page token is a place in it
+	forgot    bool             // page tokens don't work, once
+	served    int              // message pages served
 	discovers map[string]int
 	inserted  []string // "token chatID text"
 }
@@ -73,14 +76,19 @@ func newFakeYouTube(t *testing.T) *fakeYouTube {
 			_, _ = io.WriteString(w, `{"error":{"message":"ended","errors":[{"reason":"liveChatEnded"}]}}`)
 			return
 		}
-		var items []map[string]any
-		if r.URL.Query().Get("pageToken") == "" {
-			items = f.backlog
-		} else {
-			items, f.queue = f.queue, nil
+		f.said, f.queue = append(f.said, f.queue...), nil
+		items := slices.Concat(f.backlog, f.said)
+		if page := r.URL.Query().Get("pageToken"); page != "" {
+			at, err := strconv.Atoi(page)
+			if err != nil || f.forgot {
+				f.forgot = false
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			items = f.said[at:]
 		}
 		f.served++
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "nextPageToken": "next", "pollingIntervalMillis": 1})
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "nextPageToken": strconv.Itoa(len(f.said)), "pollingIntervalMillis": 1})
 	})
 	mux.HandleFunc("POST /liveChat/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

@@ -121,6 +121,9 @@ type Flow struct {
 	Targets    []Target
 	Log        *slog.Logger
 	Now        func() time.Time
+	// Connected hears about a grant once it's stored, so whatever uses it can
+	// start. The page doesn't wait for it. nil means nothing needs telling.
+	Connected func(Target)
 }
 
 const (
@@ -300,7 +303,21 @@ func (f *Flow) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.Log.Info("connected", "adapter", t.Adapter, "world", t.World, "channel", t.Channel)
-	f.page(w, http.StatusOK, "Connected", t.String()+". You can close this tab.")
+	detail := t.String() + ". You can close this tab."
+	if f.Connected != nil {
+		go f.tell(t)
+		detail = t.String() + ". It's picked up within a few seconds, with no restart. You can close this tab."
+	}
+	f.page(w, http.StatusOK, "Connected", detail)
+}
+
+func (f *Flow) tell(t Target) {
+	defer func() {
+		if p := recover(); p != nil {
+			f.Log.Error("connect: starting what was connected failed; restart the server to use it", "adapter", t.Adapter, "world", t.World, "channel", t.Channel, "panic", p)
+		}
+	}()
+	f.Connected(t)
 }
 
 func (f *Flow) aead() (cipher.AEAD, error) { return newAEAD(f.Key) }
