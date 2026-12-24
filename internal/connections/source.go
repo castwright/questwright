@@ -41,7 +41,7 @@ func (v *Vault) TokenSource(ctx context.Context, cfg *oauth2.Config, key string)
 	}
 	ref := &refresher{ctx: ctx, cfg: cfg, refresh: t.RefreshToken}
 	s := &savingSource{
-		base:  oauth2.ReuseTokenSourceWithExpiry(t.oauth2(), ref, RefreshEarly),
+		base:  oauth2.ReuseTokenSourceWithExpiry(t.OAuth2(), ref, RefreshEarly),
 		vault: v, ctx: ctx, key: key, last: t.AccessToken, scopes: t.Scopes,
 	}
 	return s, nil
@@ -117,7 +117,8 @@ func (s *savingSource) Token() (*oauth2.Token, error) {
 	return t, nil
 }
 
-func (t Token) oauth2() *oauth2.Token {
+// OAuth2 is t as the oauth2 package has it.
+func (t Token) OAuth2() *oauth2.Token {
 	return &oauth2.Token{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, TokenType: t.TokenType, Expiry: t.Expiry}
 }
 

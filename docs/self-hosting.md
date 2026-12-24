@@ -195,7 +195,8 @@ http:
 
 - **`public_url`** is the address people type. Redirects are built from it, and
   so are the redirect URLs you register with each platform:
-  `<public_url>/connect/callback` and `<public_url>/login/callback`.
+  `<public_url>/connect/callback` and `<public_url>/login/callback`, plus
+  `<public_url>/studio/callback` if you [host other people's streams](hosted-network.md).
 - **`trust_forwarded`** counts viewers by the last address in `X-Forwarded-For`
   instead of the proxy's own. Each address gets 20 live streams, so without it
   all your viewers share 20. The [public API](public-api.md)'s limit works the same

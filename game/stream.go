@@ -21,6 +21,21 @@ func (m *Manager) SetStreams(of func(network, channel string) string) { m.stream
 // something: a sub, a raid, a cheer. The world's Ruleset decides what happens;
 // in classic, nothing does. It reports whether anything happened.
 func (m *Manager) StreamEvent(ev StreamEvent) bool {
+	return m.streamEvent(ev, m.streamTarget)
+}
+
+// StreamEventAmong is StreamEvent for a caller that knows better than the game
+// whose viewers it's for: it can only reward heroes with these keys who are
+// online. It's for events with no Actor.
+func (m *Manager) StreamEventAmong(ev StreamEvent, keys []string) bool {
+	return m.streamEvent(ev, func(context.Context, StreamEvent) (player, bool) {
+		p, ok := m.pick(slices.DeleteFunc(m.snapshot(), func(p player) bool { return !slices.Contains(keys, p.key) }))
+		p.network, p.channel = ev.Network, ev.Channel
+		return p, ok
+	})
+}
+
+func (m *Manager) streamEvent(ev StreamEvent, target func(context.Context, StreamEvent) (player, bool)) bool {
 	eff := m.rules.OnStreamEvent(ev)
 	ctx := context.Background()
 	switch eff.Kind {
@@ -29,14 +44,14 @@ func (m *Manager) StreamEvent(ev StreamEvent) bool {
 	case LootDrop:
 		dropped := false
 		for i := int64(0); i < eff.Scale; i++ {
-			if p, ok := m.streamTarget(ctx, ev); ok {
+			if p, ok := target(ctx, ev); ok {
 				m.streamLoot(ctx, p, ev)
 				dropped = true
 			}
 		}
 		return dropped
 	case Godsend:
-		if p, ok := m.streamTarget(ctx, ev); ok {
+		if p, ok := target(ctx, ev); ok {
 			return m.streamGodsend(ctx, p, ev, eff.Scale)
 		}
 	}
@@ -72,7 +87,10 @@ func (m *Manager) pickStreamTarget(ctx context.Context, ev StreamEvent) (player,
 
 // randomViewer picks a random hero online in one of stream's channels.
 func (m *Manager) randomViewer(stream string) (player, bool) {
-	all := m.viewers(stream)
+	return m.pick(m.viewers(stream))
+}
+
+func (m *Manager) pick(all []player) (player, bool) {
 	if len(all) == 0 {
 		return player{}, false
 	}

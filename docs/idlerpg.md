@@ -591,6 +591,8 @@ connections:
 4. It's picked up within a few seconds. No restart. If the channel stays quiet,
    the log says why — signing in as the wrong account is the usual one.
 
+- `/connect` is for you, the operator. To let streamers connect their own channels,
+  see [hosting other people's streams](hosted-network.md).
 - Connecting a channel again while it's playing doesn't cost it any chat.
   Connecting the **bot account** again restarts that adapter, so on Twitch every
   channel misses a second or two of chat.

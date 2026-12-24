@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0](https://github.com/castwright/questwright/compare/v0.21.5...v0.22.0) (2026-12-24)
+
+
+### Features
+
+* **server:** give each streamer in a shared world their own token and channels ([e8cbdec](https://github.com/castwright/questwright/commit/e8cbdeca7fec0e0aa18242cc1f84fb947539c34d))
+
+## [0.21.5](https://github.com/castwright/questwright/compare/v0.21.4...v0.21.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **account:** stop a link when heroes can't be read, and lock guild raids ([85e3bf6](https://github.com/castwright/questwright/commit/85e3bf63ab3dac1e0497da26deeb8ccf0a26b725))
+
 ## [0.21.4](https://github.com/castwright/questwright/compare/v0.21.3...v0.21.4) (2026-12-24)
 
 

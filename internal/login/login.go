@@ -227,8 +227,13 @@ func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, acct,
 	return nil
 }
 
-// checkCSRF is the double-submit check for POSTs.
-func checkCSRF(r *http.Request, sess Session) bool {
+// Display is the name of whoever is signed in.
+func (s *Service) Display(ctx context.Context, sess Session) string {
+	return s.accts.Display(ctx, sess.Account)
+}
+
+// CheckCSRF reports whether a POST carries sess's CSRF token.
+func CheckCSRF(r *http.Request, sess Session) bool {
 	got := r.Header.Get("X-CSRF-Token")
 	if got == "" {
 		got = r.PostFormValue("csrf")
@@ -418,7 +423,7 @@ func (s *Service) linkFailed(w http.ResponseWriter, ident string, err error) {
 	switch {
 	case errors.Is(err, account.ErrLinkedElsewhere):
 		s.message(w, http.StatusConflict, "Already someone else's",
-			"That "+platform+" account is linked to another questwright account. Sign in with it and unlink it there first.")
+			"That "+platform+" account is linked to another questwright account. If that one's yours, sign out and sign in with it instead.")
 	case errors.Is(err, account.ErrAlreadyLinked):
 		s.message(w, http.StatusConflict, "Already linked", "That "+platform+" account is already linked to yours.")
 	case errors.Is(err, account.ErrStalePlan):
@@ -447,7 +452,7 @@ func (s *Service) confirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "signed out", http.StatusUnauthorized)
 		return
 	}
-	if !checkCSRF(r, sess) {
+	if !CheckCSRF(r, sess) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
@@ -474,7 +479,7 @@ func (s *Service) code(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "signed out", http.StatusUnauthorized)
 		return
 	}
-	if !checkCSRF(r, sess) {
+	if !CheckCSRF(r, sess) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
@@ -498,7 +503,7 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	if !checkCSRF(r, sess) {
+	if !CheckCSRF(r, sess) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}

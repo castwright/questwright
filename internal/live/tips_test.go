@@ -75,7 +75,7 @@ func TestTipCountsOnce(t *testing.T) {
 	}
 	r.now = r.now.Add(2 * time.Hour)
 	r.tip(t, "c", r.now, 1)
-	if n := len(r.api.tips.seen); n != 1 {
+	if n := len(r.api.toolsOf("").tips.seen); n != 1 {
 		t.Errorf("%d tips remembered after two hours; want just the new one", n)
 	}
 }

@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"github.com/castwright/questwright/chat"
@@ -72,8 +73,35 @@ func (m *Manager) Enlist(key, network, name string) bool {
 
 // RequireTab makes chat on the networks fn picks stop putting heroes online:
 // they need PresentHero. Chat there still enrolls, commands and earns the
-// ruleset's chat bonus. Call it before the world starts.
+// ruleset's chat bonus. Call it before the world starts. If fn's answer can
+// change after that, call DropChat when it does.
 func (m *Manager) RequireTab(fn func(network string) bool) { m.needsTab = fn }
+
+// DropChat takes everyone offline who's only here through chat on a network that
+// RequireTab now picks. It costs them nothing.
+func (m *Manager) DropChat() {
+	if m.needsTab == nil {
+		return
+	}
+	need := map[string]bool{}
+	for _, p := range m.entries() {
+		need[p.network] = m.needsTab(p.network) // it may look things up, so not under m.mu
+	}
+	var gone []string
+	m.mu.Lock()
+	for entry, p := range m.online {
+		if !p.web && need[p.network] {
+			delete(m.online, entry)
+			gone = append(gone, p.key)
+		}
+	}
+	gone = slices.DeleteFunc(gone, m.onlineKeyLocked)
+	m.mu.Unlock()
+	slices.Sort(gone)
+	for _, key := range slices.Compact(gone) {
+		m.publish(Event{Kind: EventOffline, Hero: key})
+	}
+}
 
 // speaker is the online hero behind a chat line.
 func (m *Manager) speaker(msg chat.Message) (player, bool) {

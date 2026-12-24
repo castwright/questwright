@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/castwright/questwright/internal/ratelimit"
 )
 
 const (
-	tipRate     = 30    // tips a minute per world
+	tipRate     = 30    // tips a minute per streamer
 	maxTipBody  = 4096  // bytes
 	maxTipID    = 200   // bytes
 	maxTipCents = 50000 // $500: past this it's more likely a mistake than a tip
@@ -61,7 +63,8 @@ func (l *tipLog) first(id string, now time.Time) bool {
 // tip takes one tip from the streamer's own tools. A tip that doesn't count is
 // still a 200: sending it again wouldn't change the answer.
 func (a *API) tip(w http.ResponseWriter, r *http.Request) {
-	if !a.streamer(w, r, &a.tipLimit) {
+	who, t, ok := a.streamer(w, r, func(t *tools) *ratelimit.Limit { return &t.tip })
+	if !ok {
 		return
 	}
 	var req tipRequest
@@ -82,12 +85,12 @@ func (a *API) tip(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "cents: must not be negative")
 		return
 	}
-	res := a.countTip(req)
+	res := a.countTip(req, who, t)
 	a.log.Info("tip", "id", req.ID, "cents", req.Cents, "accepted", res.Accepted, "reason", res.Reason)
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (a *API) countTip(req tipRequest) tipResult {
+func (a *API) countTip(req tipRequest, who Streamer, t *tools) tipResult {
 	now := a.c.Now()
 	switch age := now.Sub(req.At); {
 	case age > tipMaxAge:
@@ -95,10 +98,10 @@ func (a *API) countTip(req tipRequest) tipResult {
 	case age < -tipMaxAge:
 		return tipResult{Reason: "future"} // somebody's clock is off
 	}
-	if !a.tips.first(req.ID, now) {
+	if !t.tips.first(req.ID, now) {
 		return tipResult{Reason: "duplicate"}
 	}
-	if !a.c.Tip(min(req.Cents, maxTipCents)) {
+	if !who.Tip(min(req.Cents, maxTipCents)) {
 		return tipResult{Reason: "no_effect"}
 	}
 	return tipResult{Accepted: true}
