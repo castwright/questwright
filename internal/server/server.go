@@ -24,6 +24,7 @@ import (
 	"github.com/castwright/questwright/internal/rpgweb"
 	"github.com/castwright/questwright/presence"
 	"github.com/castwright/questwright/store"
+	"github.com/castwright/questwright/store/postgres"
 	"github.com/castwright/questwright/store/sqlite"
 )
 
@@ -187,12 +188,23 @@ func New(cfg *Config, types adapter.Types, log *slog.Logger) (*Server, error) {
 	return s, nil
 }
 
+// postgresOpenTimeout covers connecting and any schema upgrade.
+const postgresOpenTimeout = time.Minute
+
 func openStore(c StoreConfig) (store.Store, error) {
 	switch {
 	case c.Memory:
 		return store.NewMem(), nil
 	case c.SQLitePath != "":
 		return sqlite.Open(c.SQLitePath)
+	case c.PostgresURLEnv != "":
+		url := os.Getenv(c.PostgresURLEnv)
+		if url == "" {
+			return nil, fmt.Errorf("%s is empty: set it to a postgres:// URL", c.PostgresURLEnv)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), postgresOpenTimeout)
+		defer cancel()
+		return postgres.Open(ctx, url)
 	}
 	return store.NewRedis(c.RedisAddr, os.Getenv(c.RedisPasswordEnv), c.Prefix), nil
 }

@@ -21,6 +21,13 @@ CI also runs gofmt, a `go mod tidy` check, `go vet`, govulncheck, and the tests 
 
 Changing the play client? Its browser tests need Chrome or Chromium installed, so they sit behind a build tag — `go test -tags browser -run TestBrowser ./internal/server`. They take a few seconds.
 
+Changing the Postgres store? Its tests skip unless `QUESTWRIGHT_TEST_POSTGRES` is the URL of a Postgres they can create databases on. Use a disposable one:
+
+```bash
+docker run -d --rm --name qw-postgres -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:18
+QUESTWRIGHT_TEST_POSTGRES=postgres://postgres:test@127.0.0.1:55432/postgres go test -race ./store/postgres
+```
+
 ## Commits
 
 Every commit needs two things. CI checks both on every PR.

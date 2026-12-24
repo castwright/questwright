@@ -12,6 +12,7 @@ running.
 - [On a cluster](#on-a-cluster)
 - [Behind HTTPS](#behind-https)
 - [The secrets key](#the-secrets-key)
+- [Using Postgres](#using-postgres)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
 
@@ -254,7 +255,62 @@ encrypted with it, so those survive.
   connected channel.
 - Changing it is the same as losing it. There's no rotation yet.
 
+## Using Postgres
+
+Redis is the right answer for one streamer. Postgres is for hosting a lot of
+worlds, or for when you already run one and back it up. Give questwright a database
+of its own:
+
+```sql
+CREATE ROLE questwright LOGIN PASSWORD 'something-long';
+CREATE DATABASE questwright OWNER questwright;
+```
+
+The URL has the password in it, so it goes in the environment and the config names
+the variable:
+
+```yaml
+store:
+  postgres_url_env: "QUESTWRIGHT_POSTGRES_URL"
+```
+
+```bash
+QUESTWRIGHT_POSTGRES_URL=postgres://questwright:something-long@db.example/questwright?sslmode=verify-full
+```
+
+That line goes in `.env` with Compose, or in the `questwright-secrets` Secret on a
+cluster. Both setups still start their own Redis, and wait for it — it just sits
+there empty.
+
+- **Percent-encode the password** if it has special characters: `/` is `%2F`, `@`
+  is `%40`. `openssl rand -hex 32` makes one that doesn't need it.
+- **Set `sslmode=verify-full`** if the database is on another machine. Without it
+  the connection falls back to plain text when the server doesn't offer TLS.
+- **The tables make themselves.** They're created and upgraded when the server
+  starts, in a schema called `questwright`. Sharing a database is fine — the role
+  needs `CREATE` on it the first time.
+- **Keep it close.** The game makes a few calls per hero every tick, one after
+  another, so a slow link to the database shows up as slow ticks.
+- **It has to be up first.** The server exits if it can't reach Postgres when it
+  starts. If Postgres goes away later, what the game tries to save in the meantime
+  is lost, and it picks up again when Postgres is back.
+- **It's still one server.** Who's online isn't in Postgres either.
+
+There's no moving an existing world over from Redis or SQLite yet.
+
 ## Backups
+
+This is for Redis. With Postgres, use `pg_dump` — the server can keep running:
+
+```bash
+pg_dump --format=custom --schema=questwright "$QUESTWRIGHT_POSTGRES_URL" > questwright.dump
+```
+
+To restore, stop the server first:
+
+```bash
+pg_restore --clean --if-exists --dbname="$QUESTWRIGHT_POSTGRES_URL" questwright.dump
+```
 
 Everything questwright knows is in Redis: heroes, accounts, sessions and the
 encrypted sign-ins. Your config and the secrets key aren't in there, so back those

@@ -72,24 +72,26 @@ type ProviderConfig struct {
 	ChannelScopes   []string `yaml:"channel_scopes"`
 }
 
-// StoreConfig is the scalar `memory`, a mapping with sqlite_path, or a Redis
-// mapping.
+// StoreConfig is the scalar `memory`, a mapping with sqlite_path or
+// postgres_url_env, or a Redis mapping.
 type StoreConfig struct {
 	Memory           bool   `yaml:"-"`
 	SQLitePath       string `yaml:"sqlite_path"` // relative to the working directory
 	RedisAddr        string `yaml:"redis_addr"`
 	RedisPasswordEnv string `yaml:"redis_password_env"`
 	Prefix           string `yaml:"prefix"`
+	PostgresURLEnv   string `yaml:"postgres_url_env"` // the URL has a password in it
 
 	set bool
 }
 
-// UnmarshalYAML accepts `store: memory` or a mapping of SQLite or Redis settings.
+// UnmarshalYAML accepts `store: memory` or a mapping of one store's settings.
 func (s *StoreConfig) UnmarshalYAML(n *yaml.Node) error {
 	s.set = true
 	if n.Kind == yaml.ScalarNode {
 		if n.Value != "memory" {
-			return fmt.Errorf("line %d: store %q: want `memory`, or a mapping with sqlite_path or redis_addr", n.Line, n.Value)
+			// Not repeated: it could be a URL with a password in it.
+			return fmt.Errorf("line %d: store: want `memory`, or a mapping with sqlite_path, redis_addr or postgres_url_env", n.Line)
 		}
 		s.Memory = true
 		return nil
@@ -293,7 +295,19 @@ func (s *StoreConfig) validate() error {
 	case s.Memory:
 		return nil
 	case !s.set:
-		return errors.New("store: required (`memory`, or a mapping with sqlite_path or redis_addr)")
+		return errors.New("store: required (`memory`, or a mapping with sqlite_path, redis_addr or postgres_url_env)")
+	case s.PostgresURLEnv != "":
+		for _, f := range []struct{ name, value string }{
+			{"sqlite_path", s.SQLitePath}, {"redis_addr", s.RedisAddr}, {"redis_password_env", s.RedisPasswordEnv}, {"prefix", s.Prefix},
+		} {
+			if f.value != "" {
+				return fmt.Errorf("store: %s can't be combined with postgres_url_env: pick one store", f.name)
+			}
+		}
+		if strings.Contains(s.PostgresURLEnv, ":") {
+			return errors.New("store: postgres_url_env is the name of an environment variable, not the URL itself")
+		}
+		return nil
 	case s.SQLitePath != "":
 		for _, f := range []struct{ name, value string }{
 			{"redis_addr", s.RedisAddr}, {"redis_password_env", s.RedisPasswordEnv}, {"prefix", s.Prefix},
@@ -304,7 +318,7 @@ func (s *StoreConfig) validate() error {
 		}
 		return nil
 	case s.RedisAddr == "":
-		return errors.New("store: sqlite_path or redis_addr is required (or use `store: memory`)")
+		return errors.New("store: sqlite_path, redis_addr or postgres_url_env is required (or use `store: memory`)")
 	}
 	if s.Prefix == "" {
 		s.Prefix = defaultPrefix
