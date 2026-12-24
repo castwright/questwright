@@ -93,6 +93,10 @@ func newPlatforms(t *testing.T) *platforms {
 	})
 	mux.HandleFunc("GET /youtube/youtube/v3/channels", func(w http.ResponseWriter, r *http.Request) {
 		id, name := who(r)
+		if name == "Channelless" {
+			_, _ = fmt.Fprint(w, `{"items":[]}`)
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"items":[{"id":%q,"snippet":{"title":%q}}]}`, id, name)
 	})
 	mux.HandleFunc("GET /kick/public/v1/users", func(w http.ResponseWriter, r *http.Request) {
@@ -640,6 +644,15 @@ func TestStudioChannelComesFromThePlatform(t *testing.T) {
 // A channel follows the platform identity that enrolled it: into a merged
 // account, and out to whoever signs in with it once it's unlinked. That's so
 // whichever identity the account happens to be named after.
+func TestStudioSaysTheresNoYouTubeChannel(t *testing.T) {
+	r := newStudio(t)
+	ann := r.browser().signIn("youtube", "UCannieannieannieanniean AnnTube")
+	p := ann.connect("youtube", "UCother Channelless", "own", r.invite())
+	if p.code != http.StatusBadGateway || !strings.Contains(text(p.body), "that Google account has no YouTube channel") {
+		t.Errorf("%d %s", p.code, text(p.body))
+	}
+}
+
 func TestStudioFollowsTheIdentity(t *testing.T) {
 	for name, first := range map[string]string{"named after the channel's identity": "twitch", "named after another": "youtube"} {
 		t.Run(name, func(t *testing.T) {
