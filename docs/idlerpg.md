@@ -599,6 +599,9 @@ connections:
   you connect the channel again.
 - Without the secrets key or the admin token, the server won't start: there'd
   be nowhere safe to put a grant, or nothing guarding the page.
+- `/connect` takes ten tries a minute per address, right token or wrong. Behind a
+  proxy, set [`trust_forwarded`](self-hosting.md#behind-https) so everybody doesn't
+  share those ten.
 - Each provider's scopes default to what its adapter needs (`bot_scopes`,
   `channel_scopes` override them). The sign-in uses PKCE, and the round trip
   is tied to the browser that started it by a short-lived encrypted cookie.
