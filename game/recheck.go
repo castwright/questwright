@@ -3,6 +3,7 @@ package game
 // Recheck looks again at everyone who's online in chat as the hero under key,
 // after somebody was unlinked from it. Whoever it isn't any more goes offline,
 // or comes back as their own hero if they have one. It costs nobody anything.
+// So does anyone the store can't place just now: it might be them who left.
 // Open game tabs go by their own sign-in.
 func (m *Manager) Recheck(key string) {
 	type entry struct {
