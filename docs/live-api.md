@@ -9,7 +9,9 @@ Everything here is public except `me`, `heartbeat`, `enlist`, `act` and your own
 the stream, which need a signed-in session (the `qw_session` cookie from
 [sign-in](accounts.md)), and [`overlay`](#heroes-for-a-stream-overlay) and
 [`tips`](#tips), which need the world's stream token. With no `login:` configured, nobody is signed in:
-`me` is always 401 and streams carry public events only.
+`me` is always 401 and streams carry public events only. Where there is one and the
+server can't check it just then, anything that needs to know who you are answers
+503: try again, you may still be signed in.
 
 ## Snapshots
 

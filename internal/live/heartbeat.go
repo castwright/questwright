@@ -35,7 +35,11 @@ type beatView struct {
 // poster is the signed-in viewer behind a POST. When there isn't one, or the
 // CSRF token is off, it has already answered.
 func (a *API) poster(w http.ResponseWriter, r *http.Request) (Viewer, bool) {
-	v, ok := a.viewer(r)
+	v, ok, err := a.viewer(r)
+	if err != nil {
+		a.writeUnsure(w, r, err)
+		return Viewer{}, false
+	}
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "not signed in")
 		return Viewer{}, false

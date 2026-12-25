@@ -11,10 +11,10 @@ import (
 
 func TestAct(t *testing.T) {
 	r := newRig(t, func(c *Config) {
-		c.Viewer = func(q *http.Request) (Viewer, bool) {
-			v, ok := testViewer(q)
+		c.Viewer = func(q *http.Request) (Viewer, bool, error) {
+			v, ok, err := testViewer(q)
 			v.CSRF = "tok"
-			return v, ok
+			return v, ok, err
 		}
 	})
 	r.enroll("alice")

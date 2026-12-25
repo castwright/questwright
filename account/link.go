@@ -215,7 +215,7 @@ func (m *Manager) lockedSides(ctx context.Context, acct, ident string, who func(
 // it's for another one, or none. The caller holds changing: checked any earlier,
 // they could be unlinked before what they asked for happens.
 func (m *Manager) asker(ctx context.Context, acct, by string) (string, error) {
-	now, ok, err := m.sessionAccount(ctx, acct, by)
+	now, ok, err := m.CheckSession(ctx, acct, by)
 	if err != nil {
 		return "", err
 	}
