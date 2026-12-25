@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.1](https://github.com/castwright/questwright/compare/v0.46.0...v0.46.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **play:** show what a dungeon room held after the fight in it ([a5295d6](https://github.com/castwright/questwright/commit/a5295d6b008f7bcf2e1db17490a34c5cc842f7fa))
+
 ## [0.46.0](https://github.com/castwright/questwright/compare/v0.45.0...v0.46.0) (2026-12-25)
 
 
