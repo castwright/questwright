@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -29,6 +30,24 @@ func TestWildFoe(t *testing.T) {
 	}
 	if low, _ := small(&Stream{}, 0); low != n {
 		t.Errorf("level 0 met %d foes too big for them", n-low)
+	}
+}
+
+// wildFoe draws until it gets a foe near the hero's level, so a level and terrain
+// with none would hang the world.
+func TestWildFoeAlwaysHasOne(t *testing.T) {
+	terrain := map[string]bool{"": true}
+	for _, mon := range bestiary {
+		terrain[mon.Biome] = true
+	}
+	for level := range toughest + 1 {
+		for biome := range terrain {
+			if !slices.ContainsFunc(bestiary, func(mon monster) bool {
+				return mon.MinLvl <= level && mon.MinLvl >= level-nearFoe && (mon.Biome == "" || mon.Biome == biome)
+			}) {
+				t.Errorf("level %d in %q has no foe near its level", level, biome)
+			}
+		}
 	}
 }
 
