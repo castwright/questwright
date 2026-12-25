@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.1](https://github.com/castwright/questwright/compare/v0.48.0...v0.48.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **game:** clear wounds on rebirth, refund a disbanded guild's vault and name the right hunt ([f29cb65](https://github.com/castwright/questwright/commit/f29cb65b992832192a09ac59714d39124d90d56a))
+* **game:** clear wounds on rebirth, refund a disbanded guild's vault and name the right hunt ([917bef3](https://github.com/castwright/questwright/commit/917bef303b5868617b4b241993d8ef37a5afaf20))
+
 ## [0.48.0](https://github.com/castwright/questwright/compare/v0.47.0...v0.48.0) (2026-12-25)
 
 
