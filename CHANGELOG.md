@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.45.0](https://github.com/castwright/questwright/compare/v0.44.2...v0.45.0) (2026-12-25)
+
+
+### Features
+
+* **game:** keep high levels a climb on stream worlds, in any size of crowd ([5c95119](https://github.com/castwright/questwright/commit/5c951198b5b51f09f39a3aa84249af0cf360c5c7))
+* **game:** keep high levels a climb on stream worlds, in any size of crowd ([099a694](https://github.com/castwright/questwright/commit/099a694f58c3d3084fec4b1ed1d4af77ef5174ec))
+
 ## [0.44.2](https://github.com/castwright/questwright/compare/v0.44.1...v0.44.2) (2026-12-25)
 
 
