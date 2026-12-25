@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.2](https://github.com/castwright/questwright/compare/v0.48.1...v0.48.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **game:** survive blank chat lines and store hiccups without losing heroes, stashes or quests ([e75c868](https://github.com/castwright/questwright/commit/e75c8681c2087cc55d1f982e3428ea79e3fbbf6f))
+
 ## [0.48.1](https://github.com/castwright/questwright/compare/v0.48.0...v0.48.1) (2026-12-25)
 
 
