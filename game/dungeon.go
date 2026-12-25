@@ -92,6 +92,9 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 	name := m.dungeonOf(ctx, p.key)
 	class, _ := m.store.GetStr(ctx, classKey(p.key))
 	lvl := sheet["level"]
+	if m.rules.Name() == "stream" && isDowned(sheet, class) {
+		return // something in the dark got them: the next room waits until they're up
+	}
 
 	if rooms == 1 { // the final chamber
 		lord := monster{
@@ -101,6 +104,9 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 			DmgDie: 10,
 			HP:     60 + lvl*4,
 			Gold:   120 + lvl*10,
+		}
+		if m.rules.Name() == "stream" {
+			lord.DmgDie += max(lvl-toughest, 0) * 3 / 2
 		}
 		m.drama(p.network, p.channel, "🕯 %s reaches the final chamber of %s — %s awaits!", p, name, lord.Name)
 		m.resolveFight(ctx, p, sheet, class, lord)
@@ -124,7 +130,7 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 	room := Delve{Dungeon: name, Left: rooms - 1}
 	switch m.roll(3) {
 	case 0: // something lurks
-		mon := m.pickMonster(lvl, biomeOf(sheet["mx"], sheet["my"]))
+		mon := m.wildFoe(lvl, biomeOf(sheet["mx"], sheet["my"]))
 		mon.HP += lvl // tougher in the dark
 		m.drama(p.network, p.channel, "🕯 deeper into %s, %s meets %s.", name, p, mon.Name)
 		m.resolveFight(ctx, p, sheet, class, mon)

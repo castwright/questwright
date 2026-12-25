@@ -121,6 +121,8 @@ one-line summary (and your title).
   monster (giant rat → young dragon) and a quick d20 fight resolves — attack rolls
   vs AC, damage both ways. **Works solo** (unlike the PvP battle below). Win → time
   toward your next level, **gold**, a kill, maybe loot; lose → bloodied, or downed.
+  In a `stream` world most foes are near your level, and past 18 they grow with
+  you — so do bosses and dungeon lords. The odd giant rat still turns up.
 - **Terrain matters.** The land around each town is a biome — the coast (Lurk
   Harbor), the peaks (Mount AFK), the forest (Quietford), the swamp (The Lag
   Marsh), the plains. Common foes roam anywhere, but each biome has its own
