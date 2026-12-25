@@ -25,8 +25,9 @@ type envelope struct {
 			ReconnectURL            string `json:"reconnect_url"`
 		} `json:"session"`
 		Subscription *struct {
-			Type   string `json:"type"`
-			Status string `json:"status"`
+			Type      string            `json:"type"`
+			Status    string            `json:"status"`
+			Condition map[string]string `json:"condition"`
 		} `json:"subscription"`
 		Event json.RawMessage `json:"event"`
 	} `json:"payload"`
@@ -38,7 +39,8 @@ type session struct {
 	url       string
 	log       *slog.Logger
 	subscribe func(ctx context.Context, sessionID string) error
-	moved     func(sessionID string) // the session has a new ID; may be nil
+	moved     func(sessionID string)        // the session has a new ID; may be nil
+	revoked   func(typ, broadcaster string) // Twitch ended one of its subscriptions; may be nil
 	notify    func(typ string, event json.RawMessage)
 	seen      *recent
 }
@@ -104,6 +106,9 @@ func (s *session) run(ctx context.Context) error {
 				typ = env.Payload.Subscription.Type + " (" + env.Payload.Subscription.Status + ")"
 			}
 			s.log.Warn("eventsub subscription revoked; reconnect the account to restore it", "subscription", typ)
+			if sub := env.Payload.Subscription; sub != nil && s.revoked != nil {
+				s.revoked(sub.Type, sub.Condition["broadcaster_user_id"])
+			}
 		}
 	}
 }

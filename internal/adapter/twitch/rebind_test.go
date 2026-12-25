@@ -104,9 +104,7 @@ func TestRebindFromNothing(t *testing.T) {
 // Twitch being down when someone joins doesn't cost the others anything, and
 // the newcomer gets in once it's back.
 func TestRebindRetriesTheLookup(t *testing.T) {
-	old := retryAfter
-	retryAfter = 20 * time.Millisecond
-	defer func() { retryAfter = old }()
+	quickRetry(t)
 	f := newFakeTwitch(t)
 	hub := connectedHub()
 	hub.grants["second"] = "second-token"
@@ -134,9 +132,7 @@ func TestRebindRetriesTheLookup(t *testing.T) {
 // One streamer's event connection dying is that streamer's problem: it's
 // reconnected alone.
 func TestOneChannelsEventsReconnectAlone(t *testing.T) {
-	old := retryAfter
-	retryAfter = 20 * time.Millisecond
-	defer func() { retryAfter = old }()
+	quickRetry(t)
 	f := newFakeTwitch(t)
 	hub := connectedHub()
 	run(t, newTestAdapter(t, f), hub)
@@ -200,9 +196,7 @@ func TestBadNameIsSkipped(t *testing.T) {
 
 // Not being able to read a grant right now isn't the same as not having one.
 func TestUnreadableGrantIsRetried(t *testing.T) {
-	old := retryAfter
-	retryAfter = 20 * time.Millisecond
-	defer func() { retryAfter = old }()
+	quickRetry(t)
 	f := newFakeTwitch(t)
 	hub := connectedHub()
 	hub.grantErr = errors.New("the store is away")

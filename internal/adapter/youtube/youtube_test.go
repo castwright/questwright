@@ -38,6 +38,7 @@ type fakeYouTube struct {
 	backlog   []map[string]any
 	queue     []map[string]any
 	said      []map[string]any // what's been in the chat since; a page token is a place in it
+	expired   bool             // tokens don't work any more
 	forgot    bool             // page tokens don't work, once
 	served    int              // message pages served
 	discovers map[string]int
@@ -62,6 +63,10 @@ func newFakeYouTube(t *testing.T) *fakeYouTube {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.discovers[tokenOf(r)]++
+		if f.expired {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		items := []any{}
 		if f.live && r.URL.Query().Get("broadcastStatus") == "active" {
 			items = append(items, map[string]any{"snippet": map[string]string{"liveChatId": "chat1"}})
@@ -71,6 +76,10 @@ func newFakeYouTube(t *testing.T) *fakeYouTube {
 	mux.HandleFunc("GET /liveChat/messages", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.expired {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		if f.ended {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"error":{"message":"ended","errors":[{"reason":"liveChatEnded"}]}}`)
@@ -384,6 +393,34 @@ func TestChatEndGoesBackToWaiting(t *testing.T) {
 	n := 0
 	f.set(func(f *fakeYouTube) { n = f.discovers["streamer-token"] })
 	waitFor(t, "more offline checks", func() bool { return f.get(func(f *fakeYouTube) bool { return f.discovers["streamer-token"] > n }) })
+}
+
+// YouTube can list a broadcast after its chat has ended. That's no reason to ask
+// any faster than usual.
+func TestEndedChatStillListed(t *testing.T) {
+	f := newFakeYouTube(t)
+	f.set(func(f *fakeYouTube) { f.live, f.ended = true, true })
+	start(t, f, streamerHub()) // asks every 10ms
+	time.Sleep(300 * time.Millisecond)
+	n := 0
+	f.set(func(f *fakeYouTube) { n = f.discovers["streamer-token"] })
+	if n < 2 || n > 31 {
+		t.Errorf("asked %d times in 300ms; want about 30 at the most", n)
+	}
+}
+
+// Once YouTube turns the grant down, the channel isn't live as far as we can tell,
+// and its chat isn't asked for again until the grant works.
+func TestDeadGrantIsNotLive(t *testing.T) {
+	f := newFakeYouTube(t)
+	hub := streamerHub()
+	f.set(func(f *fakeYouTube) { f.live = true })
+	start(t, f, hub)
+	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
+	f.set(func(f *fakeYouTube) { f.expired = true })
+	waitFor(t, "not live", func() bool { return hub.lastLive() == "UCstreamer:false" })
+	f.set(func(f *fakeYouTube) { f.expired = false })
+	waitFor(t, "live again", func() bool { return hub.lastLive() == "UCstreamer:true" })
 }
 
 // A channel connected with another YouTube account isn't watched; one with no

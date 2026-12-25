@@ -75,9 +75,9 @@ const (
 	liveSettle         = 3 * time.Minute // Get Streams lags the events by a few minutes
 )
 
-// retryAfter is how long to wait before trying a failed lookup or one channel's
-// event connection again. It doubles up to maxRetry for the latter. A var so
-// tests can shorten it.
+// retryAfter is how long to wait before trying a failed lookup, a chat we couldn't
+// subscribe to, or one channel's event connection again. It doubles up to maxRetry
+// for the last two. A var so tests can shorten it.
 var retryAfter = 5 * time.Second
 
 const maxRetry = 5 * time.Minute
@@ -145,7 +145,8 @@ type channel struct {
 
 	stop    context.CancelFunc // ends events
 	events  sync.WaitGroup     // reading its events and chatters
-	inChat  bool               // subscribed on the chat session
+	inChat  map[string]bool    // event types subscribed to on the chat session
+	refused bool               // we've said its chat can't be read
 	chatSub map[string]string  // event type → that subscription's ID
 
 	mu         sync.Mutex
@@ -196,6 +197,7 @@ type connection struct {
 
 	chatID   atomic.Pointer[string] // the chat session's current ID; nil until Twitch says
 	chatUp   chan struct{}          // the chat session is ready for subscriptions
+	lost     chan lostSub           // Twitch took one of the chat session's back
 	stopChat func()                 // nil while there's no chat session
 	lookLive chan struct{}          // asks for a check of who's on air now
 }
@@ -225,7 +227,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 				cancel(err)
 			}
 		},
-		chatUp: make(chan struct{}, 1), lookLive: make(chan struct{}, 1),
+		chatUp: make(chan struct{}, 1), lookLive: make(chan struct{}, 1), lost: make(chan lostSub),
 	}
 	a.mu.Lock()
 	a.chans = map[string]*channel{}
@@ -279,13 +281,40 @@ func (r *connection) loop(ctx context.Context) {
 	retry := time.NewTimer(0)
 	retry.Stop()
 	defer retry.Stop()
+	// Chat subscriptions that failed, or that Twitch took back.
+	rejoin, wait, waiting := time.NewTimer(0), retryAfter, false
+	rejoin.Stop()
+	defer rejoin.Stop()
 	for {
+		switch missing := r.missingChat(); {
+		case !missing:
+			wait = retryAfter
+		case !waiting:
+			rejoin.Reset(wait)
+			wait, waiting = min(wait*2, maxRetry), true
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-r.chatUp:
 			for _, c := range r.a.channels() {
 				r.joinChat(ctx, c)
+			}
+			continue
+		case sub := <-r.lost:
+			for _, c := range r.a.channels() {
+				if c.id == sub.channel {
+					delete(c.inChat, sub.typ)
+					delete(c.chatSub, sub.typ)
+				}
+			}
+			continue
+		case <-rejoin.C:
+			waiting = false
+			if r.chatID.Load() != nil {
+				for _, c := range r.a.channels() {
+					r.joinChat(ctx, c)
+				}
 			}
 			continue
 		case <-r.a.Pending():
@@ -336,7 +365,7 @@ func (r *connection) join(ctx context.Context, logins []string) error {
 			r.a.log.Warn("no Twitch channel by that name; skipping it", "channel", l)
 			continue
 		}
-		c := &channel{login: l, id: u.ID, chatSub: map[string]string{}}
+		c := &channel{login: l, id: u.ID, inChat: map[string]bool{}, chatSub: map[string]string{}}
 		r.a.mu.Lock()
 		r.a.chans[l] = c
 		r.a.mu.Unlock()
@@ -373,7 +402,7 @@ func (r *connection) startOver(ctx context.Context, c *channel) {
 	c.asBotUntil = time.Time{} // the new grant may let the app in
 	c.mu.Unlock()
 	if r.chatID.Load() != nil {
-		c.inChat = false
+		c.inChat, c.refused = map[string]bool{}, false
 		r.joinChat(ctx, c)
 	}
 	r.startEvents(ctx, c)
@@ -422,6 +451,12 @@ func (r *connection) startChat(ctx context.Context) {
 			return nil
 		},
 		moved: func(id string) { r.chatID.Store(&id) },
+		revoked: func(typ, channel string) {
+			select {
+			case r.lost <- lostSub{typ, channel}:
+			case <-ctx.Done():
+			}
+		},
 		notify: func(typ string, ev json.RawMessage) {
 			switch typ {
 			case "channel.chat.message":
@@ -442,14 +477,24 @@ func (r *connection) startChat(ctx context.Context) {
 	r.stopChat = func() { cancel(); <-done }
 }
 
-// joinChat subscribes the chat session to one channel. What it's subscribed to
-// already stays as it is: Twitch won't make a second one on the same session.
+// lostSub is a chat session subscription Twitch revoked, by broadcaster ID.
+type lostSub struct{ typ, channel string }
+
+// missingChat reports whether the chat session is up without everything it needs.
+func (r *connection) missingChat() bool {
+	return r.chatID.Load() != nil && slices.ContainsFunc(r.a.channels(), func(c *channel) bool {
+		return slices.ContainsFunc(chatEvents, func(typ string) bool { return !c.inChat[typ] })
+	})
+}
+
+// joinChat subscribes the chat session to what it doesn't have yet in one channel.
+// What it's subscribed to already stays as it is: Twitch won't make a second one on
+// the same session. What fails is tried again by loop.
 func (r *connection) joinChat(ctx context.Context, c *channel) {
-	if c.inChat {
-		return
-	}
-	c.inChat = true
 	sub := func(typ string, cond map[string]string) error {
+		if c.inChat[typ] {
+			return nil
+		}
 		session := r.chatID.Load()
 		id, err := r.botAPI.subscribe(ctx, typ, "1", cond, *session)
 		if now := r.chatID.Load(); err != nil && now != session { // it moved under us
@@ -458,16 +503,28 @@ func (r *connection) joinChat(ctx context.Context, c *channel) {
 		if id != "" {
 			c.chatSub[typ] = id
 		}
+		c.inChat[typ] = err == nil
 		return err
 	}
+	// Said once, not on every try.
+	warn := r.a.log.Warn
+	if c.refused {
+		warn = r.a.log.Debug
+	}
+	had := c.inChat[chatEvents[0]]
+	c.refused = false
 	if err := sub(chatEvents[0], map[string]string{"broadcaster_user_id": c.id, "user_id": r.bot.UserID}); err != nil {
-		r.a.log.Warn("can't read this channel's chat: grant the channel at /connect, or make the bot a moderator",
+		c.refused = true
+		warn("can't read this channel's chat; still trying. grant the channel at /connect, or make the bot a moderator",
 			"channel", c.login, "err", err)
+	} else if !had {
+		r.a.log.Info("reading chat", "channel", c.login)
 	}
 	// Public events: no streamer grant needed.
 	for _, typ := range chatEvents[1:] {
 		if err := sub(typ, map[string]string{"broadcaster_user_id": c.id}); err != nil {
-			r.a.log.Warn("can't subscribe; live status will lag by up to 5 minutes", "channel", c.login, "event", typ, "err", err)
+			c.refused = true
+			warn("can't subscribe; still trying. live status will lag by up to 5 minutes", "channel", c.login, "event", typ, "err", err)
 		}
 	}
 }

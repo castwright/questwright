@@ -45,6 +45,14 @@ type session interface {
 // gateway wraps a real discordgo session.
 type gateway struct{ *discordgo.Session }
 
+// ChannelMessageSend sends without pinging anyone. Lines repeat names players
+// picked, and a guild can be called @everyone.
+func (g gateway) ChannelMessageSend(channelID, content string, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	return g.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+		Content: content, AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	}, options...)
+}
+
 func (g gateway) Self() (string, string) {
 	if g.State != nil && g.State.User != nil {
 		return g.State.User.Username, g.State.User.ID

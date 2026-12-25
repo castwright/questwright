@@ -336,7 +336,10 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 		chatID, err := owner.activeChat(ctx)
 		switch {
 		case err != nil:
-			log.Warn("looking for a live broadcast failed", "err", err)
+			if grantGone(err) {
+				hub.Live(channel, false) // tabs only count on air, and we can't tell
+			}
+			log.Warn("looking for a live broadcast failed", "err", err, "hint", hint(err))
 			if !sleep(ctx, errorBackoff) {
 				return
 			}
@@ -361,11 +364,31 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 			return // stopping, not over
 		}
 		hub.Live(channel, false)
-		log.Info("broadcast over")
+		log.Info("stopped reading chat")
+		// YouTube can still list a broadcast whose chat has ended. Asking again
+		// straight away would burn through the day's quota.
+		if !sleep(ctx, time.Duration(a.cfg.DiscoverInterval)) {
+			return
+		}
 	}
 }
 
-// read polls one live chat until it ends or ctx does. It carries on from where
+// grantGone reports whether YouTube, or our own store of grants, says the
+// channel's sign-in no longer works.
+func grantGone(err error) bool {
+	var ae *apiError
+	return errors.Is(err, connections.ErrReconnect) || errors.As(err, &ae) && ae.Status == http.StatusUnauthorized
+}
+
+func hint(err error) string {
+	if grantGone(err) {
+		return "reconnect the channel at /connect"
+	}
+	return "trying again soon"
+}
+
+// read polls one live chat until it ends, the channel's grant stops working, or
+// ctx ends. It carries on from where
 // we last were in it. Without that, the first page is the backlog from before we
 // arrived, and is skipped.
 func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger) {
@@ -391,6 +414,10 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 				return
 			}
 			continue
+		}
+		if grantGone(err) {
+			log.Warn("the channel's grant stopped working", "err", err, "hint", hint(err))
+			return
 		}
 		if err != nil {
 			log.Warn("reading chat failed", "err", err)

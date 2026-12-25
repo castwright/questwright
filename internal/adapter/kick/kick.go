@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -132,7 +133,11 @@ type outMsg struct{ channel, text string }
 type channel struct {
 	slug   string
 	id     int64
+	owner  *api // the streamer's grant
 	sender *api // who replies there
+
+	mu      sync.Mutex
+	liveSet time.Time // when a webhook last said whether it's live
 }
 
 // Adapter is one Kick app.
@@ -167,6 +172,14 @@ var (
 var retryAfter = 5 * time.Second
 
 const maxRetry = 5 * time.Minute
+
+// liveCheckEvery is how often to ask Kick who's on air, in case a webhook never
+// came. A webhook from the last liveSettle outranks the answer, which may be older.
+// Vars so tests can shorten them.
+var (
+	liveCheckEvery = 5 * time.Minute
+	liveSettle     = 3 * time.Minute
+)
 
 // Say queues a line for a channel (by slug).
 func (a *Adapter) Say(_, target, text string) {
@@ -231,9 +244,41 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	}()
 	var wg sync.WaitGroup
 	wg.Go(func() { a.sendLoop(ctx) })
+	wg.Go(func() { a.checkLive(ctx, hub) })
 	a.loop(ctx, hub, bot, todo)
 	wg.Wait()
 	return nil
+}
+
+// checkLive asks who's on air every few minutes. Kick doesn't send a missed webhook
+// again, and a stream that never ends keeps everyone's open tab counting.
+func (a *Adapter) checkLive(ctx context.Context, hub adapter.Hub) {
+	t := time.NewTicker(liveCheckEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		a.mu.Lock()
+		chans := slices.Collect(maps.Values(a.chans))
+		a.mu.Unlock()
+		for _, c := range chans {
+			_, live, err := c.owner.channel(ctx, c.slug)
+			if err != nil {
+				if ctx.Err() == nil {
+					a.log.Warn("checking whether the channel's live failed", "channel", c.slug, "err", err)
+				}
+				continue
+			}
+			c.mu.Lock()
+			if a.at(c.slug) == c && time.Since(c.liveSet) >= liveSettle {
+				hub.Live(c.slug, live)
+			}
+			c.mu.Unlock()
+		}
+	}
 }
 
 // loop follows the adapter's channels until ctx ends. todo is the ones to try
@@ -322,11 +367,11 @@ func (a *Adapter) setUp(ctx context.Context, hub adapter.Hub, bot *api, slug str
 	if id != ownerID {
 		return errOtherAccount
 	}
-	c := &channel{slug: slug, id: id, sender: owner}
+	c := &channel{slug: slug, id: id, owner: owner, sender: owner}
 	if bot != nil {
 		c.sender = bot
 	}
-	hub.Live(slug, live) // from here on, webhooks say
+	hub.Live(slug, live) // from here on, webhooks say, and checkLive
 	a.put(slug, c)
 	err = owner.ensureSubscribed(ctx, subscribedEvents)
 	if err != nil && final(err) {
@@ -334,6 +379,13 @@ func (a *Adapter) setUp(ctx context.Context, hub adapter.Hub, bot *api, slug str
 		return nil
 	}
 	return err
+}
+
+// at is the channel at slug, or nil.
+func (a *Adapter) at(slug string) *channel {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.chans[slug]
 }
 
 // put makes c the channel at slug, or takes slug out if c is nil.
@@ -465,7 +517,10 @@ func (a *Adapter) dispatch(hub adapter.Hub, typ string, body []byte) {
 		hub.Deliver(chat.Message{Channel: c.slug, Nick: name, Text: e.Content, Account: id})
 		return
 	case "livestream.status.updated":
+		c.mu.Lock()
+		c.liveSet = time.Now()
 		hub.Live(c.slug, e.IsLive)
+		c.mu.Unlock()
 		return
 	case "channel.followed":
 		ev.Kind = game.Follow
