@@ -168,7 +168,8 @@ one-line summary (and your title).
   vault is a shared purse (`!rpg guild deposit <gold>`), and whenever guildmates
   idle side by side each of them levels a little faster — +3% per guildmate present,
   up to +15%, stacking with the fellowship bonus. `!rpg guilds` ranks them; the Hall
-  of Fame carries a guild table.
+  of Fame carries a guild table. A guild disbands when its last member leaves — on
+  `stream` worlds they take whatever is left in the vault; on `classic` it's lost.
 - **Item affixes.** Gear isn't just a power number. A drop can roll magical
   properties — **vampiric** (heals you as you land blows), **thorned** (turns damage
   back on your attacker), **keen** (crits far more often), **vital** (bonus maximum
@@ -309,7 +310,7 @@ rank reset to 0, but you **keep** your gold, gear, kills, feats, and titles — 
 every level after that takes **5% less time** per rebirth (up to 50% less), plus prestige
 stars (★) that ride by your name in channel and on your hero sheet. It's a
 new-game-plus for the truly dedicated: give up your rank for a faster, stronger
-climb the next time around.
+climb the next time around. On `stream` worlds your wounds and any poison clear too.
 
 ## The world map & quests
 

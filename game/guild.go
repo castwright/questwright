@@ -155,8 +155,9 @@ func (m *Manager) guildPct(key string, roster []player) int64 {
 }
 
 // dropFromGuild removes a player from whatever guild they're in, disbanding it if
-// they were the last one out. Used by leave and by character resets.
-func (m *Manager) dropFromGuild(ctx context.Context, key string) {
+// they were the last one out, and returns what was left in its vault if so. Used
+// by leave and by character resets.
+func (m *Manager) dropFromGuild(ctx context.Context, key string) (left int64) {
 	m.gmu.Lock()
 	for slug, g := range m.book().Guilds {
 		kept := g.Members[:0]
@@ -167,6 +168,7 @@ func (m *Manager) dropFromGuild(ctx context.Context, key string) {
 		}
 		g.Members = kept
 		if len(g.Members) == 0 {
+			left += g.Vault
 			delete(m.book().Guilds, slug)
 		} else if g.Founder == key {
 			g.Founder = g.Members[0] // the mantle passes
@@ -174,6 +176,7 @@ func (m *Manager) dropFromGuild(ctx context.Context, key string) {
 	}
 	m.gmu.Unlock()
 	m.saveGuilds(ctx)
+	return left
 }
 
 // ReadGuilds returns every guild, richest in levels first.
@@ -380,7 +383,11 @@ func (m *Manager) guildLeave(ctx context.Context, nick, key string) string {
 		return nick + " belongs to no guild."
 	}
 	name := g.Name
-	m.dropFromGuild(ctx, key)
+	left := m.dropFromGuild(ctx, key)
+	if left > 0 && m.rules.Name() == "stream" { // classic lets it go down with the guild
+		_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", left)
+		return fmt.Sprintf("🛡 %s leaves %s, the last one out, and takes the %dg left in its vault.", nick, name, left)
+	}
 	return fmt.Sprintf("🛡 %s leaves %s.", nick, name)
 }
 
