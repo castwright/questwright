@@ -71,5 +71,6 @@ func (m *Manager) reborn(ctx context.Context, nick, key string) (reb int64, refu
 	_ = m.store.HSet(ctx, sheetKey(key), "level", 0)
 	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlForReb(0, reb))
 	_, _ = m.store.ZIncr(ctx, boardKey(), key, -sheet["level"]) // rank falls back to 0
+	m.freshen(ctx, key)
 	return reb, ""
 }

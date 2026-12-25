@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -30,6 +31,9 @@ func TestHuntQuestCompletesOnKills(t *testing.T) {
 	}
 	if !r.has("the hunt is done") {
 		t.Fatalf("completed hunt should announce, got %v", r.lines)
+	}
+	if !r.has(fmt.Sprintf("slay all %d foes and return", target)) {
+		t.Errorf("it should say what they did, got %q", r.last())
 	}
 }
 

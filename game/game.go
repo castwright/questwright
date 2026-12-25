@@ -809,6 +809,9 @@ func (m *Manager) setLevel(ctx context.Context, key string, level int64) {
 	_, _ = m.store.ZIncr(ctx, boardKey(), key, level-sheet["level"]) // keep the board in sync
 	_ = m.store.HSet(ctx, sheetKey(key), "level", level)
 	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlFor(level))
+	if level < sheet["level"] {
+		m.freshen(ctx, key)
+	}
 }
 
 // adjustGold adds amt to a hero's gold, or takes what there is of it, and

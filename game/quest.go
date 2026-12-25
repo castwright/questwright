@@ -331,16 +331,16 @@ func (m *Manager) completeQuest(ctx context.Context) {
 		amt := m.pctOfTTL(ctx, key, 20, 25)
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "ttl", -amt)
 	}
-	headline := "the quest is complete"
+	headline, deed := "the quest is complete", q.Desc
 	switch q.Kind {
 	case "map":
 		headline = "the party reached its destination"
 	case "hunt":
-		headline = "the hunt is done"
+		headline, deed = "the hunt is done", fmt.Sprintf("slay all %d foes", q.Target)
 	}
 	m.big(q.Network, q.Channel,
 		"🏆 %s! %s %s and return triumphant — the gods speed each of them toward their next level.",
-		headline, strings.Join(questNicks(q), ", "), q.Desc)
+		headline, strings.Join(questNicks(q), ", "), deed)
 }
 
 // questViolation fails the active quest if key belongs to a quester. reason is a

@@ -50,6 +50,17 @@ func (m *Manager) heal(ctx context.Context, key string, amt int64) {
 	}
 }
 
+// freshen clears a hero's wounds and venom when their level drops. The damage they
+// carried was against far more health, and could leave them down for hours. Classic
+// keeps it.
+func (m *Manager) freshen(ctx context.Context, key string) {
+	if m.rules.Name() != "stream" {
+		return
+	}
+	_ = m.store.HSet(ctx, sheetKey(key), "dmg", 0)
+	m.curePoison(ctx, key)
+}
+
 // tickHP applies natural healing for one tick and reports whether the character is
 // still downed afterward (so the caller can freeze their progress).
 func (m *Manager) tickHP(ctx context.Context, key string) bool {
