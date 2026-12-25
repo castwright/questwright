@@ -113,7 +113,8 @@ one-line summary (and your title).
 - **HP.** Derived from CON, level, and your class hit die. Losing a fight deals
   damage; at 0 HP you're **downed** — no progress until you heal back (a little
   each tick, or instantly with a [healing draught](#gold-towns--potions), at an inn
-  or at a temple). `!rpg sheet` shows `HP cur/max`.
+  or at a temple). In a `stream` world a downed hero with a draught in their pack
+  drinks it on their own. `!rpg sheet` shows `HP cur/max`.
 
 ## Combat & the wilds
 
@@ -277,7 +278,9 @@ you are. While standing at a town you can use its service:
 
 **Healing draughts** are portable: buy them at a market (`!rpg buy potion`), carry
 a stack, and `!rpg quaff` one **anywhere** to restore full HP — the only quick way
-back up when you're downed far from a town. Your stock shows on `!rpg sheet`.
+back up when you're downed far from a town. In a `stream` world you don't have to
+ask: get knocked out with one in your pack and your hero drinks it and gets up. A
+lost delve stays lost. Your stock shows on `!rpg sheet`.
 
 ## Progression
 

@@ -1161,6 +1161,7 @@ func (m *Manager) Tick() {
 			m.maybeDiscoverDungeon(ctx, p)
 		}
 		m.tickStatus(ctx, p) // poison and other timed effects sap/decay
+		m.drinkIfDowned(ctx, p)
 		if m.tickHP(ctx, p.key) {
 			continue // downed and recovering — no progress this tick
 		}

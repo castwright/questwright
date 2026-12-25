@@ -44,13 +44,38 @@ func (m *Manager) quaff(p player) string {
 	if curHP(sheet, class) >= maxHP(sheet, class) && !poisoned(sheet) {
 		return nick + " is already at full health — no need to quaff."
 	}
-	_ = m.store.HSet(ctx, sheetKey(pkey), "dmg", 0)
-	m.curePoison(ctx, pkey) // a draught also purges venom
-	n, _ := m.store.HIncr(ctx, sheetKey(pkey), "pots", -1)
+	n := m.drinkLocked(ctx, pkey)
 	cured := ""
 	if poisoned(sheet) {
 		cured = " the venom is purged, and"
 	}
 	return fmt.Sprintf(
 		"🧪 %s quaffs a healing draught —%s they're restored to full HP. (%d left)", nick, cured, n)
+}
+
+// drinkLocked uses up one draught, which heals in full and purges venom, and
+// returns how many are left. Callers hold smu and have checked there is one.
+func (m *Manager) drinkLocked(ctx context.Context, key string) int64 {
+	_ = m.store.HSet(ctx, sheetKey(key), "dmg", 0)
+	m.curePoison(ctx, key)
+	n, _ := m.store.HIncr(ctx, sheetKey(key), "pots", -1)
+	return n
+}
+
+// drinkIfDowned has a knocked-out hero drink a draught of their own accord, so an
+// idler's pack gets used while they're away. Only on stream: classic leaves it to
+// the player.
+func (m *Manager) drinkIfDowned(ctx context.Context, p player) {
+	if m.rules.Name() != "stream" {
+		return
+	}
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+	class, _ := m.store.GetStr(ctx, classKey(p.key))
+	if sheet["pots"] <= 0 || !isDowned(sheet, class) {
+		return
+	}
+	n := m.drinkLocked(ctx, p.key)
+	m.drama(p.network, p.channel, "🧪 %s comes round, drinks a healing draught and gets back up. (%d left)", p, n)
 }
