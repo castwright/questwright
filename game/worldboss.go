@@ -169,10 +169,17 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 		lvlSum += s["level"] + 1
 		blow += worldBossDamage(s)
 	}
+	stream := m.rules.Name() == "stream"
+	if stream {
+		// Raiders count as new heroes, who deal 1 each. They may not all play, so they
+		// can't make it more than the heroes already here can beat in time, or worth more.
+		raiders = min(raiders, blow*(worldBossLongest-worldBossFight)/worldBossFight)
+	}
 	purse := 200 + (lvlSum+raiders)*40
 	hp := purse
-	if m.rules.Name() == "stream" {
-		hp = m.worldBossHP(blow, raiders)
+	if stream {
+		// As long a fight for one hero as for thirty, whatever they carry.
+		hp = (blow + raiders) * m.ticksIn(worldBossFight)
 	}
 	b := &worldBoss{
 		Name:     m.pickWorldBoss(),
@@ -192,14 +199,6 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 	m.saveBoss(ctx, b)
 	say(network, channel,
 		"🐲 a WORLD BOSS rises — %s, %d HP! every idler strikes it each tick — bring it down before it departs!", b.Name, hp)
-}
-
-// worldBossHP sizes a boss for a crowd that deals blow damage a tick between them,
-// so it's as long a fight for one hero as for thirty, whatever they carry. Raiders
-// count as new heroes, who deal 1 each. They may not all play, so they can't make
-// it more than the heroes already here can beat in time.
-func (m *Manager) worldBossHP(blow, raiders int64) int64 {
-	return min((blow+raiders)*m.ticksIn(worldBossFight), blow*m.ticksIn(worldBossLongest))
 }
 
 // ticksIn is how many ticks fit in secs, at least one.

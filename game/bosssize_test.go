@@ -81,3 +81,24 @@ func TestWorldBossPurseIsNotItsHP(t *testing.T) {
 		}
 	}
 }
+
+// Raiders are worth no more than the fight they bring: one new hero doesn't get
+// rich because 5,000 people dropped by.
+func TestARaidPaysForTheFightItBrings(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ gear, raiders, counted int64 }{
+		{0, 0, 0},
+		{0, 5000, 1},     // deals 1, so one more like them
+		{300, 50, 50},    // deals 101
+		{300, 5000, 101}, // and no more than that
+	} {
+		m, _, st := newMgr()
+		m.SetRuleset(&Stream{})
+		enrollOnline(m, "alice")
+		_ = st.HSet(ctx, sheetKey("net|alice"), itemField("weapon"), tc.gear)
+		m.spawnRaidBoss(ctx, "net", "#chan", tc.raiders, m.big)
+		if want := 200 + (1+tc.counted)*40; m.boss.Purse != want {
+			t.Errorf("%+v: a purse of %d, want %d", tc, m.boss.Purse, want)
+		}
+	}
+}

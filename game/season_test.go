@@ -68,6 +68,22 @@ func TestMidwinterSnow(t *testing.T) {
 	}
 }
 
+// The last sky of the holiday doesn't outlast it.
+func TestMidwinterSnowGoesWithTheHoliday(t *testing.T) {
+	m, _, _ := newMgr()
+	m.rules = &Stream{}
+	for range 50 {
+		m.weather = nil
+		onDay(m, "2027-01-05 23:59:00")
+		m.weatherTick(context.Background())
+		onDay(m, "2027-01-06 00:00:00")
+		m.weatherTick(context.Background())
+		if got := m.weatherAt("plains"); got == "snow" {
+			t.Fatal("it's still snowing on the plains")
+		}
+	}
+}
+
 func TestMidwinterBoss(t *testing.T) {
 	m, r, st := newMgr()
 	m.rules = &Stream{}

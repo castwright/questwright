@@ -113,6 +113,9 @@ func (m *Manager) weatherTick(ctx context.Context) {
 	}
 	next := &weatherState{Biomes: map[string]string{}, Deadline: m.now().Unix() + weatherRotate}
 	winter := m.midwinter()
+	if ends, ok := midwinterEnds(m.now()); winter && ok {
+		next.Deadline = min(next.Deadline, ends.Unix()) // the snow goes when the holiday does
+	}
 	for biome, kinds := range biomeWeather {
 		next.Biomes[biome] = kinds[m.roll(len(kinds))]
 		if winter && m.roll(3) != 0 {
