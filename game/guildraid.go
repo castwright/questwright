@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -16,6 +17,7 @@ import (
 const (
 	guildRaidCost     = 1000 // vault gold to call a raid
 	guildRaidDuration = 900  // seconds before the champion departs
+	guildRaidFight    = 360  // seconds the members online should take to beat it, on stream
 )
 
 var guildRaidFoes = []string{
@@ -38,6 +40,7 @@ type guildRaid struct {
 	Damage   map[string]int64  `json:"dmg"`
 	Names    map[string]string `json:"names"`
 	LastPct  int64             `json:"lastpct"`
+	Purse    int64             `json:"purse"` // what the spoils are worked out from; 0 in one saved before it had its own
 }
 
 // callRaid answers "!rpg guild raid": spend the vault to summon a champion.
@@ -55,13 +58,25 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 	gname := g.Name
 	m.gmu.Unlock()
 
-	// Scale the champion to the guild's present strength so it's a real fight.
-	var lvlSum int64
+	// Every member counts toward the spoils. On stream the champion's HP is sized to
+	// the ones here to fight it, and whoever calls is here.
+	here := map[string]bool{key: true}
+	for _, p := range m.snapshot() {
+		here[p.key] = true
+	}
+	var lvlSum, blow int64
 	for _, member := range members {
 		s, _ := m.store.HGetAll(ctx, sheetKey(member))
 		lvlSum += s["level"] + 1
+		if here[member] {
+			blow += worldBossDamage(s)
+		}
 	}
-	hp := 300 + lvlSum*30
+	purse := 300 + lvlSum*30
+	hp := purse
+	if m.rules.Name() == "stream" {
+		hp = blow * m.ticksIn(guildRaidFight)
+	}
 	r := &guildRaid{
 		Name:     guildRaidFoes[m.roll(len(guildRaidFoes))],
 		HP:       hp,
@@ -72,6 +87,7 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 		Damage:   map[string]int64{},
 		Names:    map[string]string{},
 		LastPct:  100,
+		Purse:    purse,
 	}
 	m.gmu.Lock()
 	if m.guildWith(key) != g {
@@ -193,7 +209,7 @@ func (m *Manager) rewardGuildRaid(ctx context.Context, g *guild, r *guildRaid) {
 	damage, names := maps.Clone(r.Damage), maps.Clone(r.Names)
 	m.gmu.Unlock()
 	topKey, topDmg := topDamager(damage)
-	purse := r.MaxHP // the champion's hoard scales with how tough it was
+	purse := cmp.Or(r.Purse, r.MaxHP)
 	share := purse
 	if len(damage) > 0 {
 		share = purse / int64(len(damage))
