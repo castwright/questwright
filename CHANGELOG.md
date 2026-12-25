@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.0](https://github.com/castwright/questwright/compare/v0.47.0...v0.48.0) (2026-12-25)
+
+
+### Features
+
+* **game:** have a knocked-out hero drink a healing draught on stream worlds ([4372e58](https://github.com/castwright/questwright/commit/4372e5808d11beee47853a446cd05247826bbeec))
+* **game:** have a knocked-out hero drink a healing draught on stream worlds ([9cb0b31](https://github.com/castwright/questwright/commit/9cb0b31d01871c26572e76d6f8431e9c03286268))
+
 ## [0.47.0](https://github.com/castwright/questwright/compare/v0.46.1...v0.47.0) (2026-12-25)
 
 
