@@ -1180,6 +1180,7 @@ func browserRaid(t *testing.T, pw *playWorld, b *tab) {
 	label("the map again", "Bob, level")
 	b.click("shows", "Watch the raid")
 	label("another look", "is under attack")
+	b.until("the page's own boss box out of the way", `getComputedStyle(document.getElementById('boss')).display === 'none'`)
 	label("the map again", "Bob, level")
 
 	b.must(`(async () => {
@@ -1198,12 +1199,31 @@ func browserRaid(t *testing.T, pw *playWorld, b *tab) {
 			if (secs > 8.5) bad.push('takes ' + secs);
 			if (n === 1 && calm) says.push(s.says().join('. '));
 		}
+		// Nothing covers a boss's head, or cuts it off, on a phone or a desktop.
+		const party = Array.from({ length: 6 }, () => ({ cls: 'wizard' })), draw = sprites.draw;
+		for (const [w, h] of [[358, 400], [740, 448]]) {
+			c.style.cssText = ` + "`width:${w}px;height:${h}px`" + `;
+			v.resize();
+			for (const name of Object.keys(sprites.foes)) for (const e of [{ ...up, name }, { ...over, name, won: false }]) {
+				const s = v.show = new Raid(sprites, e, party, false);
+				let head = -1;
+				sprites.draw = (g, n, x, y, ...rest) => { if (n === s.art) head = y - sprites.get(n).h; draw.call(sprites, g, n, x, y, ...rest); };
+				for (let i = 0; i < 20; i++) {
+					s.step(0.25);
+					v.labels = [];
+					s.draw(v);
+					if (head < 0) bad.push(name + ' loses its head at ' + w);
+					if (v.labels.some((l) => l.y - l.size / v.scale < head + 20)) bad.push(name + ' is written over at ' + w);
+				}
+			}
+		}
+		sprites.draw = draw;
 		c.remove();
-		window.raided = bad.join('; ') || says.join(' | ');
+		window.raided = [...new Set(bad)].join('; ') || says.join(' | ');
 	})().catch((e) => { window.raided = String(e.stack || e); }), ''`)
 	b.until("every ending", `!!window.raided`)
-	const want = "Somebody New. Everyone online strikes it each tick | Somebody New. Everyone online strikes it each tick | " +
-		"Gone is slain!. By 2 heroes. Ann hit hardest | Gone departs unbroken. It ran out the clock"
+	const want = "Somebody New. 40 of 100 HP | Somebody New. 40 of 100 HP | " +
+		"Gone. Slain by 2 heroes! Ann hit hardest | Gone. Departs unbroken. It ran out the clock"
 	if got := b.must(`window.raided`); got != want {
 		t.Errorf("raids say %q\nwant %q", got, want)
 	}

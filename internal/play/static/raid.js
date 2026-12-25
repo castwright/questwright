@@ -5,7 +5,7 @@ import { num } from './dom.js';
 
 const BLOW = 0.62, INTRO = 1.4, OUTRO = 2.6; // seconds
 export const PARTY = 6;
-const INK = '#f4efde', GOLD = '#ffd98a', DIM = '#a9bdb0';
+const INK = '#f4efde', GOLD = '#ffd98a';
 const heroes = (n) => `${n} ${n === 1 ? 'hero' : 'heroes'}`;
 
 export class Raid {
@@ -22,7 +22,7 @@ export class Raid {
     this.art = sprites.foes[e.name] || sprites.foes.lord;
   }
 
-  get label() { return this.done ? this.says()[0] : `${upper(this.f.name)} is under attack`; }
+  get label() { return `${upper(this.f.name)} ${!this.done ? 'is under attack' : this.f.won ? 'is slain' : 'departs unbroken'}`; }
 
   get over() { return this.t >= this.end + OUTRO + (this.calm ? 2 : 0); }
 
@@ -30,9 +30,10 @@ export class Raid {
 
   says() {
     const { f, t, end } = this, name = upper(f.name);
-    if (this.done && t >= end) return f.won ? [`${name} is slain!`, `By ${heroes(f.players)}${f.top_name ? `. ${f.top_name} hit hardest` : ''}`] : [`${name} departs unbroken`, 'It ran out the clock'];
-    if (!this.done && t < INTRO && f.risen) return [`${name} rises!`, 'Everyone online strikes it each tick'];
-    return [name, this.done ? 'One last push' : 'Everyone online strikes it each tick'];
+    if (this.done && t < end) return [name, 'One last push'];
+    if (this.done) return [name, f.won ? `Slain by ${heroes(f.players)}!${f.top_name ? ` ${f.top_name} hit hardest` : ''}` : 'Departs unbroken. It ran out the clock'];
+    if (t < end / 2) return [name, f.risen ? 'It rises! Everyone online strikes it' : 'Everyone online strikes it each tick'];
+    return [name, `${num(f.hp)} of ${num(f.max_hp)} HP`];
   }
 
   draw(view) {
@@ -46,7 +47,7 @@ export class Raid {
 
     // The colossus: it looms up, takes it, and goes down or goes away.
     const rise = calm || !f.risen ? 0 : Math.max(0, 1 - t / 0.9) * foe.h, gone = this.done && ended ? last : 0;
-    const x = fx + (hit && !calm ? Math.round(Math.sin(t * 70) * 3) : 0) + (f.won ? 0 : gone * foe.w), y = floor + 2 + (calm ? 0 : Math.round(Math.sin(t * 1.7) * 2));
+    const x = fx + (hit && !calm ? Math.round(Math.sin(t * 70) * 3) : 0) + (f.won ? 0 : gone * foe.w), y = Math.max(floor + 2, foe.h + 3) + (calm ? 0 : Math.round(Math.sin(t * 1.7) * 2)); // too tall to fit, it's knee-deep: never lose the head
     if (gone < 1) {
       view.shadow(x, floor, foe.w * 0.9);
       g.save();
@@ -66,16 +67,15 @@ export class Raid {
     });
     g.restore();
 
-    const [line, more] = this.says();
-    box(g, 4, 4, w - 8, 32);
-    view.label(line, 12, 17, INK, w - 24, 15, 0, 'left');
-    view.label(more, 12, 30, GOLD, w - 24, 13, 0, 'left');
+    // Everything it says goes at the bottom, where there's no head to cover.
+    const [line, more] = this.says(), top = h - (this.done ? 36 : 44), full = w - 26;
+    box(g, 4, top, w - 8, h - 4 - top);
+    view.label(line, 12, top + 13, INK, w - 24, 15, 0, 'left');
+    view.label(more, 12, top + 26, GOLD, w - 24, 13, 0, 'left');
     if (this.done) return;
-    const full = w - 26, top = h - 32, left = Math.round((full - 2) * Math.max(0, Math.min(1, f.hp / f.max_hp)));
-    box(g, 4, top, w - 8, 28);
-    g.fillStyle = '#0c1614'; g.fillRect(13, top + 6, full, 6);
-    g.fillStyle = '#c83c3c'; g.fillRect(14, top + 7, left, 4);
-    g.fillStyle = '#f79070'; g.fillRect(14, top + 7, left, 2);
-    view.label(`${num(f.hp)} of ${num(f.max_hp)} HP`, 13, top + 22, DIM, full, 12, 0, 'left');
+    const left = Math.round((full - 2) * Math.max(0, Math.min(1, f.hp / f.max_hp)));
+    g.fillStyle = '#0c1614'; g.fillRect(13, top + 30, full, 6);
+    g.fillStyle = '#c83c3c'; g.fillRect(14, top + 31, left, 4);
+    g.fillStyle = '#f79070'; g.fillRect(14, top + 31, left, 2);
   }
 }
