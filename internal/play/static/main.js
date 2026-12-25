@@ -137,6 +137,7 @@ async function act(what, which) {
 // mark on the map does the same thing, but you can't reach that with a keyboard.
 function fightsChanged() {
   if (!scene.busy) release();
+  $('boss').classList.toggle('aside', !!scene.show); // it would sit on whatever's playing
   const f = scene.show ? null : scene.watchable()[0], old = $('watch-fight');
   drawLabel();
   raidButton();
