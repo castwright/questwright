@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.44.1](https://github.com/castwright/questwright/compare/v0.44.0...v0.44.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **play:** keep long hero names from cutting off captions ([1cead54](https://github.com/castwright/questwright/commit/1cead547fa5e66f6951c297ba2bd6546c994fb85))
+* **play:** keep long hero names from cutting off captions ([4dcf8b2](https://github.com/castwright/questwright/commit/4dcf8b29d1cb7b9a8c124b7e20210c939b369dd3))
+* **play:** keep the raid caption off the boss's head ([378aefe](https://github.com/castwright/questwright/commit/378aefecc29bce9904fa3ab6e2520dc647d02d0b))
+* **play:** keep the raid caption off the boss's head ([b9ca31f](https://github.com/castwright/questwright/commit/b9ca31f830ee6e4470a83717c61b4e9ad25ab87b))
+
 ## [0.44.0](https://github.com/castwright/questwright/compare/v0.43.0...v0.44.0) (2026-12-24)
 
 
