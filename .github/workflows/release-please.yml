@@ -90,8 +90,16 @@ jobs:
           }
           declare -A before
           for wf in ci.yml commit-checks.yml; do before[$wf]=$(newest "$wf"); done
-          gh workflow run ci.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH"
-          gh workflow run commit-checks.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH" -f title="$(jq -r .title <<<"$pr")"
+          # Starting a run prints its link. Take the ID from there: the search can be minutes
+          # behind, and is only for when no link came back.
+          declare -A started
+          run_id() { grep -oE '/actions/runs/[0-9]+' | grep -oE '[0-9]+$' | head -n 1 || true; }
+          out=$(gh workflow run ci.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          started[ci.yml]=$(run_id <<<"$out")
+          out=$(gh workflow run commit-checks.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH" -f title="$(jq -r .title <<<"$pr")" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          started[commit-checks.yml]=$(run_id <<<"$out")
           echo "number=$(jq -r .number <<<"$pr")" >> "$GITHUB_OUTPUT"
           echo "head=$head" >> "$GITHUB_OUTPUT"
           # Every CI job has to pass except the macOS one: GitHub's macOS runners can sit queued
@@ -116,8 +124,9 @@ jobs:
           }
           # Wait for both runs to start, then for them to finish.
           for wf in ci.yml commit-checks.yml; do
-            id=
+            id=${started[$wf]}
             for _ in $(seq 1 30); do
+              [[ -n "$id" ]] && break
               id=$(newest "$wf")
               (( id > before[$wf] )) && break
               id=
