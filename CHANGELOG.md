@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.46.0](https://github.com/castwright/questwright/compare/v0.45.0...v0.46.0) (2026-12-25)
+
+
+### Features
+
+* **game:** size guild raids to who's online ([69df471](https://github.com/castwright/questwright/commit/69df471822aefcbc35db506f667d6ca91b36e75f))
+* **game:** size guild raids to who's online ([92954f2](https://github.com/castwright/questwright/commit/92954f2bc45325a4e0223a65080a4d01e3f03b6d))
+
+
+### Bug Fixes
+
+* **game:** cap a raid's gold and end holiday snow on time ([7ebac77](https://github.com/castwright/questwright/commit/7ebac77f3bc170d383bd85f27efc7069ddefec95))
+* **game:** cap a raid's gold and end holiday snow on time ([6e346ea](https://github.com/castwright/questwright/commit/6e346eaa2b691267b92eae64181ef8b817d763a5))
+
 ## [0.45.0](https://github.com/castwright/questwright/compare/v0.44.2...v0.45.0) (2026-12-25)
 
 
