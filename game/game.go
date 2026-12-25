@@ -1261,22 +1261,22 @@ func (m *Manager) battle(ctx context.Context, p player, level int64) {
 	}
 }
 
-const eventOdds = 6 // ~1-in-N chance an event fires each tick
+const eventOdds = 6 // ~1-in-N chance an event fires each tick, for the world or for each hero (see OwnLuck)
 
-// maybeEvent occasionally visits luck (good or bad) on a random online player —
+// maybeEvent occasionally visits luck (good or bad) on online players —
 // idlerpg.net's godsends, calamities, and the Hand of God.
 func (m *Manager) maybeEvent(ctx context.Context) {
 	odds := eventOdds
 	if m.eventKind() == "tempest" { // a Storm of Fate: the gods meddle far more
 		odds = 3
 	}
-	if m.roll(odds) != 0 {
-		return
+	for _, p := range m.struck(odds) {
+		m.fateful(ctx, p)
 	}
-	p, ok := m.randomOnline()
-	if !ok {
-		return
-	}
+}
+
+// fateful is one stroke of luck, good or bad, for p.
+func (m *Manager) fateful(ctx context.Context, p player) {
 	switch m.roll(4) {
 	case 0:
 		m.godsend(ctx, p)
@@ -1289,12 +1289,16 @@ func (m *Manager) maybeEvent(ctx context.Context) {
 	}
 }
 
-// pctOfTTL returns lo..hi percent of the player's current time-to-level.
+// pctOfTTL returns lo..hi percent of the player's current time-to-level, or of
+// the ruleset's RewardSpan if that's less.
 func (m *Manager) pctOfTTL(ctx context.Context, key string, lo, hi int) int64 {
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
 	ttl := sheet["ttl"]
 	if ttl <= 0 {
 		return 0
+	}
+	if span := m.rules.RewardSpan(); span > 0 {
+		ttl = min(ttl, span)
 	}
 	pct := int64(lo + m.roll(hi-lo+1))
 	amt := ttl * pct / 100
@@ -1366,6 +1370,27 @@ func (m *Manager) randomOnline() (player, bool) {
 		return player{}, false
 	}
 	return all[m.roll(len(all))], true
+}
+
+// struck picks who chance finds this tick, at 1-in-odds: each online hero on
+// their own roll, or one hero on the world's.
+func (m *Manager) struck(odds int) []player {
+	if !m.rules.OwnLuck() {
+		if m.roll(odds) != 0 {
+			return nil
+		}
+		if p, ok := m.randomOnline(); ok {
+			return []player{p}
+		}
+		return nil
+	}
+	var out []player
+	for _, p := range m.snapshot() {
+		if m.roll(odds) == 0 {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // randomOpponent picks a random online player whose character differs from key.

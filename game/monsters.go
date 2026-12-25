@@ -12,7 +12,7 @@ import (
 // downed.
 
 const (
-	monsterOdds = 5  // ~1-in-N chance a monster appears for a random idler each tick
+	monsterOdds = 5  // ~1-in-N chance a monster appears each tick, for a random idler or for each hero (see OwnLuck)
 	bossOdds    = 14 // once a monster appears, ~1-in-N chance it's a boss (if one is eligible)
 	bossKills   = 3  // a boss counts as several kills toward renown/titles
 )
@@ -117,16 +117,13 @@ func (m *Manager) pickMonster(level int64, biome string) monster {
 	return eligible[m.roll(len(eligible))]
 }
 
-// maybeMonster occasionally throws a monster at a random online idler.
+// maybeMonster occasionally throws monsters at online idlers.
 func (m *Manager) maybeMonster(ctx context.Context) {
 	odds := monsterOdds
 	if m.eventKind() == "bloodmoon" { // a Blood Moon draws the monsters out
 		odds = 2
 	}
-	if m.roll(odds) != 0 {
-		return
-	}
-	if p, ok := m.randomOnline(); ok {
+	for _, p := range m.struck(odds) {
 		m.fightMonster(ctx, p)
 	}
 }

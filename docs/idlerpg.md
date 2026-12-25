@@ -62,10 +62,15 @@ Run it with `cmd/questwright` — see [Running questwright](#running-questwright
 
 - **Leveling.** Each level has a time-to-go; idle it down to zero and you level
   up. Levels get longer the higher you climb (~1.16× each), capped so no single
-  level ever takes more than 30 days.
+  level ever takes more than 30 days. Kills, events, quests and bosses take a share
+  off the time you have left, so nobody really waits that long. On a `stream` world
+  that share counts 90 minutes at most, which keeps the high levels a climb. Tips
+  and cheers aren't held to it.
 - **Fellowship.** Idling isn't lonely: when several heroes are online together,
-  everyone levels a little faster (+5% per companion, up to +30%). Company is
-  strictly better — `!rpg who` shows the current bonus. It counts everyone online in
+  everyone levels a little faster (+5% per companion, up to +30%). In a
+  `stream` world every hero gets their own fights and events too, so a crowd never
+  thins them out. In `classic` there's one roll for the whole world, and it lands on
+  one of you. `!rpg who` shows the current bonus. It counts everyone online in
   the world, on every network. (In `classic`, `!rpg who` works its figure out from your
   network alone, so a world on several can be paying more than it says.)
 - **Restart-proof.** Your whole character lives in the store, so nothing's lost when
