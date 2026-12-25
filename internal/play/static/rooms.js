@@ -1,6 +1,6 @@
 // A hero's call at a town's inn, market or temple. Like a battle, it's over before
 // we hear of it and this acts it out: they walk in, it happens, and that's that.
-import { box } from './battle.js';
+import { box, upper } from './battle.js';
 
 const PACE = 78, STAY = 3; // art pixels a second, then seconds
 const CAPTION = 38; // the box at the top, which the room shouldn't hide behind
@@ -10,14 +10,16 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const rnd = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
 
 const THINGS = { potion: 'a healing draught', mount: 'a mount' };
+const PAIRS = new Set(['gloves', 'leggings', 'boots']);
 
-// tell puts what happened in two short lines.
+// tell puts what happened in two short lines. A name can be 25 letters and a phone
+// fits about 40, so the first line is the name and very little else.
 const TELL = {
-  rest: (e) => [`${e.name} rests at ${e.town}`, 'Back to full health'],
-  buy: (e) => [`${e.name} buys ${THINGS[e.item] || `a new ${e.item}`}`, `${e.paid} gold at ${e.town}`],
-  enchant: (e) => [`${e.name} gets an enchanted ${e.item}`, `${e.paid} gold at ${e.town}`],
+  rest: (e) => [`${e.name} rests`, `Back to full health at ${e.town}`],
+  buy: (e) => [`${e.name} goes shopping`, `${upper(THINGS[e.item] || `${PAIRS.has(e.item) ? '' : 'a '}new ${e.item}`)}, ${e.paid} gold at ${e.town}`],
+  enchant: (e) => [`${e.name} goes shopping`, `${upper(`${PAIRS.has(e.item) ? '' : 'an '}enchanted ${e.item}`)}, ${e.paid} gold at ${e.town}`],
   bless: (e) => [`${e.name} is blessed`, `Hits harder for a while, ${e.paid} gold`],
-  revive: (e) => [`${e.name} is back on their feet`, `${e.paid} gold at ${e.town}`],
+  revive: (e) => [`${e.name} is revived`, `${e.paid} gold at ${e.town}`],
 };
 // worthwhile says if there's anything to see.
 export const worthwhile = (e) => !!TELL[e.did];
@@ -39,7 +41,7 @@ export class Visit {
     this.dark = gloom(this.room);
   }
 
-  get label() { return this.line; }
+  get label() { return `${this.line}. ${this.more}`; }
 
   get over() { return this.t >= this.end; }
 
