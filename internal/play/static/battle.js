@@ -88,7 +88,7 @@ export class Battle {
     g.save();
     if (hit && beat.crit && !calm) g.translate(Math.round(Math.sin(t * 80) * 3), 0);
     backdrop(g, back, w, h);
-    const floor = h - 66, foe = sprites.get(this.art);
+    const floor = h - 60, foe = sprites.get(this.art);
     const fx = Math.min(w * 0.7, w - foe.w / 2 + 10), hx = Math.max(26, Math.min(w * 0.3, fx - foe.w / 2 - 4));
 
     // The foe
@@ -146,9 +146,9 @@ export class Battle {
     const { f, s, t } = this, foe = upper(f.foe);
     if (t >= s.end) {
       if (f.result === 'won') return [`${f.name} wins!`, [f.gold && `+${f.gold} gold`, f.closer && `${dur(f.closer)} closer to the next level`].filter(Boolean).join(', ')];
-      return [f.result === 'lost' ? `${f.name} falls. They'll be back on their feet soon.` : `${f.name} gets away, bloodied but alive.`];
+      return f.result === 'lost' ? [`${f.name} falls`, "They'll be back on their feet soon"] : [`${f.name} gets away`, 'Bloodied but alive'];
     }
-    if (!beat) return [f.dungeon ? `${foe} waits in the dark!` : `${foe} blocks the way!`];
+    if (!beat) return [f.dungeon ? `${foe} awaits!` : `${foe} blocks the way!`];
     return [beat.who === 'hero' ? `${f.name} attacks!` : `${foe} strikes!`];
   }
 

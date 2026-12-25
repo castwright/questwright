@@ -1,7 +1,7 @@
 // Underground. A dungeon is rooms on a string, with its lord in the last one. The
 // game only knows its name, how many rooms it has and how many are left; the
 // layout is made up here from those, so it comes out the same for everyone.
-import { box } from './battle.js';
+import { box, upper } from './battle.js';
 import { flame, darts, sparkle } from './rooms.js';
 import { TILE, hash } from './terrain.js';
 
@@ -29,10 +29,10 @@ const seedOf = (s) => [...s].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0)
 
 // TELL puts what happened in a room in two short lines.
 const TELL = {
-  found: (e) => [`${e.name} finds ${e.dungeon}`, `${count(e.left)} of darkness ahead`],
+  found: (e) => [`${e.name} finds a dungeon`, `${upper(e.dungeon)}, ${count(e.left)} deep`],
   chest: (e) => [`${e.name} opens a chest`, `+${e.gold} gold, ${count(e.left)} to go`],
-  trap: (e) => (e.end ? [`A trap fells ${e.name}`, 'Dragged out into the daylight'] : [`Click. A trap gets ${e.name}`, `${e.hp} of ${e.max_hp} HP, ${count(e.left)} to go`]),
-  lord: (e) => [`${e.name} clears ${e.dungeon}`, `+${e.gold} gold and treasure`],
+  trap: (e) => (e.end ? [`A trap fells ${e.name}`, 'Dragged out into the daylight'] : [`A trap gets ${e.name}`, `${e.hp} of ${e.max_hp} HP, ${count(e.left)} to go`]),
+  lord: (e) => [`${e.name} clears it out`, `${upper(e.dungeon)}: +${e.gold} gold and treasure`],
 };
 
 // eventful says if a room has something to see besides a fight. A foe's room was
@@ -203,7 +203,7 @@ export class Delving {
     this.arrive();
   }
 
-  get label() { return this.line; }
+  get label() { return this.then ? this.line : `${this.line}. ${this.more}`; }
 
   get over() { return this.t >= this.end; }
 

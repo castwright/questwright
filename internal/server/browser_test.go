@@ -387,6 +387,7 @@ func TestBrowser(t *testing.T) {
 		{"a replay adds up", "Bob", browserReplay},
 		{"towns have scenes", "Bob", browserScenes},
 		{"a delve stays underground", "Bob", browserDelve},
+		{"captions fit a phone", "Bob", browserCaptions},
 		{"raids are acted out", "Bob", browserRaid},
 		{"towns have buttons", phoneViewer, browserTown},
 	}
@@ -1014,7 +1015,7 @@ func browserScenes(t *testing.T, pw *playWorld, b *tab) {
 	_, account, _ := strings.Cut(twitchBob, "|")
 	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Bob", Account: account, Text: "!rpg rest"})
 	const scene = `document.getElementById('scene').getAttribute('aria-label')`
-	b.until("the night at the inn", fmt.Sprintf(`%s === %q`, scene, "Bob rests at "+inn.Name))
+	b.until("the night at the inn", fmt.Sprintf(`%s === %q`, scene, "Bob rests. Back to full health at "+inn.Name))
 	b.until("the morning", fmt.Sprintf(`%s.startsWith('Bob, level')`, scene))
 
 	const script = `(async () => {
@@ -1109,6 +1110,57 @@ func browserDelve(t *testing.T, _ *playWorld, b *tab) {
 	}
 }
 
+// The longest names in the game don't push what happened off the end of a line.
+func browserCaptions(t *testing.T, _ *playWorld, b *tab) {
+	b.scenery()
+	b.must(`(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { Battle } = await import('./static/battle.js'), { Visit } = await import('./static/rooms.js');
+		const sprites = await loadSprites(), c = document.createElement('canvas'), bad = new Set();
+		c.style.cssText = 'width:358px;height:400px';
+		document.body.append(c);
+		const name = 'M'.padEnd(25, 'aplewick'), town = 'Whispering Harbor', dungeon = 'the Barrow of Kings', hero = { cls: 'wizard' }, base = { key: 'a', name, hp: 5, max_hp: 9 };
+		const v = new TopDown(c, sprites, { towns: [], size: 500 });
+		v.stop();
+		v.resize();
+		let lines = 0, head = 999;
+		const draw = sprites.draw;
+		sprites.draw = (g, n, x, y, ...rest) => { if (n.startsWith('foe/')) head = y - sprites.get(n).h; draw.call(sprites, g, n, x, y, ...rest); };
+		// By letters, not by width: fonts differ from one machine to the next.
+		const look = () => {
+			for (let i = 0; v.show && i < 150; i++) {
+				v.show.step(0.1);
+				if (v.show.over) break;
+				v.labels = [];
+				head = 999;
+				v.show.draw(v);
+				if (v.labels.some((l) => l.align === 'left' && l.y < 40 && l.y + 6 > head)) bad.add('covers a head: ' + v.labels.map((l) => l.text).join(', '));
+				for (const l of v.labels) if (l.align === 'left' && l.y < 40) { lines++; if ([...l.text].length > (l.size > 14 ? 42 : 52)) bad.add(l.text); }
+			}
+			v.show = null;
+		};
+		for (const [service, did, item] of [['inn', 'rest'], ['market', 'buy', 'potion'], ['market', 'buy', 'leggings'], ['market', 'enchant', 'leggings'], ['temple', 'bless'], ['temple', 'revive']]) {
+			v.show = new Visit(sprites, { ...base, town, service, did, item, paid: 1250 }, hero, false);
+			look();
+		}
+		for (const result of ['won', 'lost', 'fled']) for (const more of [{ foe: 'a kobold warren-scout' }, { foe: 'the lord of ' + dungeon, dungeon }]) {
+			v.show = new Battle(sprites, { ...base, biome: 'plains', foe_hp: 4, result, gold: 1250, closer: 5000, rounds: [{ dealt: 4, taken: 4, hp: 5, foe_hp: 0 }], ...more }, hero, false);
+			look();
+		}
+		v.set({ weather: 'clear', lead: { ...base, class: 'bard', level: 3, online: true, x: 9, y: 9 }, party: [] });
+		for (const e of [{ room: 'found', left: 7 }, { room: 'chest', left: 5, gold: 1250 }, { room: 'trap', left: 4, damage: 2 }, { room: 'trap', left: 4, damage: 9, end: 'lost' }, { room: 'lord', left: 0, gold: 1250, end: 'cleared' }]) {
+			v.delve({ ...base, dungeon, rooms: 7, ...e });
+			if (!v.show) bad.add('no scene for ' + e.room);
+			look();
+		}
+		c.remove();
+		window.fitted = [...bad].join(' | ') || (lines > 100 ? 'fine' : 'only ' + lines + ' lines');
+	})().catch((e) => { window.fitted = String(e.stack || e); }), ''`)
+	b.until("every caption", `!!window.fitted`)
+	if got := b.must(`window.fitted`); got != "fine" {
+		t.Errorf("too long: %s", got)
+	}
+}
+
 // A raid shows itself when it starts and when it ends, and waits behind a button
 // in between.
 func browserRaid(t *testing.T, pw *playWorld, b *tab) {
@@ -1199,7 +1251,7 @@ func browserTown(t *testing.T, pw *playWorld, b *tab) {
 	b.scenery()
 	b.until("the live connection", `!!window.__streaming`)
 	b.click("town", "Rest")
-	b.until("the night at the inn", fmt.Sprintf(`document.getElementById('scene').getAttribute('aria-label') === %q`, phoneViewer+" rests at "+inn.Name))
+	b.until("the night at the inn", fmt.Sprintf(`document.getElementById('scene').getAttribute('aria-label') === %q`, phoneViewer+" rests. Back to full health at "+inn.Name))
 	b.sees("town", "recovers to full HP")
 	b.sees("town", "Rest (already at full health)")
 
