@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -43,13 +44,21 @@ func middleLevel(m *Manager) int64 {
 
 // A crowd levels like a hero alone, and nobody runs away with it.
 func TestStreamPace(t *testing.T) {
+	// One hero can have a very bad day, so alone is the middle of several.
 	alone, run := paceWorld(1, &Stream{})
 	run(12)
+	solo := []int64{middleLevel(alone)}
+	for range 6 {
+		m, run := paceWorld(1, &Stream{})
+		run(12)
+		solo = append(solo, middleLevel(m))
+	}
+	slices.Sort(solo)
 	crowd, runCrowd := paceWorld(12, &Stream{})
 	runCrowd(12)
-	a, c := middleLevel(alone), middleLevel(crowd)
+	a, c := solo[len(solo)/2], middleLevel(crowd)
 	if a < 40 || c < a-3 || c > a+4 {
-		t.Errorf("after 12 hours: %d alone, %d in a crowd; want both about 48", a, c)
+		t.Errorf("after 12 hours: %d alone (of %v), %d in a crowd; want both about 48", a, solo, c)
 	}
 	run(60)
 	if got := middleLevel(alone); got < 58 || got > 68 {
