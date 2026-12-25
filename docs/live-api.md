@@ -115,7 +115,7 @@ curl -N http://localhost:8080/w/default/api/stream
 Streams come from the process that runs the world, and a world runs in one process.
 
 **Limits.** 3 streams per signed-in session and 20 per client address; past
-that, `429`. A stream that falls 64 events behind is dropped rather than
+that, `429`. A stream that falls 256 events behind is dropped rather than
 buffered — the client reconnects and resumes. Behind one reverse proxy, set
 `http.trust_forwarded: true` so the address limit counts clients, not the
 proxy.

@@ -28,7 +28,7 @@ import (
 const (
 	DefaultMaxPerSession = 3
 	DefaultMaxPerIP      = 20
-	DefaultBuffer        = 64
+	DefaultBuffer        = 256 // a tick with 100 heroes on a stream world sends about 100 frames at once
 	DefaultRing          = 256
 	DefaultPing          = 15 * time.Second
 	writeTimeout         = 10 * time.Second

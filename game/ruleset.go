@@ -82,6 +82,12 @@ type Ruleset interface {
 	// Roams says a wandering hero keeps to one direction for a while, rather than
 	// taking every step at random.
 	Roams() bool
+	// RewardSpan is the most time left, in seconds, that a reward or setback takes
+	// its share of. 0 means all of it, however long the level.
+	RewardSpan() int64
+	// OwnLuck says every online hero rolls for their own random fights and events,
+	// rather than one roll for the whole world landing on one of them.
+	OwnLuck() bool
 }
 
 // RulesetByName returns the ruleset a world config names. Empty means classic.
@@ -154,6 +160,10 @@ func (Classic) QuestRisk(kind string) (launch, status string) {
 func (Classic) Fellows(here, _ int) int { return here }
 
 func (Classic) Roams() bool { return false }
+
+func (Classic) RewardSpan() int64 { return 0 }
+
+func (Classic) OwnLuck() bool { return false }
 
 // talkPenalty is the time (seconds) added to a talker's clock for a message of
 // msgLen chars at the given level. It scales with the level's own duration
@@ -259,6 +269,14 @@ func (*Stream) QuestRisk(kind string) (launch, status string) {
 func (*Stream) Fellows(_, world int) int { return world }
 
 func (*Stream) Roams() bool { return true }
+
+// streamSpan keeps long levels long. A share of all the time left would melt a
+// 30-day level about as fast as a short one, since rewards land every minute.
+const streamSpan = 90 * 60
+
+func (*Stream) RewardSpan() int64 { return streamSpan }
+
+func (*Stream) OwnLuck() bool { return true }
 
 // maxGiftDrops caps the loot one gift bomb hands out.
 const maxGiftDrops = 5
