@@ -1,7 +1,9 @@
 package game
 
 import (
+	"cmp"
 	"context"
+	"slices"
 )
 
 // Monster encounters are the PvE heart of the D&D layer — and, unlike the level-up
@@ -117,6 +119,48 @@ func (m *Manager) pickMonster(level int64, biome string) monster {
 	return eligible[m.roll(len(eligible))]
 }
 
+// strayOdds is ~1-in-N chance that a foe on stream comes from everything a hero's
+// level has unlocked, whatever its size, so the field guide can still be finished.
+const strayOdds = 10
+
+// nearFoe is how many levels below a hero a foe can be and still count as near.
+const nearFoe = 9
+
+// wildFoe is who a hero runs into out there or down a dungeon. Classic picks from
+// everything their level has unlocked. On stream it's mostly foes near their
+// level, and those keep growing with them: the bestiary stops at level 18.
+func (m *Manager) wildFoe(level int64, biome string) monster {
+	if m.rules.Name() != "stream" || m.roll(strayOdds) == 0 {
+		return m.pickMonster(level, biome)
+	}
+	least := min(level, toughest) - nearFoe
+	for {
+		if mon := m.pickMonster(level, biome); mon.MinLvl >= least {
+			return mon.grown(level)
+		}
+	}
+}
+
+// toughest is the level that unlocks the last of the regular foes.
+var toughest = slices.MaxFunc(bestiary, func(a, b monster) int { return cmp.Compare(a.MinLvl, b.MinLvl) }).MinLvl
+
+// grown is a foe that has kept up with a hero of this level, once the level is
+// past the last of the regular foes. Heroes hit about as hard at 100 as at 40, but
+// have far more health and gear that heals them, so it's mostly the damage that
+// grows.
+func (mon monster) grown(level int64) monster {
+	over := max(level-max(mon.MinLvl, toughest), 0)
+	mon.AC += over / 4
+	mon.Atk += over / 4
+	mon.DmgDie += over * 3 / 2
+	if mon.Boss {
+		mon.HP += over
+	} else {
+		mon.HP += over / 2
+	}
+	return mon
+}
+
 // maybeMonster occasionally throws monsters at online idlers.
 func (m *Manager) maybeMonster(ctx context.Context) {
 	odds := monsterOdds
@@ -135,10 +179,19 @@ func (m *Manager) fightMonster(ctx context.Context, p player) {
 	if isDowned(sheet, class) {
 		return // already down — can't fight
 	}
+	if m.rules.Name() == "stream" && sheet["dgn"] > 0 {
+		return // underground, they only meet what's in the rooms
+	}
+	if m.rules.Name() == "stream" && curHP(sheet, class)*2 < maxHP(sheet, class) {
+		return // let them mend, or one bad fight leads straight to the next
+	}
 	biome := biomeOf(sheet["mx"], sheet["my"])
-	mon := m.pickMonster(sheet["level"], biome)
+	mon := m.wildFoe(sheet["level"], biome)
 	if boss, ok := m.pickBoss(sheet["level"], biome); ok {
 		mon = boss
+		if m.rules.Name() == "stream" {
+			mon = boss.grown(sheet["level"])
+		}
 		m.drama(p.network, p.channel,
 			"🌩️ the sky darkens and the ground splits — %s rises to challenge %s!", mon.Name, p)
 	}
