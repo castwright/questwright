@@ -184,33 +184,41 @@ func randomToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Session returns the request's session, sliding its expiry forward at most
-// once a day. ok is false when signed out or expired, or when the identity that
-// signed in has been unlinked since.
+// Session returns the request's session. ok is false when there isn't one, or it
+// couldn't be looked up; Lookup tells those apart.
 func (s *Service) Session(r *http.Request) (Session, bool) {
+	sess, ok, err := s.Lookup(r)
+	return sess, ok && err == nil
+}
+
+// Lookup returns the request's session, sliding its expiry forward at most once a
+// day. ok is false when signed out or expired, or when the identity that signed in
+// has been unlinked since. An error means nobody knows: don't treat them as signed
+// out, ask them to try again.
+func (s *Service) Lookup(r *http.Request) (sess Session, ok bool, err error) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil || c.Value == "" {
-		return Session{}, false
+		return Session{}, false, nil
 	}
 	ctx := r.Context()
-	blob, _ := s.store.GetStr(ctx, sessionKey(c.Value))
-	if blob == "" {
-		return Session{}, false
+	blob, err := s.store.GetStr(ctx, sessionKey(c.Value))
+	if err != nil || blob == "" {
+		return Session{}, false, err
 	}
 	var rec sessionRecord
 	if json.Unmarshal([]byte(blob), &rec) != nil {
-		return Session{}, false
+		return Session{}, false, nil
 	}
 	now := s.now()
 	if now.After(rec.Expires) {
 		_ = s.store.Del(ctx, sessionKey(c.Value))
-		return Session{}, false
+		return Session{}, false, nil
 	}
-	acct, ok := s.accts.SessionAccount(ctx, rec.Account, rec.Ident)
-	if !ok {
-		return Session{}, false
+	acct, ok, err := s.accts.CheckSession(ctx, rec.Account, rec.Ident)
+	if err != nil || !ok {
+		return Session{}, false, err
 	}
-	sess := Session{id: c.Value, ident: rec.Ident, Account: acct, CSRF: rec.CSRF, Expires: rec.Expires, Pending: rec.Pending}
+	sess = Session{id: c.Value, ident: rec.Ident, Account: acct, CSRF: rec.CSRF, Expires: rec.Expires, Pending: rec.Pending}
 	if acct != rec.Account {
 		sess.Pending = nil // it was for the account they were on
 	}
@@ -218,7 +226,7 @@ func (s *Service) Session(r *http.Request) (Session, bool) {
 		sess.Expires = now.Add(sessionTTL)
 		_ = s.save(ctx, sess)
 	}
-	return sess, true
+	return sess, true, nil
 }
 
 // Still reports whether a session from a while ago is still for its account.

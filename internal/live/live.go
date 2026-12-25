@@ -52,8 +52,8 @@ type Config struct {
 	Store store.Store   // the world-scoped store
 	Game  *game.Manager // its publish hook is taken over by New
 	// Viewer returns the signed-in viewer, if any. nil means nobody is ever
-	// signed in (no login configured).
-	Viewer func(*http.Request) (Viewer, bool)
+	// signed in (no login configured). An error means it couldn't find out.
+	Viewer func(*http.Request) (Viewer, bool, error)
 	// Beat takes a signed-in tab's heartbeats. nil turns the endpoint off.
 	Beat func(presence.Beat) presence.BeatResult
 	// Enlist makes a hero for a signed-in account that has none here. nil turns
@@ -441,11 +441,20 @@ func (a *API) Handler() http.Handler {
 	return mux
 }
 
-func (a *API) viewer(r *http.Request) (Viewer, bool) {
+func (a *API) viewer(r *http.Request) (Viewer, bool, error) {
 	if a.c.Viewer == nil {
-		return Viewer{}, false
+		return Viewer{}, false, nil
 	}
 	return a.c.Viewer(r)
+}
+
+// writeUnsure answers when we can't tell who's asking. It isn't a 401: the page
+// takes that as signed out and stops, where after this it tries again.
+func (a *API) writeUnsure(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() == nil {
+		a.log.Warn("can't tell who's signed in", "err", err)
+	}
+	writeErr(w, http.StatusServiceUnavailable, "can't check your sign-in right now; try again in a moment")
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -495,7 +504,11 @@ type meView struct {
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
-	v, ok := a.viewer(r)
+	v, ok, err := a.viewer(r)
+	if err != nil {
+		a.writeUnsure(w, r, err)
+		return
+	}
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "not signed in")
 		return
@@ -721,7 +734,12 @@ func (a *API) unsubscribe(s *sub) {
 func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	s := &sub{ip: a.clientIP(r), ch: make(chan frame, a.c.Buffer), gone: make(chan struct{})}
-	if v, ok := a.viewer(r); ok {
+	v, ok, err := a.viewer(r)
+	if err != nil {
+		a.writeUnsure(w, r, err)
+		return
+	}
+	if ok {
 		s.hero, s.session = v.Account, v.Session
 	}
 	last, resume := lastEventID(r)
@@ -735,7 +753,10 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.unsubscribe(s)
-	if v, _ := a.viewer(r); v.Account != s.hero {
+	if v, _, err := a.viewer(r); err != nil {
+		a.writeUnsure(w, r, err)
+		return
+	} else if v.Account != s.hero {
 		return // unlinked since we asked, maybe too soon for Drop to see this stream
 	}
 

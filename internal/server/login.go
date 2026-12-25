@@ -186,16 +186,16 @@ func (s *Server) retireMerged(w *World) {
 }
 
 // viewer is the live API's view of sign-in, or nil without login configured.
-func (s *Server) viewer() func(*http.Request) (live.Viewer, bool) {
+func (s *Server) viewer() func(*http.Request) (live.Viewer, bool, error) {
 	if s.login == nil {
 		return nil
 	}
-	return func(r *http.Request) (live.Viewer, bool) {
-		sess, ok := s.login.Session(r)
-		if !ok {
-			return live.Viewer{}, false
+	return func(r *http.Request) (live.Viewer, bool, error) {
+		sess, ok, err := s.login.Lookup(r)
+		if err != nil || !ok {
+			return live.Viewer{}, false, err
 		}
-		return live.Viewer{Account: sess.Account, Session: sess.Key(), CSRF: sess.CSRF}, true
+		return live.Viewer{Account: sess.Account, Session: sess.Key(), CSRF: sess.CSRF}, true, nil
 	}
 }
 

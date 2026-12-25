@@ -27,16 +27,16 @@ func (nopSender) Action(_, _, _ string) {}
 
 // testViewer signs a request in as the account in X-Test-Viewer, with the
 // session in X-Test-Session (defaulting to the account).
-func testViewer(r *http.Request) (Viewer, bool) {
+func testViewer(r *http.Request) (Viewer, bool, error) {
 	a := r.Header.Get("X-Test-Viewer")
 	if a == "" {
-		return Viewer{}, false
+		return Viewer{}, false, nil
 	}
 	s := r.Header.Get("X-Test-Session")
 	if s == "" {
 		s = a
 	}
-	return Viewer{Account: a, Session: s}, true
+	return Viewer{Account: a, Session: s}, true, nil
 }
 
 type rig struct {

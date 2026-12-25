@@ -442,11 +442,13 @@ func (m *Manager) departed(acct string) {
 // and ends when it's unlinked. Sessions from before that was kept have acct
 // alone. Any identity on it could have opened one, so they end once one leaves.
 func (m *Manager) SessionAccount(ctx context.Context, acct, ident string) (string, bool) {
-	acct, ok, err := m.sessionAccount(ctx, acct, ident)
+	acct, ok, err := m.CheckSession(ctx, acct, ident)
 	return acct, ok && err == nil
 }
 
-func (m *Manager) sessionAccount(ctx context.Context, acct, ident string) (string, bool, error) {
+// CheckSession is SessionAccount for callers who need to tell a session that's
+// over from one that couldn't be looked up.
+func (m *Manager) CheckSession(ctx context.Context, acct, ident string) (string, bool, error) {
 	if ident != "" {
 		now, err := m.store.GetStr(ctx, linkKey(ident))
 		return now, now != "", err
