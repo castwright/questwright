@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.3](https://github.com/castwright/questwright/compare/v0.48.2...v0.48.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **live:** keep tabs signed in when the store is briefly away ([4935ea9](https://github.com/castwright/questwright/commit/4935ea976a2cd0b9f66900ae62236f2d43fcb7ad))
+
 ## [0.48.2](https://github.com/castwright/questwright/compare/v0.48.1...v0.48.2) (2026-12-25)
 
 
