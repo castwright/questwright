@@ -66,6 +66,7 @@ type fakeKick struct {
 	sent       []string                 // "token broadcaster content"
 	hold       map[string]chan struct{} // token → GET /users waits for this
 	down       map[string]bool          // token → GET /users fails
+	offAir     bool
 }
 
 var userIDs = map[string]int64{"streamer-token": 100, "bot-token": 900, "other-token": 555, "second-token": 200}
@@ -99,7 +100,7 @@ func newFakeKick(t *testing.T) *fakeKick {
 		data := []map[string]any{}
 		slug := r.URL.Query().Get("slug")
 		if id := map[string]int64{"streamer": 100, "renamed": 100, "second": 200}[slug]; id != 0 {
-			data = append(data, map[string]any{"broadcaster_user_id": id, "slug": slug, "stream": map[string]any{"is_live": true}})
+			data = append(data, map[string]any{"broadcaster_user_id": id, "slug": slug, "stream": map[string]any{"is_live": f.onAir()}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
@@ -136,6 +137,12 @@ func newFakeKick(t *testing.T) *fakeKick {
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+func (f *fakeKick) onAir() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.offAir
 }
 
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }

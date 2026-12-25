@@ -109,12 +109,6 @@ func TestRebindRetries(t *testing.T) {
 	})
 }
 
-func (a *Adapter) at(slug string) *channel {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.chans[slug]
-}
-
 func (a *Adapter) plays(slug string) bool { return a.at(slug) != nil }
 
 // A streamer who changed their slug keeps their Kick ID, so taking the old slug

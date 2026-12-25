@@ -2,9 +2,11 @@ package discord
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -66,6 +68,36 @@ func TestToMessageDMIsPrivate(t *testing.T) {
 		t.Fatal("a DM should be private")
 	}
 }
+
+// Lines repeat names players chose, and a guild can be called @everyone.
+func TestNobodyIsPinged(t *testing.T) {
+	var body struct {
+		Content string `json:"content"`
+		Allowed *struct {
+			Parse []string `json:"parse"`
+		} `json:"allowed_mentions"`
+	}
+	dg, err := discordgo.New("Bot x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dg.Client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})}
+	if _, err := (gateway{dg}).ChannelMessageSend("c1", "welcome to @everyone"); err != nil {
+		t.Fatal(err)
+	}
+	if body.Content != "welcome to @everyone" || body.Allowed == nil || body.Allowed.Parse == nil || len(body.Allowed.Parse) != 0 {
+		t.Errorf("sent %+v; want the text, and nothing it can ping", body)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestClip(t *testing.T) {
 	long := strings.Repeat("é", maxLen+10)

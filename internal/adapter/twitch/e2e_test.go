@@ -23,6 +23,7 @@ func TestTwitchWorldEndToEnd(t *testing.T) {
 	t.Setenv("QW_KEY", base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")))
 	t.Setenv("QW_ADMIN", "let-me-in")
 	t.Setenv("QW_TWITCH_SECRET", "csecret")
+	quickRetry(t)
 	ws := "ws" + strings.TrimPrefix(f.srv.URL, "http")
 	cfg, err := server.Parse(fmt.Appendf(nil, `
 store: memory

@@ -48,6 +48,7 @@ type fakeTwitch struct {
 	made     map[string]string // session, type and broadcaster → subscription ID
 	noApp    map[string]bool   // broadcaster ID → it won't take the app's token
 	badged   []string          // lines sent with the app's token
+	flaky    string            // event type whose next subscription fails
 	closed   map[string]bool   // broadcaster ID → its chat takes a grant it hasn't given
 }
 
@@ -160,6 +161,9 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 			status = http.StatusConflict
 		case body.Type == "channel.chat.message" && f.closed[who]:
 			status = http.StatusForbidden
+		case f.flaky == body.Type:
+			f.flaky = ""
+			status = http.StatusServiceUnavailable
 		}
 		if status != 0 {
 			f.mu.Unlock()
