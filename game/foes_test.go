@@ -99,3 +99,54 @@ func TestDownedInDungeonWaits(t *testing.T) {
 		t.Error("back on their feet, they should have faced the lord")
 	}
 }
+
+// Nothing wanders into a dungeon on stream: the only fights there are the rooms'.
+func TestNoWanderersInDungeons(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		rules Ruleset
+		want  int
+	}{{&Stream{}, 0}, {Classic{}, 1}} {
+		m, _ := paceWorld(1, c.rules)
+		p := m.snapshot()[0]
+		fights := 0
+		m.pub.fn = func(e Event) {
+			if e.Fight != nil {
+				fights++
+			}
+		}
+		_ = m.store.HSet(ctx, sheetKey(p.key), "dgn", 1)
+		m.fightMonster(ctx, p)
+		if fights != c.want {
+			t.Errorf("%s: %d wandering fights in a dungeon; want %d", c.rules.Name(), fights, c.want)
+		}
+		fights = 0
+		m.dungeonTick(ctx, p)
+		if fights != 1 {
+			t.Errorf("%s: the lord fought %d times; want once", c.rules.Name(), fights)
+		}
+	}
+}
+
+// On stream a badly hurt hero gets to mend before anything else finds them.
+func TestHurtHeroesMend(t *testing.T) {
+	ctx := context.Background()
+	m, _ := paceWorld(1, &Stream{})
+	p := m.snapshot()[0]
+	_ = m.store.HSet(ctx, sheetKey(p.key), "level", 20)
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+	full, fights := maxHP(sheet, ""), 0
+	m.pub.fn = func(e Event) {
+		if e.Fight != nil {
+			fights++
+		}
+	}
+	for _, c := range []struct{ hp, want int64 }{{full/2 - 1, 0}, {full/2 + 1, 1}} {
+		fights = 0
+		_ = m.store.HSet(ctx, sheetKey(p.key), "dmg", full-c.hp)
+		m.fightMonster(ctx, p)
+		if int64(fights) != c.want {
+			t.Errorf("at %d of %d HP: %d fights; want %d", c.hp, full, fights, c.want)
+		}
+	}
+}

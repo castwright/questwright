@@ -179,6 +179,12 @@ func (m *Manager) fightMonster(ctx context.Context, p player) {
 	if isDowned(sheet, class) {
 		return // already down — can't fight
 	}
+	if m.rules.Name() == "stream" && sheet["dgn"] > 0 {
+		return // underground, they only meet what's in the rooms
+	}
+	if m.rules.Name() == "stream" && curHP(sheet, class)*2 < maxHP(sheet, class) {
+		return // let them mend, or one bad fight leads straight to the next
+	}
 	biome := biomeOf(sheet["mx"], sheet["my"])
 	mon := m.wildFoe(sheet["level"], biome)
 	if boss, ok := m.pickBoss(sheet["level"], biome); ok {
