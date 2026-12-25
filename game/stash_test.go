@@ -24,7 +24,7 @@ func TestStashAndEquipSwap(t *testing.T) {
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); s[itemField("weapon")] != 0 {
 		t.Fatal("banking should clear the equipped slot")
 	}
-	stash := m.readStash(ctx, "net|alice")
+	stash := stashOf(m, "net|alice")
 	if len(stash) != 1 || stash[0].Level != 20 || stash[0].Name != "Oldfang" {
 		t.Fatalf("stash should hold the banked weapon, got %+v", stash)
 	}
@@ -40,7 +40,7 @@ func TestStashAndEquipSwap(t *testing.T) {
 		t.Fatalf("equip should restore the item's name, got %q", nm)
 	}
 	// the level-5 weapon that was equipped should now be in the stash (swapped)
-	stash = m.readStash(ctx, "net|alice")
+	stash = stashOf(m, "net|alice")
 	if len(stash) != 1 || stash[0].Level != 5 {
 		t.Fatalf("the swapped-out weapon should be in the stash, got %+v", stash)
 	}

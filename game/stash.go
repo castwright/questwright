@@ -30,16 +30,21 @@ type stashItem struct {
 
 func stashKey(player string) string { return "rpg:stash:" + player }
 
-func (m *Manager) readStash(ctx context.Context, key string) []stashItem {
-	blob, _ := m.store.GetStr(ctx, stashKey(key))
-	if blob == "" {
-		return nil
+// stashStuck is the answer when a stash can't be read.
+const stashStuck = "that stash won't open right now. try again in a moment."
+
+// readStash returns what a hero has banked. Don't write a stash back after an
+// error: it isn't empty, it's unknown, and that would lose what's in it.
+func (m *Manager) readStash(ctx context.Context, key string) ([]stashItem, error) {
+	blob, err := m.store.GetStr(ctx, stashKey(key))
+	if err != nil || blob == "" {
+		return nil, err
 	}
 	var items []stashItem
-	if json.Unmarshal([]byte(blob), &items) != nil {
-		return nil
+	if err := json.Unmarshal([]byte(blob), &items); err != nil {
+		return nil, err
 	}
-	return items
+	return items, nil
 }
 
 func (m *Manager) writeStash(ctx context.Context, key string, items []stashItem) {
@@ -74,7 +79,11 @@ func (m *Manager) bank(nick, pkey string, fields []string) string {
 	if len(sheet) == 0 {
 		return "you're not playing. !rpg to start the grind."
 	}
-	items := m.readStash(ctx, pkey)
+	items, err := m.readStash(ctx, pkey)
+	if err != nil {
+		m.log.Warn("stash read failed", "err", err)
+		return stashStuck
+	}
 
 	if len(fields) < 3 { // list the stash
 		if len(items) == 0 {
@@ -127,7 +136,11 @@ func (m *Manager) wear(nick, pkey string, fields []string) string {
 		return "usage: !rpg equip <#> — see !rpg stash for the numbers."
 	}
 	n, err := strconv.Atoi(fields[2])
-	items := m.readStash(ctx, pkey)
+	items, stuck := m.readStash(ctx, pkey)
+	if stuck != nil {
+		m.log.Warn("stash read failed", "err", stuck)
+		return stashStuck
+	}
 	if err != nil || n < 1 || n > len(items) {
 		return "no such stash item. !rpg stash to see yours."
 	}

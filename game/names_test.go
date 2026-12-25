@@ -157,7 +157,7 @@ func TestGiveToYourOtherNameIsRefused(t *testing.T) {
 	m.Handle(chanMsg("bob", "!rpg"))
 	m.writeStash(ctx, "acct", []stashItem{{Slot: "ring", Level: 5}})
 	m.Handle(chanMsg("bob", "!rpg give robert item 1"))
-	if got := len(m.readStash(ctx, "acct")); got != 1 || !strings.Contains(r.last(), "yourself") {
+	if got := len(stashOf(m, "acct")); got != 1 || !strings.Contains(r.last(), "yourself") {
 		t.Fatalf("stash has %d items: %q", got, r.last())
 	}
 }

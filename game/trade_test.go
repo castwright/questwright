@@ -57,10 +57,10 @@ func TestGiveItem(t *testing.T) {
 	if !r.has("gives bob a") {
 		t.Fatalf("item gift should announce, got %q", r.last())
 	}
-	if len(m.readStash(ctx, "net|alice")) != 0 {
+	if len(stashOf(m, "net|alice")) != 0 {
 		t.Fatal("alice's stash should be empty after giving")
 	}
-	bs := m.readStash(ctx, "net|bob")
+	bs := stashOf(m, "net|bob")
 	if len(bs) != 1 || bs[0].Level != 30 {
 		t.Fatalf("bob should receive the item, got %+v", bs)
 	}

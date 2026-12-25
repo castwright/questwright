@@ -83,9 +83,21 @@ func (m *Manager) loadQuest(ctx context.Context) error {
 	return nil
 }
 
-func (m *Manager) saveQuest(ctx context.Context, q *quest) {
-	if b, err := json.Marshal(q); err == nil {
-		_ = m.store.SetStr(ctx, questKey(), string(b))
+// saveQuest makes the store match the quest in memory: saved if there is one, gone
+// if not. Change m.quest first, then call this without qmu. Saves take turns and
+// each looks again, so a late one can't bring back a quest that's over.
+func (m *Manager) saveQuest(ctx context.Context) {
+	m.questSave.Lock()
+	defer m.questSave.Unlock()
+	m.qmu.Lock()
+	q := m.quest
+	blob, err := json.Marshal(q)
+	m.qmu.Unlock()
+	switch {
+	case q == nil:
+		_ = m.store.Del(ctx, questKey())
+	case err == nil:
+		_ = m.store.SetStr(ctx, questKey(), string(blob))
 	}
 }
 
@@ -157,7 +169,7 @@ func (m *Manager) activate(ctx context.Context, q *quest, announce string) {
 	m.qmu.Lock()
 	m.quest = q
 	m.qmu.Unlock()
-	m.saveQuest(ctx, q)
+	m.saveQuest(ctx)
 	m.big(q.Network, q.Channel, "%s", announce)
 }
 
@@ -205,7 +217,7 @@ func (m *Manager) failHuntQuest(ctx context.Context) {
 	if q == nil {
 		return
 	}
-	_ = m.store.Del(ctx, questKey())
+	m.saveQuest(ctx)
 	m.big(q.Network, q.Channel,
 		"🌑 the hunt fails — the party slew only %d of %d foes before time ran out. they slink home empty-handed.", q.Progress, q.Target)
 }
@@ -226,7 +238,7 @@ func (m *Manager) questKillCredit(ctx context.Context, key string) {
 	q.Progress++
 	done := q.Progress >= q.Target
 	m.qmu.Unlock()
-	m.saveQuest(ctx, q)
+	m.saveQuest(ctx)
 	if done {
 		m.completeQuest(ctx)
 	}
@@ -263,7 +275,7 @@ func (m *Manager) advanceMapQuest(ctx context.Context) {
 		m.completeQuest(ctx)
 		return
 	}
-	m.saveQuest(ctx, q)
+	m.saveQuest(ctx)
 	if reachedWaypoint {
 		m.aside(network, channel,
 			"🧭 the party reached the first waypoint and presses on toward [%d,%d].", x2, y2)
@@ -326,7 +338,7 @@ func (m *Manager) completeQuest(ctx context.Context) {
 	if q == nil {
 		return
 	}
-	_ = m.store.Del(ctx, questKey())
+	m.saveQuest(ctx)
 	for key := range q.Members {
 		amt := m.pctOfTTL(ctx, key, 20, 25)
 		_, _ = m.store.HIncr(ctx, sheetKey(key), "ttl", -amt)
@@ -360,7 +372,7 @@ func (m *Manager) questViolation(ctx context.Context, key, reason string) {
 	m.quest = nil
 	m.qmu.Unlock()
 
-	_ = m.store.Del(ctx, questKey())
+	m.saveQuest(ctx)
 	for k := range q.Members {
 		amt := m.pctOfTTL(ctx, k, 10, 15)
 		_, _ = m.store.HIncr(ctx, sheetKey(k), "ttl", amt)
