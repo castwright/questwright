@@ -206,7 +206,7 @@ func items(m *Manager, nicks ...string) []int64 {
 				out = append(out, lvl)
 			}
 		}
-		for _, it := range m.readStash(ctx, "net|"+nick) {
+		for _, it := range stashOf(m, "net|"+nick) {
 			out = append(out, it.Level)
 		}
 	}
@@ -341,7 +341,7 @@ func TestATickLeavesPurchasesAlone(t *testing.T) {
 		m, gap, out := spender(t, worn)
 		during(m, gap, func() { m.findItem(ctx, ann, 5000) }, stashAll...)
 		old := 0
-		for _, it := range m.readStash(ctx, "net|ann") {
+		for _, it := range stashOf(m, "net|ann") {
 			if it.Level == 1 {
 				old++
 			}

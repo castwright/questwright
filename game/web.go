@@ -61,12 +61,13 @@ func (m *Manager) enroll(ctx context.Context, key string) {
 // Enlist makes a hero for key without a word in chat, known as name on
 // network, and reports whether it made one. It doesn't bring them online.
 func (m *Manager) Enlist(key, network, name string) bool {
-	if _, ok := m.HeroLevel(key); ok {
+	ctx := context.Background()
+	// Not knowing isn't the same as no hero: enrolling over one starts them again.
+	if _, ok, err := ReadHeroLevel(ctx, m.store, key); ok || err != nil {
 		return false
 	}
-	m.enroll(context.Background(), key)
+	m.enroll(ctx, key)
 	m.sawNick(network, name, key)
-	ctx := context.Background()
 	_ = m.store.SetStr(ctx, shownKey(key), name)
 	_ = m.store.SetStr(ctx, namedByKey(key), "web") // no chat account's, so none can change it
 	return true

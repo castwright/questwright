@@ -76,14 +76,22 @@ func (m *Manager) giveItem(ctx context.Context, nick, fromKey, toKey, target str
 		return "usage: !rpg give <name> item <#> (the number from !rpg stash)"
 	}
 	n, err := strconv.Atoi(fields[4])
-	mine := m.readStash(ctx, fromKey)
+	mine, stuck := m.readStash(ctx, fromKey)
+	if stuck != nil {
+		m.log.Warn("stash read failed", "err", stuck)
+		return stashStuck
+	}
 	if err != nil || n < 1 || n > len(mine) {
 		return "no such stash item. !rpg stash to see yours."
 	}
 	if _, ok := m.HeroLevel(toKey); !ok { // wiped since we looked them up
 		return target + " isn't playing."
 	}
-	theirs := m.readStash(ctx, toKey)
+	theirs, stuck := m.readStash(ctx, toKey)
+	if stuck != nil {
+		m.log.Warn("stash read failed", "err", stuck)
+		return stashStuck
+	}
 	if len(theirs) >= stashCap {
 		return target + "'s stash is full — they can't accept it."
 	}

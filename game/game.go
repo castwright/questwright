@@ -78,8 +78,10 @@ type Manager struct {
 	mu     sync.Mutex
 	online map[string]player // SharedNicks.Key, or webEntry -> online player
 
-	qmu   sync.Mutex
-	quest *quest // the active quest, nil when none
+	qmu sync.Mutex
+	// questSave is held while the quest is written to the store, so saves don't overlap.
+	questSave sync.Mutex
+	quest     *quest // the active quest, nil when none
 
 	bmu  sync.Mutex
 	boss *worldBoss // the active world-boss raid, nil when none
@@ -227,6 +229,9 @@ func (m *Manager) Handle(msg chat.Message) bool {
 		return false
 	}
 	fields := strings.Fields(msg.Text)
+	if len(fields) == 0 {
+		return false // nothing but spaces
+	}
 	if strings.ToLower(fields[0]) == "!rpg" {
 		m.command(msg, fields)
 		return true
@@ -926,7 +931,6 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	}
 	_ = m.store.Del(ctx, retiredKey())
 	_ = m.store.Del(ctx, boardKey())
-	_ = m.store.Del(ctx, questKey())
 	m.bookMu.Lock()
 	m.gmu.Lock()
 	m.guilds = nil
@@ -937,6 +941,7 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	m.qmu.Lock()
 	m.quest = nil
 	m.qmu.Unlock()
+	m.saveQuest(ctx)
 	m.clearBoss(ctx)
 	m.mu.Lock()
 	m.online = map[string]player{}
