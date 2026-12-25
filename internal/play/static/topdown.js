@@ -260,7 +260,8 @@ export class TopDown {
     const { g, w, h, land, sprites, t } = this, { lead } = this.state;
     const eye = this.people.get(this.follow), town = land.towns[0] || { x: 250, y: 250 };
     const [ex, ey] = eye ? this.where(eye) : [town.x, town.y];
-    const cx = Math.round(ex * TILE + 8 - w / 2), cy = Math.round(ey * TILE + 4 - h / 2);
+    // Rounded the way person() rounds a hero, or the two take turns and they shake.
+    const cx = Math.round(ex * TILE + 8) - (w >> 1), cy = Math.round(ey * TILE + 4) - (h >> 1);
 
     const sea = still.matches ? 0 : Math.floor(t * 3) % 4;
     for (let row = Math.floor(cy / 32); row * 32 < cy + h; row++) { // each row shifted, so the waves don't line up
