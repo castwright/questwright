@@ -212,7 +212,10 @@ export class Delving {
   arrive() {
     if (this.t < this.there && !this.over) return;
     this.den.pos = this.to;
-    if (this.then ? this.t >= this.there : this.t > this.there + 0.5 || this.calm) this.den.seen[this.to] ||= this.what === 'fight' ? 'foe' : this.what;
+    if (!(this.then ? this.t >= this.there : this.t > this.there + 0.5 || this.calm)) return;
+    // A fight comes before what the room turns out to be, which is what stays.
+    const { seen } = this.den, had = seen[this.to];
+    if (!had || (had === 'foe' && !this.then)) seen[this.to] = this.then ? 'foe' : this.what;
   }
 
   // at is where they are d of the way there, and which way they face.
@@ -230,7 +233,7 @@ export class Delving {
     const back = walk ? this.at(this.t / this.there - 0.13) : null;
     const [cx, cy] = den.draw(view, who, { x, y, way: face, walk, lit: walk ? Math.min(1, this.t / this.there * 2.5) : 1, hide, down, back, over: {
       calm,
-      things: (put) => { if (what === 'chest' && !walk && !den.seen[den.pos]) put('room/chest', x + 30, y + 2); },
+      things: (put) => { if (what === 'chest' && !walk && den.seen[den.pos] !== 'chest') put('room/chest', x + 30, y + 2); },
       act: (g) => {
         if (walk) return;
         if (what === 'trap' && !calm) darts(g, k, x - 160, x, y);

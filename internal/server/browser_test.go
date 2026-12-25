@@ -1098,8 +1098,10 @@ func browserDelve(t *testing.T, _ *playWorld, b *tab) {
 		fight('rat'); room('foe', 3); says('the rat', 'rat'); if (v.den.pos !== 0) bad.push('the fight is over before they walk in'); run(12); at('the rat', 1);
 		room('chest', 2, { gold: 5 }); says('the chest', 'chest'); run(10); at('the chest', 2);
 		if (JSON.stringify(v.den.seen) !== '{"0":"found","1":"foe","2":"chest"}') bad.push('remembers ' + JSON.stringify(v.den.seen));
-		room('trap', 1, { damage: 2 }); run(10); at('the trap', 3);
+		fight('a wanderer'); room('trap', 1, { damage: 2 }); run(20); at('the trap', 3);
+		if (v.den.seen[3] !== 'trap') bad.push('the wanderer hid the trap: ' + v.den.seen[3]);
 		fight('lord'); room('lord', 0, { gold: 9, end: 'cleared' }); run(8); says('the end', 'clears');
+		if (v.den.seen[4] !== 'lord') bad.push('no hoard, but ' + v.den.seen[4]);
 		if (maps) bad.push('the world showed ' + maps + ' times');
 		run(10);
 		if (v.den || !maps) bad.push('never came out');
