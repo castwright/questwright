@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.0](https://github.com/castwright/questwright/compare/v0.46.1...v0.47.0) (2026-12-25)
+
+
+### Features
+
+* **game:** keep foes a match for high-level heroes on stream worlds ([791ef72](https://github.com/castwright/questwright/commit/791ef72de1fa8195e1bdcc035da5430e851c1dc4))
+
 ## [0.46.1](https://github.com/castwright/questwright/compare/v0.46.0...v0.46.1) (2026-12-25)
 
 
