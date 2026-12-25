@@ -104,7 +104,7 @@ export class Den {
   // pixels. over adds to it, in those pixels, before the dark is laid on.
   draw(view, who, { x, y, way = 'down', walk = false, hide = false, down = false, back = null, over = null, lit = 0 } = {}) {
     const { g, w, h, t } = view, { made, sprites } = this, [hx, hy] = x === undefined ? this.spot(this.pos) : [x, y];
-    const cx = Math.round(hx - w / 2), cy = Math.round(hy - h / 2 - 16);
+    const cx = Math.round(hx) - (w >> 1), cy = Math.round(hy) - (h >> 1) - 16;
     g.fillStyle = '#0a0c14';
     g.fillRect(0, 0, w, h);
     g.save();

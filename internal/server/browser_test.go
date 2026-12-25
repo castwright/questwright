@@ -799,12 +799,22 @@ func browserWalk(_ *testing.T, _ *playWorld, b *tab) {
 		seen.push(at());
 		v.set({ weather: 'clear', lead: null, party: [{ key: 'a', name: 'A', level: 2, x: 300, y: 300 }] });
 		seen.push(v.follow);
+		// The camera goes with them: whoever you follow stays put on the screen.
+		const spots = {}, figure = v.figure;
+		v.figure = (n, x, y, ...rest) => { if (n.startsWith('walk/')) (spots[v.w] ||= new Set()).add(x + ',' + y); figure.call(v, n, x, y, ...rest); };
+		for (const wide of [390, 392]) for (const [x, y] of [[304, 300], [300, 303], [297, 301]]) {
+			c.style.cssText = ` + "`display:block;width:${wide}px;height:${wide}px`" + `;
+			v.resize();
+			v.moves({ secs: 5, heroes: [{ key: 'a', x, y }] });
+			for (let i = 0; i < 300; i++) v.step(1 / 60);
+		}
+		seen.push(...Object.values(spots).map((s) => s.size));
 		c.remove();
 		window.walked = seen.join(' ');
 	})().catch((e) => { window.walked = String(e); })`
 	b.must(script + `, ''`)
 	b.until("the walk", `!!window.walked`)
-	const want = "b 2 100,100down 100,100right 105,100right 110,100right 300,300down a"
+	const want = "b 2 100,100down 100,100right 105,100right 110,100right 300,300down a 1 1"
 	if got := b.must(`window.walked`); got != want {
 		b.t.Errorf("walked %q; want %q", got, want)
 	}
