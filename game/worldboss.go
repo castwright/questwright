@@ -199,8 +199,12 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 // count as new heroes, who deal 1 each. They may not all play, so they can't make
 // it more than the heroes already here can beat in time.
 func (m *Manager) worldBossHP(blow, raiders int64) int64 {
-	ticks := func(secs int64) int64 { return max(int64(time.Duration(secs)*time.Second/m.interval), 1) }
-	return min((blow+raiders)*ticks(worldBossFight), blow*ticks(worldBossLongest))
+	return min((blow+raiders)*m.ticksIn(worldBossFight), blow*m.ticksIn(worldBossLongest))
+}
+
+// ticksIn is how many ticks fit in secs, at least one.
+func (m *Manager) ticksIn(secs int64) int64 {
+	return max(int64(time.Duration(secs)*time.Second/m.interval), 1)
 }
 
 // worldBossDamage is one idler's per-tick contribution to a raid.

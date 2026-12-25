@@ -177,7 +177,9 @@ one-line summary (and your title).
   a champion **only that guild may fight**. Every guildmate present chips damage each
   tick; slay it and the spoils split among everyone who struck it, the biggest
   contributor takes a champion's cut, and the guild keeps a share of the hoard. Let
-  the clock run out and it departs — the vault bought only a story.
+  the clock run out and it departs — the vault bought only a story. On `stream`
+  worlds its HP is sized to the members online when it's called, for a fight of about
+  6 of its 15 minutes. The gold still counts every member.
 - **Vault perks.** Pooled gold buys lasting upgrades for every member
   (`!rpg guild perk <name>`): **swiftness** (guildmates idle faster), **fortune**
   (richer monster gold), **might** (guildmates strike harder). Each levels
