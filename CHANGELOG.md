@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.44.2](https://github.com/castwright/questwright/compare/v0.44.1...v0.44.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **play:** stop a walking hero and their name from shaking ([02d7da7](https://github.com/castwright/questwright/commit/02d7da7600455a18e6d5f0a3bc9f38e43f85cc0f))
+* **play:** stop a walking hero and their name from shaking ([b479709](https://github.com/castwright/questwright/commit/b47970959d25aceb533c805e14837df8c671633c))
+
 ## [0.44.1](https://github.com/castwright/questwright/compare/v0.44.0...v0.44.1) (2026-12-25)
 
 
