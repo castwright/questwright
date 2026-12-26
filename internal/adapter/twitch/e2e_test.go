@@ -78,6 +78,11 @@ connections:
 
 	chatSession := f.sessionOf("bot-token")
 	f.sessionOf("streamer-token")
+	defer func() {
+		if t.Failed() {
+			t.Log("subscriptions:", f.subscriptions())
+		}
+	}()
 	waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 9 })
 	f.notify(chatSession, "m1", "channel.chat.message", map[string]any{
 		"broadcaster_user_login": "streamer", "chatter_user_id": "42", "chatter_user_login": "viewer",
