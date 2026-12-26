@@ -82,6 +82,13 @@ var retryAfter = 5 * time.Second
 
 const maxRetry = 5 * time.Minute
 
+// subscribeRetry is how long to wait before asking again for one of a channel's
+// events, and it doubles. Short, because a new session has to subscribe to
+// something within 10 seconds. A var so tests can shorten it.
+var subscribeRetry = 250 * time.Millisecond
+
+const subscribeTries = 4
+
 func (c *Config) defaults() error {
 	if c.ChattersInterval < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
 		return errors.New("durations and rates must not be negative")
@@ -610,12 +617,38 @@ func (a *Adapter) subscribeEvents(ctx context.Context, api *helix, c *channel, s
 		{"channel.follow", "2", map[string]string{"broadcaster_user_id": c.id, "moderator_user_id": c.id}},
 	}
 	for _, s := range subs {
-		if _, err := api.subscribe(ctx, s.typ, s.version, s.cond, sessionID); err != nil {
+		wait := subscribeRetry
+		var err error
+		for try := range subscribeTries {
+			if try > 0 {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(wait):
+				}
+				wait *= 2
+			}
+			if _, err = api.subscribe(ctx, s.typ, s.version, s.cond, sessionID); err == nil || refused(err) {
+				break
+			}
+		}
+		switch {
+		case err == nil:
+		case !refused(err):
+			return err // Twitch is having trouble; start over in a while
+		default:
 			// A missing scope (or an affiliate-only event) costs that event only.
 			a.log.Warn("can't subscribe; reconnect the channel to grant it", "channel", c.login, "event", s.typ, "err", err)
 		}
 	}
 	return nil
+}
+
+// refused reports whether Twitch said no, rather than failing to answer. Asking
+// again would get the same.
+func refused(err error) bool {
+	var ae *apiError
+	return errors.As(err, &ae) && ae.Status/100 == 4 && ae.Status != http.StatusTooManyRequests && ae.Status != http.StatusRequestTimeout
 }
 
 // revalidate checks the grant hourly, as Twitch requires. One that stops

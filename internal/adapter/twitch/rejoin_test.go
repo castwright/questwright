@@ -29,6 +29,21 @@ func TestChatIsTriedAgain(t *testing.T) {
 	}
 }
 
+// One failed request doesn't cost the streamer's subs, cheers or raids either.
+func TestEventsAreTriedAgain(t *testing.T) {
+	old := subscribeRetry
+	subscribeRetry = time.Millisecond
+	t.Cleanup(func() { subscribeRetry = old })
+	for _, typ := range []string{"channel.subscribe", "channel.raid", "channel.follow"} {
+		t.Run(typ, func(t *testing.T) {
+			f := newFakeTwitch(t)
+			f.flaky = typ
+			run(t, newTestAdapter(t, f), connectedHub())
+			waitFor(t, "every subscription", func() bool { return strings.Count(f.subscriptions(), "@") == 9 })
+		})
+	}
+}
+
 // Twitch takes the chat subscription back, say because the bot was unmodded. Once
 // it's allowed in again, it reads the chat without anyone reconnecting.
 func TestRevokedChatComesBack(t *testing.T) {
