@@ -373,6 +373,7 @@ func TestBrowser(t *testing.T) {
 		{"heartbeat keeps a new hero online", "Bob", browserHeartbeat},
 		{"stream ends and comes back", "Bob", browserStreamReturns},
 		{"second tab takes over", "Bob", browserTwoTabs},
+		{"opens while the game is away", "Bob", browserOpensLate},
 		{"fits a phone", phoneViewer, browserPhone},
 		{"hostile names are text", "<b>x</b>", browserHostileNames},
 		{"footer links open their pages", "Bob", browserPages},
@@ -485,6 +486,40 @@ func browserStreamReturns(t *testing.T, pw *playWorld, b *tab) {
 	if !pw.heroOnline() {
 		t.Error("the page says online but the game doesn't")
 	}
+}
+
+// A page opened while the game can't say who's signed in, or whose hero is whose,
+// says so and tries again. It used to take you for signed out and stop there.
+func browserOpensLate(t *testing.T, pw *playWorld, b *tab) {
+	pw.live(true)
+	b.makeHero("Bob")
+	// Each try fails at the next of these. It's answered in the page, because
+	// Chrome logs an error for a real 503.
+	if _, err := chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: `(() => {
+  const real = window.fetch.bind(window);
+  window.__away = ['api/me', 'api/world', '/login/me']; // last asked first, or one try would meet two
+  window.fetch = (url, opts) => {
+    if (String(url) !== window.__away[0]) return real(url, opts);
+    window.__away.shift();
+    return Promise.resolve(new Response('{}', { status: 503 }));
+  };
+})()`}); err != nil {
+		t.Fatal(err)
+	}
+	b.load("")
+	before := pw.beats.Load()
+	for left := 2; left >= 0; left-- {
+		b.until("the next try to fail", fmt.Sprintf(`window.__away.length === %d`, left))
+		b.sees("notice", "Can't reach the game. Trying again")
+		if s := b.must(visibleText("hero")); strings.Contains(s, "Sign in") || strings.Contains(s, "no hero") {
+			t.Errorf("with %d more to fail, the page says %q", left, s)
+		}
+		pw.skip(presence.BeatEvery) // beats have to be apart to count
+		b.must(`(__clock.skip(60000), '')`)
+	}
+	b.sees("hero", "Level ")
+	b.eventually("a heartbeat", func() bool { return pw.beats.Load() > before })
+	b.until("the notice to go", `document.getElementById('notice').hidden`)
 }
 
 func browserTwoTabs(t *testing.T, pw *playWorld, first *tab) {

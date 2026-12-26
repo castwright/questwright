@@ -195,7 +195,11 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var v homeView
-	sess, ok := s.c.Login.Session(r)
+	sess, ok, err := s.c.Login.Lookup(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	if !ok {
 		for _, p := range s.c.Platforms {
 			v.Logins = append(v.Logins, p.Type)

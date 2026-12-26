@@ -246,7 +246,11 @@ func (s *Service) fail(w http.ResponseWriter, err error) {
 // signedIn is a POST from someone signed in, with their CSRF token.
 func (s *Service) signedIn(do func(http.ResponseWriter, *http.Request, login.Session) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sess, ok := s.c.Login.Session(r)
+		sess, ok, err := s.c.Login.Lookup(r)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
 		if !ok {
 			s.fail(w, signedOut)
 			return
@@ -473,7 +477,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	sess, ok := s.c.Login.Session(r)
+	sess, ok, err := s.c.Login.Lookup(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	if !ok || sess.Account != why.Account {
 		s.fail(w, signedInDifferently)
 		return

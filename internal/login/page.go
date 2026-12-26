@@ -68,7 +68,12 @@ type pageView struct {
 }
 
 func (s *Service) page(w http.ResponseWriter, r *http.Request) {
-	v := pageView{meView: s.view(r)}
+	me, err := s.view(r)
+	if err != nil {
+		s.unsure(w, r, err)
+		return
+	}
+	v := pageView{meView: me}
 	for _, p := range v.Platforms {
 		if !slices.ContainsFunc(v.Identities, func(id string) bool { return strings.HasPrefix(id, p+"|") }) {
 			v.Unlinked = append(v.Unlinked, p)

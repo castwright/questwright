@@ -350,17 +350,34 @@ function setupClock() {
   setInterval(() => { if (!document.hidden && !$('panel-map').hidden) refreshWorld(); }, 30000);
 }
 
+// opening is everything the page needs to begin. It's no use guessing at a part
+// that didn't load: without it you'd look signed out, or like you had no hero, and
+// yours would earn nothing. So it asks again until it has the lot.
+async function opening() {
+  for (let wait = 2000; ; wait = Math.min(wait * 2, 60000)) {
+    try {
+      const [who, world, boards] = await Promise.all([login(), get('world'), get('boards')]);
+      const me = who?.signed_in ? await get('me') : null;
+      $('notice').hidden = true;
+      return { who, world, boards, me };
+    } catch (e) {
+      console.warn(e);
+      note("Can't reach the game. Trying again…");
+      await new Promise((done) => { setTimeout(done, wait); });
+    }
+  }
+}
+
 async function boot() {
   setupTabs();
-  const [who, world, boards] = await Promise.all([login().catch(() => null), get('world'), get('boards')]);
+  const { who, world, boards, me } = await opening();
   state.who = who;
   state.world = world;
   state.boards = boards.levels || [];
   drawSession();
   if (signedIn()) {
     $('irc').append(ircPanel()); // outside the sheet, which redraws every tick
-    const me = await get('me').catch(() => null);
-    if (me?.hero) setHero(me.hero);
+    if (me.hero) setHero(me.hero);
   }
   if (!state.hero) drawHero();
   drawWorld();
