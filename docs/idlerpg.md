@@ -240,8 +240,9 @@ one-line summary (and your title).
 - **Items & rarity.** On level-up (and from monster kills) you may find gear for
   one of ten slots (weapon, shield, ring, …). Each drop rolls a **rarity** (common
   → uncommon → rare → epic → legendary) that multiplies its power. Better gear (by
-  effective power) replaces worse; your total is your **power**. `!rpg items`
-  shows your kit.
+  effective power) replaces worse. On `stream` worlds the odds improve up to level
+  80, from 1 legendary in 200 finds to 1 in 10, and epics always turn up more
+  often. Your total is your **power**. `!rpg items` shows your kit.
 - **Magic names.** The rarest finds come **named** — epics get a slot-appropriate
   title (*Vicious Blade*, *Gilded Striders*) and legendaries a full epithet
   (*Whispering Greaves of Frost*). Names are drawn from per-slot pools, so two
