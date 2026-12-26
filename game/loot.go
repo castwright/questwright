@@ -88,8 +88,36 @@ func rarityName(idx int64) string {
 	return rarities[0].name
 }
 
+// Finds get better with level on stream worlds: the odds move evenly from the
+// weights above to highOdds at level highOddsAt, and stay there. From
+// uncommon up, each tier is rarer than the one below it all the way. Heroes lose
+// gear to mishaps, so much stingier than this and they fall behind the foes.
+const highOddsAt = 80
+
+var highOdds = [...]int64{200, 290, 240, 170, 100} // out of 1000, common to legendary
+
+// streamOdds is each rarity's odds at a level, out of 1000*highOddsAt.
+func streamOdds(level int64) (odds [len(highOdds)]int64) {
+	level = min(max(level, 0), highOddsAt)
+	for i, r := range rarities {
+		odds[i] = int64(r.weight)*(highOddsAt-level) + highOdds[i]*level
+	}
+	return odds
+}
+
 // pickRarity rolls a rarity, biased upward by level so high-level finds skew rarer.
+// On classic all of that goes to legendaries, so by level 110 nearly half of finds
+// are.
 func (m *Manager) pickRarity(level int64) int {
+	if m.rules.Name() == "stream" {
+		roll := int64(m.roll(1000 * highOddsAt))
+		for i, odds := range streamOdds(level) {
+			if roll -= odds; roll < 0 {
+				return i
+			}
+		}
+		return len(rarities) - 1
+	}
 	roll := m.roll(1000) + int(level)*4
 	if roll > 999 {
 		roll = 999
