@@ -184,13 +184,6 @@ func randomToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Session returns the request's session. ok is false when there isn't one, or it
-// couldn't be looked up; Lookup tells those apart.
-func (s *Service) Session(r *http.Request) (Session, bool) {
-	sess, ok, err := s.Lookup(r)
-	return sess, ok && err == nil
-}
-
 // Lookup returns the request's session, sliding its expiry forward at most once a
 // day. ok is false when signed out or expired, or when the identity that signed in
 // has been unlinked since. An error means nobody knows: don't treat them as signed
@@ -227,6 +220,31 @@ func (s *Service) Lookup(r *http.Request) (sess Session, ok bool, err error) {
 		_ = s.save(ctx, sess)
 	}
 	return sess, true, nil
+}
+
+// posted is the session behind a form, with its CSRF token. If there isn't one
+// it has answered already.
+func (s *Service) posted(w http.ResponseWriter, r *http.Request) (Session, bool) {
+	sess, ok, err := s.Lookup(r)
+	switch {
+	case err != nil:
+		s.unsure(w, r, err)
+	case !ok:
+		http.Error(w, "signed out", http.StatusUnauthorized)
+	case !CheckCSRF(r, sess):
+		http.Error(w, "bad CSRF token", http.StatusForbidden)
+	default:
+		return sess, true
+	}
+	return Session{}, false
+}
+
+// unsure answers when we can't tell who's asking. They may well be signed in.
+func (s *Service) unsure(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() == nil {
+		s.log.Warn("login: can't tell who's signed in", "err", err)
+	}
+	s.message(w, http.StatusServiceUnavailable, "Try again in a moment", "Couldn't check your sign-in just now. Nothing changed.")
 }
 
 // Still reports whether a session from a while ago is still for its account.
@@ -412,7 +430,13 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	ident := account.PlatformIdentity(st.Platform, id)
 
-	sess, signedIn := s.Session(r)
+	// Not knowing isn't the same as signed out: that would make a new account for
+	// a platform they meant to link to the one they have.
+	sess, signedIn, err := s.Lookup(r)
+	if err != nil {
+		s.unsure(w, r, err)
+		return
+	}
 	if !signedIn {
 		acct, err := s.accts.SignIn(ctx, ident, display)
 		if err == nil {
@@ -487,13 +511,8 @@ func (s *Service) link(ctx context.Context, sess *Session, plan account.LinkPlan
 }
 
 func (s *Service) confirm(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.Session(r)
+	sess, ok := s.posted(w, r)
 	if !ok {
-		http.Error(w, "signed out", http.StatusUnauthorized)
-		return
-	}
-	if !CheckCSRF(r, sess) {
-		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
 	if sess.Pending != nil {
@@ -514,13 +533,8 @@ func (s *Service) confirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) code(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.Session(r)
+	sess, ok := s.posted(w, r)
 	if !ok {
-		http.Error(w, "signed out", http.StatusUnauthorized)
-		return
-	}
-	if !CheckCSRF(r, sess) {
-		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
 	code, exp, err := s.accts.NewLinkCode(r.Context(), sess.Account, sess.ident)
@@ -542,7 +556,11 @@ func (s *Service) code(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.Session(r)
+	sess, ok, err := s.Lookup(r)
+	if err != nil {
+		s.unsure(w, r, err)
+		return
+	}
 	if !ok {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
@@ -573,11 +591,11 @@ type pendingView struct {
 	Retire   map[string]int64 `json:"retire"`
 }
 
-func (s *Service) view(r *http.Request) meView {
+func (s *Service) view(r *http.Request) (meView, error) {
 	v := meView{Platforms: s.providerTypes()}
-	sess, ok := s.Session(r)
-	if !ok {
-		return v
+	sess, ok, err := s.Lookup(r)
+	if err != nil || !ok {
+		return v, err
 	}
 	ctx := r.Context()
 	v.SignedIn, v.Account, v.CSRF = true, sess.Account, sess.CSRF
@@ -586,10 +604,15 @@ func (s *Service) view(r *http.Request) meView {
 	if p := sess.Pending; p != nil {
 		v.Pending = &pendingView{Identity: p.Plan.Identity, Display: p.Display, Retire: p.Plan.Retire}
 	}
-	return v
+	return v, nil
 }
 
 func (s *Service) me(w http.ResponseWriter, r *http.Request) {
+	v, err := s.view(r)
+	if err != nil {
+		s.unsure(w, r, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(s.view(r))
+	_ = json.NewEncoder(w).Encode(v)
 }

@@ -32,13 +32,8 @@ type stays struct {
 // means. Whoever asks has signed in here with an identity on the account, and can
 // again, so there's always a way in without it.
 func (s *Service) removePassword(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.Session(r)
+	sess, ok := s.posted(w, r)
 	if !ok {
-		http.Error(w, "signed out", http.StatusUnauthorized)
-		return
-	}
-	if !CheckCSRF(r, sess) {
-		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()

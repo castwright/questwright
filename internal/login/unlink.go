@@ -40,13 +40,8 @@ var unlinkPage = template.Must(template.New("unlink").Funcs(template.FuncMap{"ti
 
 // unlink takes an identity off the account, once they've seen what goes with it.
 func (s *Service) unlink(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.Session(r)
+	sess, ok := s.posted(w, r)
 	if !ok {
-		http.Error(w, "signed out", http.StatusUnauthorized)
-		return
-	}
-	if !CheckCSRF(r, sess) {
-		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
 	ctx, id := r.Context(), r.PostFormValue("id")
