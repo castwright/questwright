@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.1](https://github.com/castwright/questwright/compare/v0.49.0...v0.49.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **twitch:** try again when subscribing to a streamer's events fails ([82aaf37](https://github.com/castwright/questwright/commit/82aaf3714923b00af2072134bc35b61d168cfb72))
+
 ## [0.49.0](https://github.com/castwright/questwright/compare/v0.48.3...v0.49.0) (2026-12-26)
 
 
