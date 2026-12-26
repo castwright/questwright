@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.49.0](https://github.com/castwright/questwright/compare/v0.48.3...v0.49.0) (2026-12-26)
+
+
+### Features
+
+* **game:** keep legendaries rarer than epics on stream worlds ([96a0404](https://github.com/castwright/questwright/commit/96a0404b60b34c5becadc11f9494b6f526c2b61a))
+* **game:** keep legendaries rarer than epics on stream worlds ([091df3d](https://github.com/castwright/questwright/commit/091df3dc33391e4cde137aa92d3590d0ee969c68))
+
+
+### Bug Fixes
+
+* **adapters:** recover lost chats, pace YouTube lookups and never ping Discord ([7d66a96](https://github.com/castwright/questwright/commit/7d66a966a0228237814713768a70f95d077dff4b))
+
 ## [0.48.3](https://github.com/castwright/questwright/compare/v0.48.2...v0.48.3) (2026-12-25)
 
 
