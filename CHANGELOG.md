@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.49.2](https://github.com/castwright/questwright/compare/v0.49.1...v0.49.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **login:** don't take a store hiccup for being signed out ([ecbdf39](https://github.com/castwright/questwright/commit/ecbdf39a07dc06d04b11b56ab1898265adbf85a1))
+* **login:** don't take a store hiccup for being signed out ([aa4e955](https://github.com/castwright/questwright/commit/aa4e95520dc6c05d02ac5f8d77d6af99bea3d5cc))
+
 ## [0.49.1](https://github.com/castwright/questwright/compare/v0.49.0...v0.49.1) (2026-12-26)
 
 
