@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.0](https://github.com/castwright/questwright/compare/v0.49.4...v0.50.0) (2026-12-28)
+
+
+### Features
+
+* **youtube:** ask YouTube nothing while a channel is off air ([5372ba3](https://github.com/castwright/questwright/commit/5372ba3135c68c39a74dccb84d4af9347345df5e))
+
 ## [0.49.4](https://github.com/castwright/questwright/compare/v0.49.3...v0.49.4) (2026-12-28)
 
 
