@@ -35,14 +35,32 @@ type identity struct {
 // errInvalid is Twitch turning a token down, not failing to answer.
 var errInvalid = errors.New("validate: Twitch doesn't accept the token")
 
+// renewer is a token source that can replace a token before it runs out.
+type renewer interface {
+	Renew(bad string) (*oauth2.Token, error)
+}
+
 // validate asks Twitch who the token belongs to. Twitch wants every token
-// validated at start and hourly after.
+// validated at start and hourly after. It can turn one down before its time, so
+// that's refreshed once before it counts as an answer.
 func validate(ctx context.Context, hc *http.Client, idURL string, ts oauth2.TokenSource) (identity, error) {
-	var id identity
 	tok, err := ts.Token()
 	if err != nil {
-		return id, err
+		return identity{}, err
 	}
+	id, err := whose(ctx, hc, idURL, tok)
+	if r, ok := ts.(renewer); ok && errors.Is(err, errInvalid) {
+		if tok, err = r.Renew(tok.AccessToken); err != nil {
+			return identity{}, err
+		}
+		return whose(ctx, hc, idURL, tok)
+	}
+	return id, err
+}
+
+// whose is validate for one token.
+func whose(ctx context.Context, hc *http.Client, idURL string, tok *oauth2.Token) (identity, error) {
+	var id identity
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, idURL+"/oauth2/validate", nil)
 	if err != nil {
 		return id, err
