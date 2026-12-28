@@ -122,8 +122,20 @@ func (m *Manager) loadBoss(ctx context.Context) error {
 	return nil
 }
 
-func (m *Manager) saveBoss(ctx context.Context, b *worldBoss) {
-	if blob, err := json.Marshal(b); err == nil {
+// saveBoss makes the store match the raid in memory, as saveQuest does for the
+// quest. Change m.boss first, then call this without bmu: a late save can't bring
+// back a boss that's gone.
+func (m *Manager) saveBoss(ctx context.Context) {
+	m.bossSave.Lock()
+	defer m.bossSave.Unlock()
+	m.bmu.Lock()
+	b := m.boss
+	blob, err := json.Marshal(b)
+	m.bmu.Unlock()
+	switch {
+	case b == nil:
+		_ = m.store.Del(ctx, bossKey())
+	case err == nil:
 		_ = m.store.SetStr(ctx, bossKey(), string(blob))
 	}
 	m.publish(Event{Kind: EventBoss})
@@ -133,8 +145,7 @@ func (m *Manager) clearBoss(ctx context.Context) {
 	m.bmu.Lock()
 	m.boss = nil
 	m.bmu.Unlock()
-	_ = m.store.Del(ctx, bossKey())
-	m.publish(Event{Kind: EventBoss})
+	m.saveBoss(ctx)
 }
 
 // maybeWorldBoss rarely raises a world boss when none is active and idlers are
@@ -157,11 +168,11 @@ func (m *Manager) spawnWorldBoss(ctx context.Context, network, channel string) {
 }
 
 // spawnRaidBoss is spawnWorldBoss with raiders extra level-0 heroes, for a stream
-// raid.
-func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, raiders int64, say voice) {
+// raid. It says whether one rose: not if nobody's online, or there's one already.
+func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, raiders int64, say voice) bool {
 	online := m.snapshot()
 	if len(online) == 0 {
-		return
+		return false
 	}
 	var lvlSum, blow int64
 	for _, p := range online {
@@ -194,11 +205,16 @@ func (m *Manager) spawnRaidBoss(ctx context.Context, network, channel string, ra
 		Purse:    purse,
 	}
 	m.bmu.Lock()
+	if m.boss != nil { // another rose while we sized this one
+		m.bmu.Unlock()
+		return false
+	}
 	m.boss = b
 	m.bmu.Unlock()
-	m.saveBoss(ctx, b)
+	m.saveBoss(ctx)
 	say(network, channel,
 		"🐲 a WORLD BOSS rises — %s, %d HP! every idler strikes it each tick — bring it down before it departs!", b.Name, hp)
+	return true
 }
 
 // ticksIn is how many ticks fit in secs, at least one.
@@ -216,48 +232,71 @@ func worldBossDamage(sheet map[string]int64) int64 {
 func (m *Manager) worldBossTick(ctx context.Context) {
 	m.bmu.Lock()
 	b := m.boss
+	late := b != nil && m.now().Unix() >= b.Deadline
+	if late {
+		m.boss = nil
+	}
 	m.bmu.Unlock()
 	if b == nil {
 		return
 	}
-	if m.now().Unix() >= b.Deadline {
+	if late {
 		m.big(b.Network, b.Channel, "🌑 %s departs unbroken — the realm exhales, and lives to fight another day.", b.Name)
-		m.clearBoss(ctx)
+		m.saveBoss(ctx)
 		m.raidOver(b, false)
 		return
 	}
+	// Work the blows out first: bmu isn't held while reading the store.
+	type blow struct {
+		key, name string
+		dmg       int64
+	}
+	var blows []blow
 	var total int64
 	for _, p := range m.snapshot() {
 		s, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 		dmg := worldBossDamage(s)
 		total += dmg
-		b.Players[p.key] = m.publicName(p)
-		if b.Damage == nil {
-			b.Damage = map[string]int64{}
-		}
-		b.Damage[p.key] += dmg
+		blows = append(blows, blow{p.key, m.publicName(p), dmg})
 	}
 	if total == 0 {
 		return // nobody around to fight this tick
+	}
+	m.bmu.Lock()
+	if m.boss != b { // the realm was wiped meanwhile
+		m.bmu.Unlock()
+		return
+	}
+	if b.Damage == nil {
+		b.Damage = map[string]int64{}
+	}
+	for _, w := range blows {
+		b.Players[w.key] = w.name
+		b.Damage[w.key] += w.dmg
 	}
 	b.HP -= total
 	pct := int64(0)
 	if b.HP > 0 {
 		pct = b.HP * 100 / b.MaxHP
 	}
+	was, won := b.LastPct, b.HP <= 0
+	b.LastPct = pct
+	if won {
+		m.boss = nil // it's ours alone from here
+	}
+	m.bmu.Unlock()
 	for _, milestone := range []int64{75, 50, 25} {
-		if b.LastPct > milestone && pct <= milestone {
+		if was > milestone && pct <= milestone {
 			m.drama(b.Network, b.Channel, "⚔️ %s is at %d%% HP — press the attack!", b.Name, milestone)
 		}
 	}
-	b.LastPct = pct
-	if b.HP <= 0 {
+	if won {
 		m.rewardWorldBoss(ctx, b)
-		m.clearBoss(ctx)
-		m.raidOver(b, true)
-		return
 	}
-	m.saveBoss(ctx, b)
+	m.saveBoss(ctx)
+	if won {
+		m.raidOver(b, true)
+	}
 }
 
 // rewardWorldBoss pays every participant when a raid is won.

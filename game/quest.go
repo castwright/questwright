@@ -106,6 +106,7 @@ func (m *Manager) saveQuest(ctx context.Context) {
 func (m *Manager) questTick(ctx context.Context) {
 	m.qmu.Lock()
 	q := m.quest
+	late := q != nil && m.now().Unix() >= q.Deadline
 	m.qmu.Unlock()
 
 	if q != nil {
@@ -113,11 +114,11 @@ func (m *Manager) questTick(ctx context.Context) {
 		case "map":
 			m.advanceMapQuest(ctx)
 		case "hunt":
-			if m.now().Unix() >= q.Deadline { // ran out of time → failure
+			if late { // ran out of time → failure
 				m.failHuntQuest(ctx)
 			}
 		default: // "time"
-			if m.now().Unix() >= q.Deadline {
+			if late {
 				m.completeQuest(ctx)
 			}
 		}
