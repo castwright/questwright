@@ -569,9 +569,10 @@ func TestStreamFight(t *testing.T) {
 	r.enroll("alice")
 	_, frames := r.stream(t, nil)
 	r.subscribed(t, 1)
-	r.api.mu.Lock()
-	before := r.api.seq
-	r.api.mu.Unlock()
+	// Events are numbered in order, so past this one there's none left from alice
+	// joining.
+	r.api.enqueue(game.Event{Kind: game.EventFeed, Text: "caught up"})
+	before := waitForText(t, frames, "feed", "caught up", 2*time.Second).id
 	r.api.enqueue(game.Event{Kind: game.EventFight, Hero: "net|alice", Fight: &game.Fight{
 		Foe: "a goblin", HP: 10, MaxHP: 10, FoeHP: 7, Result: game.FightWon,
 		Rounds: []game.Round{{Dealt: 7, HP: 10}},
