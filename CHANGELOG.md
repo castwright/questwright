@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.7](https://github.com/castwright/questwright/compare/v0.50.6...v0.50.7) (2026-12-28)
+
+
+### Bug Fixes
+
+* **game:** keep gold and items safe when a save fails ([e07b803](https://github.com/castwright/questwright/commit/e07b8031d262a25fcc66f18b6c480ac6e89768d4))
+* **twitch:** lose nothing when Twitch hiccups ([75e60f6](https://github.com/castwright/questwright/commit/75e60f6d7f38f0659af8a2b11c8b39540c5c21d8))
+
 ## [0.50.6](https://github.com/castwright/questwright/compare/v0.50.5...v0.50.6) (2026-12-28)
 
 
