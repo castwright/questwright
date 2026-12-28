@@ -98,8 +98,28 @@ func (h *hub) Live(channel string, live bool) {
 	b.calls.do(func() {
 		if b.w.watch.setLive(b.key, live) {
 			h.log.Info("stream status changed", "world", b.w.ID, "channel", channel, "live", live)
+			if live {
+				h.s.goingLive(slices.DeleteFunc(slices.Clone(b.w.channels()), func(c worldChannel) bool {
+					return c.key == b.key || !b.w.fixed && c.stream() != b.stream()
+				}))
+			}
 		}
 	})
+}
+
+// goingLive tells the adapters that want to know that these channels are, or soon
+// will be, on air. Someone who's live in one place often is in the others. It
+// returns how many channels are being looked at.
+func (s *Server) goingLive(cs []worldChannel) (n int) {
+	for _, c := range cs {
+		for _, na := range s.adapters {
+			if w, ok := na.a.(adapter.Waker); ok && na.name == c.network {
+				w.GoingLive(c.channel)
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func (h *hub) Rename(oldNick, newNick string) {

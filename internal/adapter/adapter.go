@@ -79,6 +79,14 @@ type Rebinder interface {
 	Rebind(channel string)
 }
 
+// Waker is an adapter that would rather be told when a stream starts than keep
+// asking the platform.
+type Waker interface {
+	// GoingLive says channel's streamer has gone live, or is about to. It can be
+	// called at any time and as often as anyone likes, and must return at once.
+	GoingLive(channel string)
+}
+
 // Changes collects Rebind calls for an adapter's own loop to act on. Embed it to
 // make an adapter a Rebinder. The zero value is ready to use.
 type Changes struct {

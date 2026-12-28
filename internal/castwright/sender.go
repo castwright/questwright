@@ -19,6 +19,9 @@ const (
 	// tipMaxAge matches the world's own limit: it turns down anything older.
 	tipMaxAge = 10 * time.Minute
 
+	// liveMaxAge is how long word that the stream has started is worth passing on.
+	liveMaxAge = 10 * time.Minute
+
 	postTimeout = 10 * time.Second
 	maxWait     = time.Minute // between tries
 )
@@ -37,6 +40,7 @@ type sender struct {
 	http         *http.Client
 	log          *slog.Logger
 	queue        chan tip
+	onAir        chan struct{} // the stream has started, and the world hasn't heard
 	maxAge       time.Duration
 	backoff      time.Duration // first wait after a failure
 
@@ -52,7 +56,7 @@ func newSender(cfg Config, log *slog.Logger) *sender {
 			// A world doesn't redirect. Whatever does isn't getting the token.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		queue: make(chan tip, queueSize), maxAge: tipMaxAge, backoff: time.Second,
+		queue: make(chan tip, queueSize), onAir: make(chan struct{}, 1), maxAge: tipMaxAge, backoff: time.Second,
 		seen: map[string]time.Time{},
 	}
 }
@@ -103,6 +107,62 @@ func (s *sender) send(ctx context.Context, t tip) {
 	log.Warn("dropped a tip: too old by now")
 }
 
+// goingLive has the world told that the stream has started. It's fine to say so twice.
+func (s *sender) goingLive() {
+	select {
+	case s.onAir <- struct{}{}:
+	default:
+	}
+}
+
+// runLive is run for going live, on its own so that a stuck tip can't hold it up.
+func (s *sender) runLive(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.onAir:
+		}
+		for start, wait := time.Now(), s.backoff; time.Since(start) < liveMaxAge; wait = min(2*wait, maxWait) {
+			retry, after := s.postLive(ctx)
+			if !retry {
+				break
+			}
+			if !sleep(ctx, max(wait, min(after, maxWait))) {
+				return
+			}
+		}
+	}
+}
+
+func (s *sender) postLive(ctx context.Context) (retry bool, after time.Duration) {
+	resp, err := s.do(ctx, http.MethodPost, "/api/live", nil)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("can't tell Questwright the stream has started, will retry", "err", err)
+		}
+		return true, 0
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch code := resp.StatusCode; {
+	case code == http.StatusTooManyRequests || code >= 500:
+		s.log.Warn("Questwright is busy, will retry", "status", code)
+		return true, retryAfter(resp)
+	case code == http.StatusNotFound || code == http.StatusMethodNotAllowed:
+		s.log.Info("this Questwright is too old to hear that the stream has started; tips still work")
+	case code != http.StatusOK:
+		s.log.Error("couldn't say the stream has started: " + explain(code))
+	default:
+		s.log.Info("told Questwright the stream has started")
+	}
+	return false, 0
+}
+
+func retryAfter(resp *http.Response) time.Duration {
+	secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+	return time.Duration(secs) * time.Second
+}
+
 // post sends a tip once. retry says it's worth another go, no sooner than after.
 func (s *sender) post(ctx context.Context, log *slog.Logger, t tip) (retry bool, after time.Duration) {
 	body, err := json.Marshal(t)
@@ -121,8 +181,7 @@ func (s *sender) post(ctx context.Context, log *slog.Logger, t tip) (retry bool,
 	switch code := resp.StatusCode; {
 	case code == http.StatusTooManyRequests || code >= 500:
 		log.Warn("Questwright is busy, will retry", "status", code)
-		secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return true, time.Duration(secs) * time.Second
+		return true, retryAfter(resp)
 	case code != http.StatusOK:
 		log.Error("dropped a tip: " + explain(code))
 		return false, 0

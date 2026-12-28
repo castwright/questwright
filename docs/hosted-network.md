@@ -67,7 +67,9 @@ internet.
   though chats it moderates don't count. questwright doesn't stop anyone from
   joining past that. The extra channels just won't hear their chat.
 - **YouTube's quota is shared.** Every channel polls on the one Google Cloud
-  project. [Do the math](idlerpg.md#youtube) before you offer it.
+  project while it's live. [Do the math](idlerpg.md#youtube) before you offer it —
+  and leave `discover_interval` off, or they'll all spend it off air too. Tell your
+  YouTube streamers they have to [say when they're live](idlerpg.md#youtube).
 - **Give a YouTube bot its own Google account.** When a streamer leaves, we ask Google
   to cancel their access, and Google cancels everything that account has allowed this
   server. If the bot is on the very channel that's leaving, we notice and don't ask. If

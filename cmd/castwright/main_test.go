@@ -27,7 +27,7 @@ func TestManifestVersionIsTheRelease(t *testing.T) {
 }
 
 func TestManifestAsksForLittle(t *testing.T) {
-	if !strings.Contains(manifest, `permissions = ["events:read"]`) {
-		t.Error("the plugin should only ask to read events")
+	if !strings.Contains(manifest, `permissions = ["events:read", "state:read"]`) {
+		t.Error("the plugin should only ask to read events and whether the stream is live")
 	}
 }

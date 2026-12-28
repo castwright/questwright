@@ -77,6 +77,10 @@ type Config struct {
 	// Tip hands the game a tip in cents, 0 if nobody knows, and reports whether
 	// it helped a hero. nil turns the endpoint off.
 	Tip func(cents int64) bool
+	// GoingLive has the platforms that don't tell us checked for a broadcast, and
+	// says how many channels that is. Without it there's no /api/live for the
+	// world's own token.
+	GoingLive func() int
 	// Streamer says whose tools a token is for, in a world where each streamer
 	// has their own. StreamToken, Chatters and Tip are for the world's one token;
 	// this is beside them, and nil when there's only that.
@@ -430,6 +434,9 @@ func (a *API) Handler() http.Handler {
 		mux.HandleFunc("GET /api/overlay", a.overlay)
 		if a.c.Tip != nil || a.c.Streamer != nil {
 			mux.HandleFunc("POST /api/tips", a.tip)
+		}
+		if a.c.GoingLive != nil || a.c.Streamer != nil {
+			mux.HandleFunc("POST /api/live", a.goingLive)
 		}
 	}
 	if a.c.Beat != nil {

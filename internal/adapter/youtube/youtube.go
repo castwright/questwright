@@ -11,6 +11,7 @@
 package youtube
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,7 +36,7 @@ import (
 // Config is a `youtube` adapter's settings.
 type Config struct {
 	// DiscoverInterval is how often an offline channel is checked for a live
-	// broadcast. Default 1m.
+	// broadcast on the off chance. Default 0: only once it's told; see GoingLive.
 	DiscoverInterval Duration `yaml:"discover_interval"`
 	// MinPollInterval is the shortest gap between chat polls, whatever YouTube
 	// suggests. Default 5s; raise it to save quota.
@@ -79,12 +80,17 @@ var retryAfter = 5 * time.Second
 
 const maxRetry = 5 * time.Minute
 
+// Once we're told a channel is going live, look every lookEvery for lookFor. The
+// broadcast can take a while to show up, and some streamers sit on a waiting
+// screen first. Vars so tests don't wait for them.
+var (
+	lookEvery = 30 * time.Second
+	lookFor   = 10 * time.Minute
+)
+
 func (c *Config) defaults() error {
 	if c.DiscoverInterval < 0 || c.MinPollInterval < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
 		return errors.New("durations and rates must not be negative")
-	}
-	if c.DiscoverInterval == 0 {
-		c.DiscoverInterval = Duration(time.Minute)
 	}
 	if c.MinPollInterval == 0 {
 		c.MinPollInterval = Duration(5 * time.Second)
@@ -112,7 +118,7 @@ func New() adapter.Factory {
 			return nil, fmt.Errorf("adapter %s (youtube): %w", name, err)
 		}
 		return &Adapter{name: name, cfg: cfg, log: log, http: &http.Client{Timeout: 20 * time.Second},
-			out: make(chan outMsg, outboxSize), live: map[string]*liveChat{}, places: map[string]place{}}, nil
+			out: make(chan outMsg, outboxSize), live: map[string]*liveChat{}, places: map[string]place{}, wakeups: map[string]*wakeup{}}, nil
 	}
 }
 
@@ -138,6 +144,62 @@ type Adapter struct {
 	mu     sync.Mutex
 	live   map[string]*liveChat // channel ID → its chat, while live
 	places map[string]place     // channel ID → where we'd read to
+
+	wakeups map[string]*wakeup // channel ID → when we were told it's going live
+}
+
+type wakeup struct {
+	at time.Time
+	ch chan struct{} // ends the wait for the next look
+}
+
+// wakeup is channel's; the caller holds a.mu.
+func (a *Adapter) wakeup(channel string) *wakeup {
+	w := a.wakeups[channel]
+	if w == nil {
+		w = &wakeup{ch: make(chan struct{}, 1)}
+		a.wakeups[channel] = w
+	}
+	return w
+}
+
+// GoingLive has the channel looked at now, and again for a while.
+func (a *Adapter) GoingLive(channel string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	w := a.wakeup(channel)
+	w.at = time.Now()
+	select {
+	case w.ch <- struct{}{}:
+	default:
+	}
+}
+
+// idle waits until it's time to look for a broadcast again. Every look costs
+// quota, so with no interval set that's only once somebody says there's one coming.
+// It returns false once ctx ends.
+func (a *Adapter) idle(ctx context.Context, channel string) bool {
+	a.mu.Lock()
+	w := a.wakeup(channel)
+	told := !w.at.IsZero() && time.Since(w.at) < lookFor
+	a.mu.Unlock()
+	every := time.Duration(a.cfg.DiscoverInterval)
+	if told && (every == 0 || every > lookEvery) {
+		every = lookEvery
+	}
+	var next <-chan time.Time
+	if every > 0 {
+		t := time.NewTimer(every)
+		defer t.Stop()
+		next = t.C
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-next:
+	case <-w.ch:
+	}
+	return true
 }
 
 // place is how far into a chat we've read. It outlives the reading, so that
@@ -178,6 +240,7 @@ func (a *Adapter) forgetPlace(channel string) {
 var (
 	_ adapter.Adapter  = (*Adapter)(nil)
 	_ adapter.Rebinder = (*Adapter)(nil)
+	_ adapter.Waker    = (*Adapter)(nil)
 )
 
 // Say queues a line for a channel's live chat.
@@ -251,6 +314,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 			bound := hub.Channels()
 			a.mu.Lock()
 			maps.DeleteFunc(a.places, func(ch string, _ place) bool { return !slices.Contains(bound, ch) })
+			maps.DeleteFunc(a.wakeups, func(ch string, _ *wakeup) bool { return !slices.Contains(bound, ch) })
 			a.mu.Unlock()
 			for _, ch := range bound {
 				if slices.Contains(changed, strings.ToLower(ch)) {
@@ -306,7 +370,8 @@ func (a *Adapter) grant(ctx context.Context, hub adapter.Hub, channel string) oa
 }
 
 // watch waits for the channel to go live, reads its chat until the broadcast
-// ends, and repeats.
+// ends, and repeats. It looks once to begin with: we may have been restarted in
+// the middle of a stream.
 func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, owner, bot *api, botID string) {
 	log := a.log.With("channel", channel)
 	ownerID, err := owner.myChannel(ctx)
@@ -332,6 +397,7 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 	if bot != nil {
 		sender, self = bot, botID
 	}
+	retry := errorBackoff
 	for ctx.Err() == nil {
 		chatID, err := owner.activeChat(ctx)
 		switch {
@@ -340,23 +406,26 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 				hub.Live(channel, false) // tabs only count on air, and we can't tell
 			}
 			log.Warn("looking for a live broadcast failed", "err", err, "hint", hint(err))
-			if !sleep(ctx, errorBackoff) {
+			if !sleep(ctx, retry) {
 				return
 			}
+			retry = min(retry*2, maxRetry)
 			continue
 		case chatID == "":
+			retry = errorBackoff
 			hub.Live(channel, false)
-			if !sleep(ctx, time.Duration(a.cfg.DiscoverInterval)) {
+			if !a.idle(ctx, channel) {
 				return
 			}
 			continue
 		}
+		retry = errorBackoff
 		log.Info("live: reading chat", "live_chat", chatID)
 		hub.Live(channel, true)
 		a.mu.Lock()
 		a.live[channel] = &liveChat{id: chatID, sender: sender, self: self}
 		a.mu.Unlock()
-		a.read(ctx, hub, channel, chatID, owner, self, log)
+		ended := a.read(ctx, hub, channel, chatID, owner, self, log)
 		a.mu.Lock()
 		delete(a.live, channel)
 		a.mu.Unlock()
@@ -365,9 +434,16 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 		}
 		hub.Live(channel, false)
 		log.Info("stopped reading chat")
+		if !ended {
+			// Our access stopped working, not the stream. Keep trying.
+			if !sleep(ctx, cmp.Or(time.Duration(a.cfg.DiscoverInterval), errorBackoff)) {
+				return
+			}
+			continue
+		}
 		// YouTube can still list a broadcast whose chat has ended. Asking again
 		// straight away would burn through the day's quota.
-		if !sleep(ctx, time.Duration(a.cfg.DiscoverInterval)) {
+		if !a.idle(ctx, channel) {
 			return
 		}
 	}
@@ -388,41 +464,41 @@ func hint(err error) string {
 }
 
 // read polls one live chat until it ends, the channel's grant stops working, or
-// ctx ends. It carries on from where
+// ctx ends, and reports whether the chat is over. It carries on from where
 // we last were in it. Without that, the first page is the backlog from before we
 // arrived, and is skipped.
-func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger) {
+func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger) (ended bool) {
 	from := a.place(channel, chatID)
 	page := from.page
 	if !sleep(ctx, time.Until(from.next)) {
-		return
+		return false
 	}
 	for {
 		resp, err := owner.messages(ctx, chatID, page)
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		if errors.Is(err, errChatEnded) {
 			a.forgetPlace(channel)
-			return
+			return true
 		}
 		var ae *apiError
 		if page != "" && errors.As(err, &ae) && ae.Status == http.StatusBadRequest {
 			log.Warn("lost our place in the chat; carrying on from now", "err", err)
 			page = ""
 			if !sleep(ctx, time.Duration(a.cfg.MinPollInterval)) {
-				return
+				return false
 			}
 			continue
 		}
 		if grantGone(err) {
 			log.Warn("the channel's grant stopped working", "err", err, "hint", hint(err))
-			return
+			return false
 		}
 		if err != nil {
 			log.Warn("reading chat failed", "err", err)
 			if !sleep(ctx, errorBackoff) {
-				return
+				return false
 			}
 			continue
 		}
@@ -434,13 +510,13 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 		page = resp.NextPageToken
 		if resp.OfflineAt != "" {
 			a.forgetPlace(channel)
-			return
+			return true
 		}
 		wait := max(time.Duration(resp.PollingIntervalMillis)*time.Millisecond, time.Duration(a.cfg.MinPollInterval))
 		now := time.Now()
 		a.keepPlace(channel, place{chatID: chatID, page: page, at: now, next: now.Add(wait)})
 		if !sleep(ctx, wait) {
-			return
+			return false
 		}
 	}
 }

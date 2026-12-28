@@ -112,7 +112,7 @@ The sign-ins happen on the server's own `/connect` page, which wants
 | [Self-hosting](docs/self-hosting.md) | Compose, Kubernetes, HTTPS, backups, upgrades. |
 | [Hosting other streams](docs/hosted-network.md) | Letting streamers connect themselves, and what they see. |
 | [Accounts](docs/accounts.md) | Viewer sign-in, and one hero across platforms. |
-| [Tips from Castwright](docs/castwright.md) | Setting up the plugin. |
+| [Castwright](docs/castwright.md) | The plugin that brings in tips and says when you go live. |
 | [Live API](docs/live-api.md) | One world's data as it changes, stream overlays and tips. |
 | [Public API](docs/public-api.md) | Read-only JSON across every world. |
 

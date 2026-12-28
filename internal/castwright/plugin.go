@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,9 +20,11 @@ const (
 	pluginID   = "questwright" // the manifest's id
 	apiVersion = "1"
 	scope      = "events:read"
+	liveScope  = "state:read" // to hear about going live; tips work without it
 
 	helloID   = 1
 	catchUpID = 2
+	liveID    = 3
 
 	helloTimeout = 10 * time.Second
 	pingEvery    = 25 * time.Second
@@ -61,7 +64,7 @@ func New(api, token, version string, cfg Config, log *slog.Logger) (*Plugin, err
 	}, nil
 }
 
-// Run forwards tips until ctx is done or Castwright says to stop, which are
+// Run forwards tips, and word that the stream has started, until ctx is done or Castwright says to stop, which are
 // both a nil. It returns an error when Castwright refuses it, or has been gone
 // for a minute: a plugin must not outlive its engine.
 func (p *Plugin) Run(ctx context.Context) error {
@@ -69,6 +72,7 @@ func (p *Plugin) Run(ctx context.Context) error {
 	defer cancel()
 	go p.out.check(ctx)
 	go p.out.run(ctx)
+	go p.out.runLive(ctx)
 
 	lastUp, wasUp, wait := time.Now(), false, p.backoff
 	for {
@@ -144,8 +148,11 @@ func (p *Plugin) session(ctx context.Context, again bool) (up bool, err error) {
 			return up, errShutdown
 		case f.Event == "stream.event":
 			p.event(f.Data)
+		case f.Event == "live":
+			p.live(f.Data)
 		case f.ID == helloID && !up:
-			if err := p.welcome(f, again); err != nil {
+			hearsLive, err := p.welcome(f, again)
+			if err != nil {
 				return false, err
 			}
 			up = true
@@ -157,8 +164,15 @@ func (p *Plugin) session(ctx context.Context, again bool) (up bool, err error) {
 			if err := call(conn, catchUpID, "stream-events.get", params); err != nil {
 				return up, err
 			}
+			if hearsLive { // the stream may have started without us
+				if err := call(conn, liveID, "live.get", map[string]any{}); err != nil {
+					return up, err
+				}
+			}
 		case f.ID == catchUpID:
 			p.catchUp(f)
+		case f.ID == liveID && f.Error == nil:
+			p.live(f.Result)
 		}
 		if up {
 			_ = alive("")
@@ -179,28 +193,39 @@ func ping(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
-// welcome reads the answer to hello.
-func (p *Plugin) welcome(f frame, again bool) error {
+// welcome reads the answer to hello. hearsLive says we may ask about the stream.
+func (p *Plugin) welcome(f frame, again bool) (hearsLive bool, err error) {
 	if f.Error != nil {
-		err := fmt.Errorf("refused by Castwright: %s (%d)", f.Error.Message, f.Error.Code)
+		err = fmt.Errorf("refused by Castwright: %s (%d)", f.Error.Message, f.Error.Code)
 		if again && f.Error.Code == http.StatusConflict {
-			return err // it may not have noticed yet that the last connection is gone
+			return false, err // it may not have noticed yet that the last connection is gone
 		}
-		return fatalError{err}
+		return false, fatalError{err}
 	}
 	var res struct {
 		Granted []string `json:"granted"`
 	}
 	if err := json.Unmarshal(f.Result, &res); err != nil {
-		return fatalf("can't read Castwright's hello: %w", err)
+		return false, fatalf("can't read Castwright's hello: %w", err)
 	}
-	for _, g := range res.Granted {
-		if g == scope {
-			p.log.Info("connected to Castwright")
-			return nil
+	if slices.Contains(res.Granted, scope) {
+		p.log.Info("connected to Castwright")
+		if hearsLive = slices.Contains(res.Granted, liveScope); !hearsLive {
+			p.log.Info("Castwright didn't grant " + liveScope + ": tips work, but Questwright won't hear from here when you go live")
 		}
+		return hearsLive, nil
 	}
-	return fatalf("Castwright didn't grant %s: approve it in the plugin manager", scope)
+	return false, fatalf("Castwright didn't grant %s: approve it in the plugin manager", scope)
+}
+
+// live reads whether the stream is on air, and passes it on if it is.
+func (p *Plugin) live(data json.RawMessage) {
+	var l struct {
+		Live bool `json:"live"`
+	}
+	if json.Unmarshal(data, &l) == nil && l.Live {
+		p.out.goingLive()
+	}
 }
 
 func (p *Plugin) catchUp(f frame) {

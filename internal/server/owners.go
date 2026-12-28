@@ -254,7 +254,8 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 		return live.Streamer{}, false
 	}
 	if w.founder != "" && s.Holder(ctx, w.founder) == acct {
-		return live.Streamer{Key: acct, Online: w.Game.Online, Chatters: w.chatters, Tip: w.tip}, true
+		return live.Streamer{Key: acct, Online: w.Game.Online, Chatters: w.chatters, Tip: w.tip,
+			GoingLive: func() int { return s.goingLive(w.channels()) }}, true
 	}
 	var mine []worldChannel
 	for _, c := range w.channels() {
@@ -281,5 +282,7 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 		Key: acct, Online: viewers,
 		Chatters: func(ctx context.Context, key string) []live.Chatter { return w.chattersOn(ctx, key, mine) },
 		Tip:      func(cents int64) bool { return w.tipAmong(mine, viewers(), cents) },
+
+		GoingLive: func() int { return s.goingLive(mine) },
 	}, true
 }
