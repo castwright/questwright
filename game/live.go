@@ -26,6 +26,7 @@ const (
 	EventDelve   = "delve"   // a hero found a dungeon or settled a room of one (Hero, Delve)
 	EventRaid    = "raid"    // a world boss fell or left (Raid)
 	EventTown    = "town"    // a hero got something done in a town (Hero, Visit)
+	EventDuel    = "duel"    // two heroes sparred (Hero did the challenging, Duel)
 )
 
 // Event is one structured game event.
@@ -38,6 +39,7 @@ type Event struct {
 	Delve *Delve   // the room, for EventDelve
 	Raid  *RaidEnd // how it ended, for EventRaid
 	Visit *Visit   // what they did, for EventTown
+	Duel  *Duel    // how it went, for EventDuel
 	Ts    int64    // unix seconds
 }
 

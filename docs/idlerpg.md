@@ -378,8 +378,9 @@ the leaderboard. It updates live.
   They follow the same rules as the `!rpg` commands, and chat doesn't hear
   about it.
 - **Fights play out as battles.** Crossed swords over someone else mean there's
-  one to watch. Stops in town and world bosses get a scene of their own too. The
-  page only acts out what already happened — watching or not changes nothing.
+  one to watch. Duels, stops in town and world bosses get a scene of their own
+  too. The page only acts out what already happened — watching or not changes
+  nothing.
 - **No two heroes look quite alike.** Everyone gets their own face, hair, outfit
   and weapon out of a stock set, worked out from who they are — so it's the same
   look on every page, and there's nothing to set up. Don't like yours? **Change

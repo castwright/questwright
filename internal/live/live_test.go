@@ -721,6 +721,23 @@ func TestStreamPlaces(t *testing.T) {
 	}
 }
 
+// A duel names both heroes, by their public names and IDs.
+func TestStreamDuel(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	r.enroll("bob")
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	r.api.enqueue(game.Event{Kind: game.EventDuel, Hero: "net|alice", Duel: &game.Duel{
+		Rival: "net|bob", Power: 80, RivalPower: 74, Rounds: []bool{true, false, true}, Won: true,
+	}})
+	want := `{"key":"` + r.id("net|alice") + `","name":"alice","power":80,"rounds":[true,false,true],"won":true,` +
+		`"rival":{"key":"` + r.id("net|bob") + `","name":"bob","power":74}}`
+	if got := waitFor(t, frames, "duel", 2*time.Second).data; got != want {
+		t.Errorf("duel = %s\nwant %s", got, want)
+	}
+}
+
 // A quiet stream says it's still there in a way a page can hear: comments never
 // reach its scripts. With no id, it doesn't move where the page resumes from.
 func TestQuietStreamPings(t *testing.T) {
