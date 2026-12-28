@@ -63,15 +63,20 @@ type goner struct {
 // cancel after the turn.
 func (s *Service) take(ws []owed) {
 	for _, w := range ws {
-		s.taken[w.ID] = true
+		s.taken.Store(w.ID, true)
 		s.gone[w.Channel.ident()] = goner{Channel: w.Channel}
 		s.cancels.begin(w.Channel.ident())
 	}
 }
 
+func (s *Service) isTaken(w owed) bool {
+	_, ok := s.taken.Load(w.ID)
+	return ok
+}
+
 // owing takes whatever nobody's cancelling yet and which wants. Call it in a turn.
 func (s *Service) owing(which func(owed) bool) []owed {
-	ws := slices.DeleteFunc(slices.Clone(s.st.Owed), func(w owed) bool { return s.taken[w.ID] || !which(w) })
+	ws := slices.DeleteFunc(slices.Clone(s.st.Owed), func(w owed) bool { return s.isTaken(w) || !which(w) })
 	s.take(ws)
 	return ws
 }
@@ -94,6 +99,11 @@ func (s *Service) cancel(ctx context.Context, ws []owed) map[string]outcome {
 		return went
 	}
 	ws = slices.Clone(ws) // cancelOne changes them
+	defer func() {        // even if crossOff never got a turn, or nobody would try these again
+		for _, w := range ws {
+			s.taken.Delete(w.ID)
+		}
+	}()
 	for i := range ws {
 		went[ws[i].ID] = s.cancelOne(ctx, &ws[i])
 		s.cancels.end(ws[i].Channel.ident())
@@ -184,7 +194,6 @@ func (s *Service) crossOff(ctx context.Context, ws []owed, went map[string]outco
 			continue
 		}
 		w.Grant = ws[i].Grant // it may be a newer one
-		delete(s.taken, w.ID)
 		s.gone[w.Channel.ident()] = goner{Channel: w.Channel, went: went[w.ID]}
 		if went[w.ID] != refused {
 			continue

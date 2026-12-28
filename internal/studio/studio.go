@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/castwright/questwright/internal/connections"
@@ -139,9 +140,10 @@ type Service struct {
 	c      Config
 	sealer *connections.Sealer
 
+	taken sync.Map // the owed.IDs someone's cancelling right now
+
 	turn  chan struct{}    // held by the one change being made
 	st    state            // only touch these in a turn
-	taken map[string]bool  // owed.ID → someone's cancelling it right now
 	tried map[string]bool  // owed.ID → the platform wouldn't, since we started
 	gone  map[string]goner // identity → the channel it last took out, since we started
 
@@ -178,7 +180,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
 	s := &Service{
 		c: c, sealer: sealer, turn: make(chan struct{}, 1),
-		taken: map[string]bool{}, tried: map[string]bool{}, gone: map[string]goner{}, wake: make(chan struct{}, 1),
+		tried: map[string]bool{}, gone: map[string]goner{}, wake: make(chan struct{}, 1),
 		signups: ratelimit.ByAddress{Max: signupRate}, returns: ratelimit.ByAddress{Max: signupRate}, admins: ratelimit.ByAddress{Max: adminRate},
 	}
 	if err := s.load(ctx); err != nil {
@@ -424,7 +426,7 @@ func (s *Service) still(ctx context.Context, sess login.Session) error {
 // wakeRun tells Run if there's a grant to cancel that nobody has seen to. Call it
 // in a turn.
 func (s *Service) wakeRun() {
-	if slices.ContainsFunc(s.st.Owed, func(w owed) bool { return !s.taken[w.ID] && !s.tried[w.ID] }) {
+	if slices.ContainsFunc(s.st.Owed, func(w owed) bool { return !s.isTaken(w) && !s.tried[w.ID] }) {
 		select {
 		case s.wake <- struct{}{}:
 		default:
