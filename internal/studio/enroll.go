@@ -49,7 +49,8 @@ type op struct {
 	Channel  Channel   `json:"channel,omitzero"`
 	Was      []Channel `json:"was,omitempty"` // the same streamer's channel before: another world, or an old name
 	NewWorld bool      `json:"new_world,omitempty"`
-	Invite   string    `json:"invite,omitempty"` // the code's hash. It's spoken for while the op is open
+	Founder  string    `json:"founder,omitempty"` // whose identity a new world is for
+	Invite   string    `json:"invite,omitempty"`  // the code's hash. It's spoken for while the op is open
 
 	// leaving
 	Gone []Channel `json:"gone,omitempty"`
@@ -191,7 +192,11 @@ func (s *Service) tidy(ctx context.Context, id, acct string) error {
 	if w, ok := s.world(id); !ok || w.FromConfig {
 		return nil
 	}
-	if !s.holds(ctx, acct).in(id) {
+	h, err := s.holds(ctx, acct)
+	if err != nil {
+		return err // it'll be tried again; the token may still be wanted
+	}
+	if !h.in(id) {
 		return s.c.Net.DeleteStreamToken(ctx, id, acct)
 	}
 	return nil
@@ -223,10 +228,15 @@ func (s *Service) enroll(ctx context.Context, sess login.Session, why purpose, c
 		}
 		// The account that holds the channel's identity runs the channel, so it has
 		// to be this one. Otherwise they'd connect it for somebody else.
-		if s.c.Net.Holder(ctx, c.ident()) != why.Account {
+		if on, err := s.c.Net.Holder(ctx, c.ident()); err != nil {
+			return err
+		} else if on != why.Account {
 			return linkFirst(c.Platform)
 		}
-		h := s.holds(ctx, why.Account)
+		h, err := s.holds(ctx, why.Account)
+		if err != nil {
+			return err
+		}
 		o := op{Kind: joining, Account: why.Account, Channel: c}
 		if s.c.Enrollment == Invite && !h.member() {
 			if err := s.checkInvite(why.Invite); err != nil {
@@ -255,36 +265,43 @@ func (s *Service) enroll(ctx context.Context, sess login.Session, why purpose, c
 			}
 			// Names get given up and taken by someone else. The platform says this
 			// one is c's now, so whoever had it can't be playing there.
-			var err error
-			if evicted, err = s.takeOut(ctx, s.c.Net.Holder(ctx, at.ident()), at.World, []Channel{at}, false); err != nil {
+			had, err := s.c.Net.Holder(ctx, at.ident())
+			if err != nil {
+				return err
+			}
+			if evicted, err = s.takeOut(ctx, had, at.World, []Channel{at}, false); err != nil {
 				return err
 			}
 		}
 
-		var err error
-		if o.World, o.NewWorld, err = s.pickWorld(ctx, why, h, c); err != nil {
+		if o.World, o.Founder, err = s.pickWorld(ctx, why, h, c); err != nil {
 			return err
 		}
+		o.NewWorld = o.Founder != ""
 		return s.join(ctx, o, grant)
 	})
 }
 
-// pickWorld is where c should play, and whether that has to be made first.
-func (s *Service) pickWorld(ctx context.Context, why purpose, h holdings, c Channel) (id string, fresh bool, err error) {
+// pickWorld is where c should play. If that has to be made first, founder is who
+// it's for.
+func (s *Service) pickWorld(ctx context.Context, why purpose, h holdings, c Channel) (id, founder string, err error) {
 	if !why.Own {
-		return s.c.SharedWorld, false, nil
+		return s.c.SharedWorld, "", nil
 	}
 	if len(h.worlds) > 0 {
-		return h.worlds[0].ID, false, nil
+		return h.worlds[0].ID, "", nil
 	}
 	if s.room() <= 0 {
-		return "", false, full
+		return "", "", full
 	}
-	// The one they had before still has its heroes.
-	if id, err = s.c.Net.PastWorld(ctx, c.ident()); err != nil || id != "" {
-		return id, true, err
+	// The one they had before still has its heroes, whichever platform they made it
+	// with.
+	for _, ident := range append([]string{c.ident()}, h.idents...) {
+		if id, err = s.c.Net.PastWorld(ctx, ident); err != nil || id != "" {
+			return id, ident, err
+		}
 	}
-	return slug(c), true, nil
+	return slug(c), c.ident(), nil
 }
 
 // room is how many more worlds of their own streamers can have.
@@ -358,7 +375,7 @@ func (s *Service) place(ctx context.Context, o op, grant connections.Token) erro
 		return err
 	}
 	if o.NewWorld {
-		w := World{ID: o.World, Founder: o.Channel.ident()}
+		w := World{ID: o.World, Founder: o.Founder}
 		if len(o.Was) == 0 {
 			w.Channels = []Channel{o.Channel}
 			return s.c.Net.AddWorld(ctx, w)
