@@ -736,6 +736,8 @@ What each grant does:
   or where the bot is a moderator. Nothing to set up. It never shows when the bot
   and the streamer are the same account. In a shared chat, those lines stay in the
   channel they're for.
+- **A shared chat** puts every line in every channel that's in it. Each still counts
+  once, and is answered in the channel it was typed in if the game plays there.
 - A channel with no streamer grant still plays chat if the streamer made the
   bot a moderator, but gets no stream events and no lurker presence.
 
@@ -756,7 +758,8 @@ A player's identity is their Twitch user ID, so a rename keeps their hero.
 Grants are validated hourly, as Twitch requires, and the log says which to
 reconnect when one stops validating. For the bot account that restarts the
 adapter. For a streamer it only costs their own channel its stream events —
-everyone else's carry on.
+everyone else's carry on. Twitch being too busy to answer costs nothing: the grant
+stays in use and is checked again every minute.
 
 ### YouTube
 

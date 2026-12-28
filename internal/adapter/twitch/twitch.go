@@ -71,6 +71,7 @@ const (
 	maxLen             = 500 // Twitch's chat message limit
 	outboxSize         = 256
 	revalidateEvery    = time.Hour
+	revalidateRetry    = time.Minute // when Twitch didn't say either way
 	liveCheckEvery     = 5 * time.Minute
 	liveSettle         = 3 * time.Minute // Get Streams lags the events by a few minutes
 )
@@ -246,11 +247,11 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		app, ts := r.appAPI(ctx)
-		if app != nil {
-			wg.Go(func() { r.fail(a.revalidate(ctx, ts)) })
-		}
-		a.sendLoop(ctx, app, r.botAPI, bot.UserID)
+		api, ts := r.appAPI(ctx)
+		var app atomic.Pointer[helix]
+		app.Store(api)
+		wg.Go(func() { r.keepApp(ctx, &app, ts) })
+		a.sendLoop(ctx, &app, r.botAPI, bot.UserID)
 	})
 	wg.Go(func() { r.checkLive(ctx) })
 	wg.Go(func() { r.fail(a.revalidate(ctx, botTS)) })
@@ -450,6 +451,7 @@ func (r *connection) startChat(ctx context.Context) {
 	case <-r.chatUp: // from the session before
 	default:
 	}
+	heard := newRecent(1024)
 	sess := &session{
 		url: r.a.cfg.EventSubURL, log: r.a.log.With("session", "chat"), seen: newRecent(1024),
 		subscribe: func(_ context.Context, id string) error {
@@ -467,7 +469,7 @@ func (r *connection) startChat(ctx context.Context) {
 		notify: func(typ string, ev json.RawMessage) {
 			switch typ {
 			case "channel.chat.message":
-				r.a.onChat(r.hub, r.bot, ev)
+				r.a.onChat(r.hub, r.bot, heard, ev)
 			case "stream.online", "stream.offline":
 				r.a.onLive(r.hub, typ == "stream.online", ev)
 			}
@@ -653,33 +655,46 @@ func refused(err error) bool {
 
 // revalidate checks the grant hourly, as Twitch requires. One that stops
 // validating ends whatever was using it: the adapter for the bot's, a channel's
-// events for a streamer's. Trying again logs what needs reconnecting.
+// events for a streamer's. Trying again logs what needs reconnecting. Twitch
+// failing to answer says nothing about the grant, so that's only asked again.
 func (a *Adapter) revalidate(ctx context.Context, ts oauth2.TokenSource) error {
-	t := time.NewTicker(revalidateEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
+	wait, unsure := revalidateEvery, false
+	for sleep(ctx, wait) {
+		_, err := validate(ctx, a.http, a.cfg.IDURL, ts)
+		switch {
+		case err == nil:
+			wait, unsure = revalidateEvery, false
+		case ctx.Err() != nil:
 			return nil
-		case <-t.C:
-			if _, err := validate(ctx, a.http, a.cfg.IDURL, ts); err != nil && ctx.Err() == nil {
-				return fmt.Errorf("revalidating a grant: %w", err)
+		case errors.Is(err, errInvalid) || errors.Is(err, connections.ErrReconnect):
+			return fmt.Errorf("revalidating a grant: %w", err)
+		default:
+			if !unsure { // said once, not on every try
+				a.log.Warn("can't check a grant with Twitch; still using it, and trying again every minute", "err", err)
 			}
+			wait, unsure = revalidateRetry, true
 		}
 	}
+	return nil
 }
 
 // chatEvent is channel.chat.message.
 type chatEvent struct {
 	BroadcasterLogin string `json:"broadcaster_user_login"`
-	ChatterID        string `json:"chatter_user_id"`
-	ChatterLogin     string `json:"chatter_user_login"`
-	Message          struct {
+	MessageID        string `json:"message_id"`
+	// Where it was typed, on the copy a shared chat puts in every other channel.
+	SourceLogin     string `json:"source_broadcaster_user_login"`
+	SourceMessageID string `json:"source_message_id"`
+	ChatterID       string `json:"chatter_user_id"`
+	ChatterLogin    string `json:"chatter_user_login"`
+	Message         struct {
 		Text string `json:"text"`
 	} `json:"message"`
 }
 
-func (a *Adapter) onChat(hub adapter.Hub, bot identity, raw json.RawMessage) {
+// onChat passes on a chat line. In a shared chat every channel gets a copy, so we
+// hear it once for each of them we're in. heard is the lines passed on already.
+func (a *Adapter) onChat(hub adapter.Hub, bot identity, heard *recent, raw json.RawMessage) {
 	var ev chatEvent
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		a.log.Warn("bad chat event", "err", err)
@@ -688,8 +703,22 @@ func (a *Adapter) onChat(hub adapter.Hub, bot identity, raw json.RawMessage) {
 	if ev.ChatterID == bot.UserID {
 		return // our own line
 	}
+	if a.channel(ev.BroadcasterLogin) == nil {
+		return // we've left, so this copy mustn't stand in for one that counts
+	}
+	id, channel := ev.MessageID, ev.BroadcasterLogin
+	if ev.SourceMessageID != "" {
+		id = ev.SourceMessageID
+	}
+	if !heard.add(id) {
+		return
+	}
+	// Whichever copy came first, it's answered where it was typed if we're there.
+	if c := a.channel(ev.SourceLogin); c != nil {
+		channel = c.login
+	}
 	hub.Deliver(chat.Message{
-		Channel: ev.BroadcasterLogin,
+		Channel: channel,
 		Nick:    ev.ChatterLogin,
 		Text:    ev.Message.Text,
 		Self:    bot.Login,
