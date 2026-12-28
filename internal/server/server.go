@@ -446,6 +446,9 @@ func (s *Server) Run(ctx context.Context) error {
 	cancel()
 	shutCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
+	for _, w := range s.topo.Load().worlds {
+		w.live.Close() // or the open pages would hold us up for all of that
+	}
 	_ = httpSrv.Shutdown(shutCtx)
 	wg.Wait()
 	s.mu.Lock()

@@ -947,9 +947,20 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	m.saveQuest(ctx)
 	m.clearBoss(ctx)
 	m.mu.Lock()
+	was := m.online
 	m.online = map[string]player{}
 	m.mu.Unlock()
 	m.paused.Store(false)
+	gone := map[string]bool{}
+	for _, p := range was { // a hero can be here in more than one chat
+		if !gone[p.key] {
+			gone[p.key] = true
+			m.publish(Event{Kind: EventOffline, Hero: p.key})
+		}
+	}
+	if len(top) > 0 {
+		m.publish(Event{Kind: EventLevel, Hero: top[0].Member}) // the boards are empty now
+	}
 	return len(top)
 }
 

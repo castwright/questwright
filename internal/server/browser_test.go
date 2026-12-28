@@ -391,6 +391,14 @@ func TestBrowser(t *testing.T) {
 		{"captions fit a phone", "Bob", browserCaptions},
 		{"raids are acted out", "Bob", browserRaid},
 		{"towns have buttons", phoneViewer, browserTown},
+		{"a wiped hero is gone", "Bob", browserWiped},
+		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
+		{"a dead connection is noticed", "Bob", browserSilence},
+		{"a slow snapshot undoes nothing", "Bob", browserSlowSnapshot},
+		{"old news goes under new", "Bob", browserOldNews},
+		{"a second try clears the notice", "Bob", browserSecondTry},
+		{"the raid button goes with the boss", "Bob", browserBossGone},
+		{"the clock starts again after a break", "Bob", browserClockAfterBreak},
 	}
 	// Built here because loginServer sets environment variables, which a
 	// parallel test can't.
@@ -1340,4 +1348,205 @@ func browserTown(t *testing.T, pw *playWorld, b *tab) {
 	b.sees("town", "sets out for Idlecrest")
 	b.sees("town", "At the market") // until they're out of it
 	b.sees("where", "Travelling to Idlecrest")
+}
+
+// playing makes Bob's hero and waits until the page hears everything.
+func (b *tab) playing(pw *playWorld) *game.Manager {
+	b.t.Helper()
+	pw.live(true)
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.until("the live connection", `!!window.__streaming`)
+	return pw.srv.World("default").Game
+}
+
+// inPage runs a script before the page's own, from the next load on.
+func (b *tab) inPage(js string) {
+	b.t.Helper()
+	if _, err := chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: js}); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// An admin wipes the world, or one hero. The page notices, and offers a new one.
+func browserWiped(_ *testing.T, pw *playWorld, b *tab) {
+	g := b.playing(pw)
+	for _, cmd := range []string{"!rpg reset all yes", "!rpg reset Bob"} {
+		pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "boss", Account: "777", Text: cmd})
+		b.eventually("the hero to go: "+cmd, func() bool { _, ok := g.HeroLevel(twitchBob); return !ok })
+		b.click("hero", "Make my hero")
+		b.sees("hero", "Level 0")
+		b.skip(presence.BeatEvery)
+		b.sees("presence", online)
+	}
+}
+
+// Your fight's still playing when you go offline. The sheet from before that
+// waits for the end, and doesn't bring you back.
+func browserOfflineMidFight(t *testing.T, pw *playWorld, b *tab) {
+	const fighting = `document.getElementById('scene').getAttribute('aria-label').includes('is fighting')`
+	g := b.playing(pw)
+	b.scenery()
+	g.Tick()
+	b.until("the hero on the map", `!document.getElementById('where').innerText.startsWith('Not on')`)
+	pw.inLastRoom(t, twitchBob)
+	g.Tick()
+	b.until("the battle", fighting)
+	pw.live(false)
+	pw.skip(presence.BeatWindow)
+	b.until("offline", fmt.Sprintf(`!%s.includes(%q)`, visibleText("presence"), online))
+	if b.must(fmt.Sprintf(`String(%s)`, fighting)) != "true" {
+		t.Fatal("the battle was over before the hero went offline")
+	}
+	b.until("the battle to end", "!"+fighting)
+	b.until("how it went", `document.getElementById('feed').innerText.includes('felled')`)
+	if s := b.must(visibleText("presence")); strings.Contains(s, online) {
+		t.Errorf("offline, and the page says %q", s)
+	}
+}
+
+// A connection that goes silent without closing is opened again.
+func browserSilence(t *testing.T, pw *playWorld, b *tab) {
+	b.inPage(`(() => {
+  const Real = window.EventSource;
+  window.__opened = 0;
+  window.EventSource = class extends Real {
+    constructor(...args) { super(...args); this.nth = ++window.__opened; }
+    // The first one is cut off once __cut is set: nothing it hears gets through.
+    addEventListener(name, fn) { super.addEventListener(name, (e) => { if (this.nth > 1 || !window.__cut) fn(e); }); }
+  };
+})()`)
+	pw.live(true)
+	b.load("")
+	b.until("the live connection", `!!window.__streaming`)
+	b.must(`(window.__cut = true, '')`)
+	pw.aliceJoins()
+	time.Sleep(500 * time.Millisecond)
+	if s := b.must(visibleText("presence")); !strings.Contains(s, "0 heroes") {
+		t.Fatalf("cut off, and the page says %q", s)
+	}
+	b.must(`(__clock.skip(45000), '')`)
+	b.sees("presence", "1 hero online")
+	if n := b.must(`String(window.__opened)`); n != "2" {
+		t.Errorf("opened %s connections; want 2", n)
+	}
+}
+
+// Alice leaves while a snapshot that still has her is on its way.
+func browserSlowSnapshot(_ *testing.T, pw *playWorld, b *tab) {
+	b.inPage(`(() => {
+  const real = window.fetch.bind(window);
+  window.fetch = async (url, opts) => {
+    const res = await real(url, opts);
+    if (String(url) !== 'api/world' || !window.__hold) return res;
+    window.__hold = false;
+    const body = await res.text();
+    window.__got = true;
+    await new Promise((go) => { window.__go = go; });
+    return new Response(body, { status: 200 });
+  };
+})()`)
+	pw.aliceJoins()
+	b.load("")
+	b.sees("presence", "1 hero online")
+	b.until("the live connection", `!!window.__streaming`)
+	b.must(`(window.__hold = true, document.getElementById('tab-map').click(), '')`)
+	b.until("the snapshot", `!!window.__got`)
+	pw.srv.World("default").Game.Absent("tw", "Alice", "9", presence.Timeout)
+	b.sees("presence", "0 heroes online")
+	b.must(`(window.__go(), '')`)
+	time.Sleep(time.Second)
+	b.sees("presence", "0 heroes online")
+	if s := b.must(visibleText("presence")); !strings.Contains(s, "0 heroes") {
+		b.t.Errorf("Alice is back: %q", s)
+	}
+}
+
+// A line from before the newest one goes under it, not on top.
+func browserOldNews(t *testing.T, _ *playWorld, b *tab) {
+	b.inPage(keepStream)
+	b.load("")
+	b.until("the live connection", `!!window.__streaming`)
+	b.scenery()
+	b.must(`(() => {
+		const now = Math.floor(Date.now() / 1000);
+		for (const [ts, text] of [[now, 'newest'], [now - 60, 'oldest'], [now - 30, 'middle']])
+			window.__say('feed', { ts, text });
+		return '';
+	})()`)
+	b.sees("feed", "middle")
+	if s := b.must(`document.getElementById('feed').innerText.match(/newest|middle|oldest/g).join()`); s != "newest,middle,oldest" {
+		t.Errorf("the feed goes %s", s)
+	}
+}
+
+// Making a hero fails once, and then works.
+func browserSecondTry(_ *testing.T, pw *playWorld, b *tab) {
+	b.inPage(`(() => {
+  const real = window.fetch.bind(window);
+  let failed = false;
+  window.fetch = (url, opts) => {
+    if (failed || String(url) !== 'api/enlist') return real(url, opts);
+    failed = true;
+    return Promise.resolve(new Response('{}', { status: 503 }));
+  };
+})()`)
+	pw.live(true)
+	b.load("")
+	b.signIn("Bob")
+	b.click("hero", "Make my hero")
+	b.sees("notice", "That didn't work")
+	b.click("hero", "Make my hero")
+	b.sees("hero", "Level 0")
+	b.until("the notice to go", `document.getElementById('notice').hidden`)
+}
+
+// keepStream has the page's live connection in __es, so a test can say things on it.
+const keepStream = `(() => {
+  const Real = window.EventSource;
+  window.EventSource = class extends Real { constructor(...args) { super(...args); window.__es = this; } };
+  window.__say = (kind, data) => window.__es.dispatchEvent(new MessageEvent(kind, { data: JSON.stringify(data) }));
+})()`
+
+// The boss goes while the page isn't listening, so a snapshot is all that says so.
+func browserBossGone(_ *testing.T, _ *playWorld, b *tab) {
+	b.inPage(keepStream)
+	b.inPage(`(() => {
+  const real = window.fetch.bind(window);
+  window.__boss = { name: 'Somebody', biome: 'coast', hp: 40, max_hp: 100 };
+  window.fetch = async (url, opts) => {
+    const res = await real(url, opts);
+    if (String(url) !== 'api/world') return res;
+    return new Response(JSON.stringify({ ...await res.json(), boss: window.__boss }), { status: 200 });
+  };
+})()`)
+	b.load("")
+	b.until("the live connection", `!!window.__streaming`)
+	b.sees("shows", "Watch the raid")
+	b.must(`(window.__boss = null, window.__say('reset', {}), '')`)
+	b.until("the button to go", `!document.getElementById('watch-raid')`)
+}
+
+// Your hero's clock stands still while they're away, so it can't have run out.
+func browserClockAfterBreak(t *testing.T, pw *playWorld, b *tab) {
+	b.inPage(keepStream)
+	pw.live(true)
+	b.load("")
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.until("the live connection", `!!window.__streaming`)
+	b.must(`(fetch('api/me').then((r) => r.json()).then((me) => { window.__key = me.hero.key; }), '')`)
+	b.until("the hero's key", `!!window.__key`)
+	b.must(`(() => {
+		const say = (online) => window.__say('online', { key: window.__key, name: 'Bob', online });
+		say(false);
+		const now = Date.now;
+		Date.now = () => now() + 7200000;
+		say(true);
+		return '';
+	})()`)
+	time.Sleep(1500 * time.Millisecond) // for the clock to tick
+	if s := b.must(`document.querySelector('#hero [data-ttl]').innerText`); s == "0s" {
+		t.Error("back from a break, and the next level is 0s away")
+	}
 }

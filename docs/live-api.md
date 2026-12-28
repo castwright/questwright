@@ -108,8 +108,9 @@ restarted. For a first connect, pass the
 snapshot and the stream. `hero` frames aren't replayed — the stream sends the
 current sheet on every connect, which is the only one that matters.
 
-A `: ping` comment goes out every 15s to keep proxies from timing the
-connection out. To watch it all go by:
+A `ping` event goes out every 15s. It keeps proxies from timing the connection
+out, and it has no news and no `id`. Hear nothing at all for 45 seconds and the
+connection's dead: open another. To watch it all go by:
 
 ```bash
 curl -N http://localhost:8080/w/default/api/stream

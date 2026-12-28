@@ -31,26 +31,44 @@ export const post = (url, csrf, body) => call(url, {
 
 const EVENTS = ['feed', 'level', 'online', 'boss', 'raid', 'moves', 'fight', 'delve', 'town', 'hero', 'reset'];
 
+// The server says something every 15s, if only a ping. A connection this quiet is
+// dead, even if nobody's told the browser: a router forgot it, or we were asleep.
+const QUIET = 45000;
+
 // stream opens the event stream from lastID. The browser reconnects by itself
 // after a drop, but gives up on an error status (429, a restarting proxy), so
-// that case is retried here from the last event seen.
+// that case is retried here from the last event seen. It returns what gives the
+// ID of the last event.
 export function stream(lastID, on) {
-  let last = lastID, wait = 2000, es;
+  let last = lastID, wait = 2000, es, quiet;
+  const alive = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      if (es.readyState !== EventSource.OPEN) on.down?.(); // it never got through
+      es.close();
+      open();
+    }, QUIET);
+  };
   const open = () => {
+    alive();
     es = new EventSource(`api/stream?last_id=${last}`);
-    es.onopen = () => { wait = 2000; on.up?.(); };
+    es.onopen = () => { alive(); wait = 2000; on.up?.(); };
+    es.addEventListener('ping', alive);
     es.onerror = () => {
       on.down?.();
       if (es.readyState !== EventSource.CLOSED) return;
+      clearTimeout(quiet);
       setTimeout(open, wait);
       wait = Math.min(wait * 2, 60000);
     };
     for (const name of EVENTS) {
       es.addEventListener(name, (e) => {
+        alive();
         if (e.lastEventId) last = e.lastEventId;
         on[name]?.(JSON.parse(e.data || 'null'));
       });
     }
   };
   open();
+  return () => Number(last);
 }
