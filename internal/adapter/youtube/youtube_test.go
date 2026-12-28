@@ -178,6 +178,12 @@ func (h *fakeHub) lastLive() string {
 	return h.live[len(h.live)-1]
 }
 
+func (h *fakeHub) everLive() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.ContainsFunc(h.live, func(s string) bool { return strings.HasSuffix(s, ":true") })
+}
+
 func (h *fakeHub) StreamEvent(ev game.StreamEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -403,12 +409,18 @@ func TestChatEndGoesBackToWaiting(t *testing.T) {
 func TestEndedChatStillListed(t *testing.T) {
 	f := newFakeYouTube(t)
 	f.set(func(f *fakeYouTube) { f.live, f.ended = true, true })
-	start(t, f, streamerHub()) // asks every 10ms
+	hub := streamerHub()
+	start(t, f, hub) // asks every 10ms
 	time.Sleep(300 * time.Millisecond)
 	n := 0
 	f.set(func(f *fakeYouTube) { n = f.discovers["streamer-token"] })
 	if n < 2 || n > 31 {
 		t.Errorf("asked %d times in 300ms; want about 30 at the most", n)
+	}
+	// Saying it's live would have the streamer's other channels looked at, and
+	// two like this would wake each other for ever.
+	if hub.everLive() {
+		t.Error("it said it was live, with its chat over")
 	}
 }
 
@@ -648,5 +660,39 @@ func TestAlreadyLiveAtStart(t *testing.T) {
 	f, hub := newFakeYouTube(t), streamerHub()
 	f.set(func(f *fakeYouTube) { f.live = true })
 	start(t, f, hub, onlyWhenTold)
+	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
+}
+
+// A broadcast that drops and comes back is found again, without being told.
+func TestRestartedBroadcastIsFound(t *testing.T) {
+	quickLooks(t, 5*time.Millisecond, 2*time.Second)
+	f, hub := newFakeYouTube(t), streamerHub()
+	f.set(func(f *fakeYouTube) { f.live = true })
+	start(t, f, hub, onlyWhenTold)
+	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
+	f.set(func(f *fakeYouTube) { f.live, f.ended = false, true })
+	waitFor(t, "off air", func() bool { return hub.lastLive() == "UCstreamer:false" })
+	f.set(func(f *fakeYouTube) { f.live, f.ended = true, false })
+	waitFor(t, "live again", func() bool { return hub.lastLive() == "UCstreamer:true" })
+}
+
+// Told it's going live while it waits out a failure, it looks then, but not
+// twice in a hurry.
+func TestToldDuringBackoff(t *testing.T) {
+	gap := wakeGap
+	wakeGap = 200 * time.Millisecond
+	t.Cleanup(func() { wakeGap = gap })
+	f, hub := newFakeYouTube(t), streamerHub()
+	f.set(func(f *fakeYouTube) { f.expired = true })
+	a := start(t, f, hub, onlyWhenTold)
+	waitFor(t, "a look that fails", func() bool { return f.looks() == 1 })
+	for range 10 {
+		a.GoingLive("UCstreamer")
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := f.looks(); n != 1 {
+		t.Errorf("%d looks within the gap; want 1", n)
+	}
+	f.set(func(f *fakeYouTube) { f.expired, f.live = false, true })
 	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
 }

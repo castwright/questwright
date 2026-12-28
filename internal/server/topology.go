@@ -48,6 +48,7 @@ type binding struct {
 	id, title        string // the platform's own ID for it, and what people call it; "" when nobody proved it
 	w                *World
 	calls            inflight
+	onAir            atomic.Bool // as the adapter last said
 
 	// owner is whose channel it is; nil or "" when nobody is known to own it. For
 	// a channel with an id it's only what we last looked up: see owners.go.

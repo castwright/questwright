@@ -92,11 +92,15 @@ func (h *hub) Presence(channel string) presence.Sink {
 
 func (h *hub) Live(channel string, live bool) {
 	b := h.binding(channel)
-	if b == nil || b.w.watch == nil {
+	if b == nil {
 		return
 	}
 	b.calls.do(func() {
-		if b.w.watch.setLive(b.key, live) {
+		changed := b.onAir.Swap(live) != live
+		if b.w.watch != nil {
+			changed = b.w.watch.setLive(b.key, live)
+		}
+		if changed {
 			h.log.Info("stream status changed", "world", b.w.ID, "channel", channel, "live", live)
 			if live {
 				h.s.goingLive(slices.DeleteFunc(slices.Clone(b.w.channels()), func(c worldChannel) bool {
