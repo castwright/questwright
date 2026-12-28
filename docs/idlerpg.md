@@ -732,6 +732,8 @@ What each grant does:
   or where the bot is a moderator. Nothing to set up. It never shows when the bot
   and the streamer are the same account. In a shared chat, those lines stay in the
   channel they're for.
+- **A shared chat** puts every line in every channel that's in it. Each still counts
+  once, and is answered in the channel it was typed in if the game plays there.
 - A channel with no streamer grant still plays chat if the streamer made the
   bot a moderator, but gets no stream events and no lurker presence.
 
