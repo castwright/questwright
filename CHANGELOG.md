@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.5](https://github.com/castwright/questwright/compare/v0.50.4...v0.50.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **store:** add once, even if Redis's reply is lost ([9abb9f3](https://github.com/castwright/questwright/commit/9abb9f34576726950d60ca1f5b31f5e7340f40f0))
+* **store:** add once, even if Redis's reply is lost ([072c84e](https://github.com/castwright/questwright/commit/072c84e46ecaa328e0d1f13140a8681a599170d9))
+
 ## [0.50.4](https://github.com/castwright/questwright/compare/v0.50.3...v0.50.4) (2026-12-28)
 
 
