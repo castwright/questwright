@@ -187,6 +187,12 @@ func (a *AdapterConfig) UnmarshalYAML(n *yaml.Node) error {
 	rest := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
+		if v.Kind == yaml.AliasNode && (k.Value == "name" || k.Value == "type") {
+			v = v.Alias
+		}
+		if (k.Value == "name" && a.Name != "") || (k.Value == "type" && a.Type != "") {
+			return fmt.Errorf("line %d: this adapter has a second %s", k.Line, k.Value)
+		}
 		switch k.Value {
 		case "name":
 			a.Name = v.Value
