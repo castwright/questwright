@@ -36,10 +36,11 @@ type fakeEngine struct {
 	recorded []object // what stream-events.get returns
 	calls    []object // every frame the plugin sent
 	hellos   int
+	live     bool // what live.get says
 }
 
 func newFakeEngine(t *testing.T) *fakeEngine {
-	e := &fakeEngine{t: t, granted: []string{"events:read"}}
+	e := &fakeEngine{t: t, granted: []string{"events:read", "state:read"}}
 	e.srv = httptest.NewServer(http.HandlerFunc(e.serve))
 	t.Cleanup(e.srv.Close)
 	return e
@@ -74,6 +75,8 @@ func (e *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 			reply["result"] = object{"api": "1", "api_versions": []string{"1"}, "granted": e.granted, "providing": []string{}}
 		case "stream-events.get":
 			reply["result"] = object{"events": e.recorded, "totals": nil}
+		case "live.get":
+			reply["result"] = object{"live": e.live, "since_unix": nil}
 		default:
 			reply["error"] = object{"code": 403, "message": "not yours"}
 		}
@@ -116,6 +119,8 @@ type fakeWorld struct {
 	answers []int // statuses to give first, then 200
 	posts   int
 	tips    []object // the ones answered with a 200
+	lives   []int    // what each word of going live was answered with
+	liveIs  []int    // statuses to give those first, then 200
 }
 
 func newFakeWorld(t *testing.T) *fakeWorld {
@@ -146,6 +151,18 @@ func newFakeWorld(t *testing.T) *fakeWorld {
 		_ = json.NewDecoder(r.Body).Decode(&tip)
 		w.tips = append(w.tips, tip)
 		_, _ = io.WriteString(rw, `{"accepted":true}`)
+	})
+	mux.HandleFunc("POST /w/default/api/live", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		code := http.StatusOK
+		if r.Header.Get("Authorization") != "Bearer "+worldToken {
+			code = http.StatusUnauthorized
+		} else if len(w.liveIs) > 0 {
+			code, w.liveIs = w.liveIs[0], w.liveIs[1:]
+		}
+		w.lives = append(w.lives, code)
+		rw.WriteHeader(code)
 	})
 	w.srv = httptest.NewServer(mux)
 	t.Cleanup(w.srv.Close)
@@ -458,5 +475,61 @@ func TestBadEngineToken(t *testing.T) {
 	}
 	if err := p.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "token") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func (w *fakeWorld) livesGot() []int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.lives)
+}
+
+// The world hears when the stream starts, and not when it stops.
+func TestGoingLiveIsPassedOn(t *testing.T) {
+	e, w := newFakeEngine(t), newFakeWorld(t)
+	w.liveIs = []int{503, 429}
+	start(t, e, Config{URL: w.url(), Token: worldToken})
+	eventually(t, "hello", func() bool { return e.helloCount() == 1 })
+	e.emit("live", object{"live": false, "recording": true})
+	e.emit("live", "nonsense")
+	e.emit("live", object{"live": true, "since_unix": 1})
+	eventually(t, "the world to hear", func() bool { return slices.Equal(w.livesGot(), []int{503, 429, 200}) })
+	e.emit("live", object{"live": false})
+	e.emit("stream.event", donation("sl:1", 0))
+	eventually(t, "the tip", func() bool { return len(w.got()) == 1 })
+	if got := w.livesGot(); len(got) != 3 {
+		t.Errorf("told %d times; want nothing after it worked", len(got))
+	}
+}
+
+// Started in the middle of a stream, it says so.
+func TestAlreadyLiveIsPassedOn(t *testing.T) {
+	e, w := newFakeEngine(t), newFakeWorld(t)
+	e.live = true
+	start(t, e, Config{URL: w.url(), Token: worldToken})
+	eventually(t, "the world to hear", func() bool { return len(w.livesGot()) == 1 })
+}
+
+// Tips don't need the newer permission, or a world that knows about going live.
+func TestTipsWorkWithoutGoingLive(t *testing.T) {
+	for name, tweak := range map[string]func(*fakeEngine, *fakeWorld){
+		"not granted": func(e *fakeEngine, _ *fakeWorld) { e.granted = []string{"events:read"} },
+		"old world":   func(e *fakeEngine, w *fakeWorld) { e.live, w.liveIs = true, []int{404} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, w := newFakeEngine(t), newFakeWorld(t)
+			tweak(e, w)
+			start(t, e, Config{URL: w.url(), Token: worldToken})
+			eventually(t, "hello", func() bool { return e.helloCount() == 1 })
+			e.emit("stream.event", donation("sl:1", 0))
+			eventually(t, "the tip", func() bool { return len(w.got()) == 1 })
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			for _, c := range e.calls {
+				if name == "not granted" && c["method"] == "live.get" {
+					t.Error("asked for what it wasn't granted")
+				}
+			}
+		})
 	}
 }

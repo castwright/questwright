@@ -49,12 +49,14 @@ type Streamer struct {
 	Online   func() []string                                 // the heroes they may see, sorted by key
 	Chatters func(ctx context.Context, key string) []Chatter // as Config.Chatters
 	Tip      func(cents int64) bool                          // as Config.Tip
+
+	GoingLive func() int // as Config.GoingLive
 }
 
 // tools is what one streamer's tools have used up.
 type tools struct {
-	overlay, tip ratelimit.Limit
-	tips         tipLog
+	overlay, tip, live ratelimit.Limit
+	tips               tipLog
 }
 
 // toolsOf is the tools of the streamer with this key.
@@ -63,7 +65,7 @@ func (a *API) toolsOf(key string) *tools {
 	defer a.mu.Unlock()
 	t := a.tools[key]
 	if t == nil {
-		t = &tools{overlay: ratelimit.Limit{Max: streamRate}, tip: ratelimit.Limit{Max: tipRate}}
+		t = &tools{overlay: ratelimit.Limit{Max: streamRate}, tip: ratelimit.Limit{Max: tipRate}, live: ratelimit.Limit{Max: liveRate}}
 		a.tools[key] = t
 	}
 	return t
@@ -73,7 +75,7 @@ func (a *API) toolsOf(key string) *tools {
 func (a *API) whose(ctx context.Context, token string) (Streamer, bool) {
 	got, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(a.c.StreamToken))
 	if a.c.StreamToken != "" && subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
-		return Streamer{Online: a.c.Game.Online, Chatters: a.c.Chatters, Tip: a.c.Tip}, true
+		return Streamer{Online: a.c.Game.Online, Chatters: a.c.Chatters, Tip: a.c.Tip, GoingLive: a.c.GoingLive}, true
 	}
 	if token == "" || a.c.Streamer == nil {
 		return Streamer{}, false

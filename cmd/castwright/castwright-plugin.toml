@@ -5,9 +5,11 @@ version = "0.49.4" # x-release-please-version
 api = "1"
 licence = "AGPL-3.0"
 homepage = "https://github.com/castwright/questwright"
-description = "Brings tips into the game: each one helps a random online hero."
+description = "Brings tips into the game, and says when you go live so YouTube chat can play."
 
-permissions = ["events:read"]
+# events:read is for tips. state:read is for hearing that the stream has started,
+# so YouTube chat gets picked up. It works without that one.
+permissions = ["events:read", "state:read"]
 
 [run]
 command = "questwright-castwright"

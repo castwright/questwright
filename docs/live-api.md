@@ -206,6 +206,26 @@ The answer is `{"accepted": true}`, or `false` with a `reason`. Either way it's 
 30 tips a minute per world, then `429` with `Retry-After`. That one is worth
 sending again.
 
+## Going live
+
+`POST /api/live` says your stream is starting. Twitch and Kick tell questwright that
+themselves. YouTube doesn't, so it only
+[looks for your broadcast when it's told](idlerpg.md#youtube). If you stream with
+Castwright, [its plugin](castwright.md) does this for you. It takes the same
+[stream token](#heroes-for-a-stream-overlay) as the overlay, and no body:
+
+```bash
+curl -X POST -H "Authorization: Bearer $QUESTWRIGHT_STREAM_TOKEN" \
+  http://localhost:8080/w/default/api/live
+```
+
+The answer is `{"checking": 1}` — how many of your channels it's looking at. `0`
+means none of them needed telling. Send it as you go live or a little before: it
+keeps looking for 10 minutes. Sending it again is harmless. There's nothing to send
+when you stop.
+
+6 a minute per streamer, then `429` with `Retry-After`.
+
 ## Making a hero
 
 `POST /api/enlist` makes a level 0 hero for a signed-in viewer who has none

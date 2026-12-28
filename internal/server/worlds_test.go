@@ -30,6 +30,7 @@ type rebinder struct {
 	*fakeAdapter
 	mu     sync.Mutex
 	nudges []string
+	told   []string // channels said to be going live
 }
 
 func (r *rebinder) Rebind(channel string) {

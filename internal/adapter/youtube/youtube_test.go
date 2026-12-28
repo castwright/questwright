@@ -246,7 +246,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-func start(t *testing.T, f *fakeYouTube, hub *fakeHub) *Adapter {
+func start(t *testing.T, f *fakeYouTube, hub *fakeHub, tweaks ...func(*Config)) *Adapter {
 	t.Helper()
 	decode := func(v any) error {
 		c := v.(*Config)
@@ -254,6 +254,9 @@ func start(t *testing.T, f *fakeYouTube, hub *fakeHub) *Adapter {
 		c.DiscoverInterval = Duration(10 * time.Millisecond)
 		c.MinPollInterval = Duration(5 * time.Millisecond)
 		c.Rate = Rate{Burst: 100, PerSecond: 100}
+		for _, tweak := range tweaks {
+			tweak(c)
+		}
 		return nil
 	}
 	a, err := New()("youtube", decode, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -576,4 +579,74 @@ func TestUnbindStopsGrantRetries(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		return hub.grantReads() == n
 	})
+}
+
+func onlyWhenTold(c *Config) { c.DiscoverInterval = 0 }
+
+// quickLooks speeds up the looking once a channel is going live. Call it before
+// start, so the adapter has stopped by the time it's put back.
+func quickLooks(t *testing.T, every, during time.Duration) {
+	t.Helper()
+	e, d := lookEvery, lookFor
+	lookEvery, lookFor = every, during
+	t.Cleanup(func() { lookEvery, lookFor = e, d })
+}
+
+func (f *fakeYouTube) looks() (n int) {
+	f.set(func(f *fakeYouTube) { n = f.discovers["streamer-token"] })
+	return n
+}
+
+// Off air it asks YouTube nothing, past the one look when it starts.
+func TestOffAirCostsNothing(t *testing.T) {
+	quickLooks(t, 5*time.Millisecond, 100*time.Millisecond)
+	f, hub := newFakeYouTube(t), streamerHub()
+	a := start(t, f, hub, onlyWhenTold)
+	waitFor(t, "the first look", func() bool { return hub.lastLive() == "UCstreamer:false" })
+	time.Sleep(150 * time.Millisecond)
+	if n := f.looks(); n != 1 {
+		t.Fatalf("looked %d times off air; want once", n)
+	}
+	// Told, it looks for a while, and gives up if nothing comes of it.
+	a.GoingLive("UCstreamer")
+	waitFor(t, "a few looks", func() bool { return f.looks() > 3 })
+	time.Sleep(2 * lookFor)
+	n := f.looks()
+	time.Sleep(lookFor)
+	if got := f.looks(); got != n {
+		t.Errorf("still looking long after it was told (%d → %d)", n, got)
+	}
+}
+
+// Told it's going live, it finds the broadcast once YouTube has it, reads it to
+// the end, and goes quiet. The next stream works the same.
+func TestGoingLiveStartsReading(t *testing.T) {
+	quickLooks(t, 5*time.Millisecond, 300*time.Millisecond)
+	f, hub := newFakeYouTube(t), streamerHub()
+	a := start(t, f, hub, onlyWhenTold)
+	waitFor(t, "the first look", func() bool { return hub.lastLive() == "UCstreamer:false" })
+	for range 2 {
+		n := f.looks()
+		a.GoingLive("UCstreamer")
+		waitFor(t, "a look before the broadcast is up", func() bool { return f.looks() > n })
+		f.set(func(f *fakeYouTube) { f.live, f.ended = true, false })
+		waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
+		a.GoingLive("UCstreamer") // saying it again changes nothing
+		f.set(func(f *fakeYouTube) { f.live, f.ended = false, true })
+		waitFor(t, "off air", func() bool { return hub.lastLive() == "UCstreamer:false" })
+		time.Sleep(2 * lookFor)
+		n = f.looks()
+		time.Sleep(50 * time.Millisecond)
+		if got := f.looks(); got != n {
+			t.Errorf("still looking after the stream (%d → %d)", n, got)
+		}
+	}
+}
+
+// Restarted in the middle of a stream, it carries on without being told.
+func TestAlreadyLiveAtStart(t *testing.T) {
+	f, hub := newFakeYouTube(t), streamerHub()
+	f.set(func(f *fakeYouTube) { f.live = true })
+	start(t, f, hub, onlyWhenTold)
+	waitFor(t, "live", func() bool { return hub.lastLive() == "UCstreamer:true" })
 }

@@ -1,11 +1,14 @@
-# Tips from Castwright
+# Castwright: tips and going live
 
 Subs, cheers, raids and Super Chats reach the game on their own. Tips don't —
 they go through Streamlabs, StreamElements or Ko-fi, and Questwright never hears
 about them. Castwright does. This plugin passes them on, and each tip helps
 [one random online hero](live-api.md#tips).
 
-It only forwards tips. The rest already comes in through chat, and sending it
+It also says when you go live. YouTube never tells Questwright that, so without it
+[YouTube chat](idlerpg.md#youtube) wouldn't get picked up.
+
+That's all it forwards. The rest already comes in through chat, and sending it
 twice would reward it twice.
 
 ## What you need
@@ -32,10 +35,15 @@ twice would reward it twice.
 
 3. Tell it where your world is — next section.
 4. In Castwright's plugin manager, rescan and enable **Questwright tips**. It
-   asks for one permission, `events:read`.
+   asks for two permissions: `events:read` for tips, and `state:read` to hear that
+   you're live.
 
 To update, replace both files and rescan. Castwright turns the plugin away if
 the two are from different versions.
+
+**Coming from 0.49 or older?** `state:read` is new, so Castwright holds the plugin
+until you approve it — and no tips come through while it waits. Don't want to grant
+it? Leave it out and tips still work.
 
 ## Settings
 
@@ -68,6 +76,8 @@ address and the token without sending a tip:
 | `Questwright is ready for tips` | You're set. |
 | `can't reach Questwright yet` | The server's down, or `url` is wrong. |
 | `Questwright refused the token` | `stream-token` doesn't match the server's. |
+| `told Questwright the stream has started` | It heard you go live. |
+| `Castwright didn't grant state:read` | Tips work. Going live isn't passed on. |
 | `no tips endpoint there` | No such world, or it has no `stream_token_env`. |
 
 If the plugin won't stay up at all, the last line of the log says why — usually

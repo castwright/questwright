@@ -781,16 +781,32 @@ connections:
 
 How it plays:
 
-- An offline channel is checked for a live broadcast every
-  `discover_interval` (1m). Once live, its chat is read at the pace YouTube
-  asks for, never faster than `min_poll_interval` (5s). Messages from before
-  questwright started reading are skipped.
-- When the broadcast ends, it goes back to waiting for the next one.
+- **Off air it asks YouTube nothing.** YouTube won't tell us when a stream starts,
+  and asking all day spends quota you want for the stream. So questwright waits to
+  be told — see below.
+- Once live, its chat is read at the pace YouTube asks for, never faster than
+  `min_poll_interval` (5s). Messages from before questwright started reading are
+  skipped.
+- When the broadcast ends, it goes quiet again.
 - A player's identity is their YouTube channel ID. The display name
   ("@Some Handle") becomes the nick `Some_Handle`.
 - Presence is chat activity: use `ruleset: stream`.
 - Without a bot account, the streamer can't play from their own chat: lines from the
   channel that sends the replies are skipped, so the bot never answers itself.
+
+**Telling it you're live.** Any one of these does it:
+
+- **Castwright**, with [the plugin](castwright.md). It says so when you go live.
+- **Another channel in the same world.** Go live on Twitch or Kick too and YouTube
+  gets checked along with it.
+- **Your own tools.** One request from a script or a stream deck button:
+  [`POST /api/live`](live-api.md#going-live).
+- **`discover_interval`**, if none of those fit. `discover_interval: 5m` checks
+  every five minutes, on air or not.
+
+Once told, it checks right away and then every 30 seconds for 10 minutes, so you can
+say so before the broadcast is up. It also checks once when it starts, so a restart
+in the middle of a stream picks the chat back up.
 
 | YouTube event | In the game |
 |---|---|
@@ -798,14 +814,23 @@ How it plays:
 | New member / milestone | loot for the member |
 | Gifted memberships | a loot drop per gift (up to 5) |
 
-**Quota.** Every chat poll and every reply spends YouTube Data API quota, and
+**Quota.** Every check, chat poll and reply spends YouTube Data API quota, and
 a project's default allowance runs out partway through a long stream. Raise
 `min_poll_interval`, keep replies down (`rate`, default 3 then one per 5s), or
 apply for more quota in the Google Cloud console.
 
+What finding your stream costs, at one request per check:
+
+| | Requests |
+|---|---|
+| Off air, `discover_interval` not set | none |
+| Told you're live | 21 at most, usually a couple |
+| `discover_interval: 5m` | 288 a day per channel |
+| `discover_interval: 1m` | 1,440 a day per channel |
+
 | Setting | Default | |
 |---|---|---|
-| `discover_interval` | `1m` | how often an offline channel is checked |
+| `discover_interval` | off | also check an offline channel this often, without being told |
 | `min_poll_interval` | `5s` | the shortest gap between chat polls |
 | `rate` | `{burst: 3, per_second: 0.2}` | reply pacing |
 
