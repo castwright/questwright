@@ -51,6 +51,7 @@ type CharView struct {
 	AlignClass string          `json:"align_class"` // moral axis only ("good"/"neutral"/"evil"), for color styling
 	Race       string          `json:"race"`        // chosen race, empty if unset
 	Class      string          `json:"class"`       // class, empty if unset
+	Look       string          `json:"look"`        // what they picked to look like, empty for the one they were dealt
 	Pet        string          `json:"pet"`         // companion's kind (e.g. "wolf"), empty if none
 	Mount      string          `json:"mount"`       // steed's name, empty if none
 	Guild      string          `json:"guild"`       // guild name, empty if unaffiliated
@@ -174,6 +175,7 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 	sheet, _ := store.HGetAll(ctx, sheetKey(key))
 	class, _ := store.GetStr(ctx, classKey(key))
 	race, _ := store.GetStr(ctx, raceKey(key))
+	look, _ := store.GetStr(ctx, lookKey(key))
 	pet, _ := store.GetStr(ctx, petKey(key))
 	mount, _ := store.GetStr(ctx, mountKey(key))
 	dgn, _ := store.GetStr(ctx, dungeonKey(key))
@@ -220,6 +222,7 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 		Align:      fullAlign(sheet["law"], sheet["align"]),
 		AlignClass: alignName(sheet["align"]),
 		Race:       race,
+		Look:       look,
 		Class:      class,
 		Pet:        pet,
 		Mount:      mount,
@@ -331,8 +334,9 @@ func ReadBrief(ctx context.Context, store store.Store, key string) (Brief, bool)
 // Figure is what it takes to draw a hero on the map.
 type Figure struct {
 	Class string `json:"class"`
-	Race  string `json:"race"` // empty if unset
-	Pet   string `json:"pet"`  // companion's kind, empty if none
+	Race  string `json:"race"`           // empty if unset
+	Look  string `json:"look,omitempty"` // what they picked, if they did
+	Pet   string `json:"pet"`            // companion's kind, empty if none
 	Level int64  `json:"level"`
 	X     int    `json:"x"` // 0 until first placed
 	Y     int    `json:"y"`
@@ -355,7 +359,8 @@ func ReadFigure(ctx context.Context, store store.Store, key string) (Figure, boo
 	class, _ := store.GetStr(ctx, classKey(key))
 	race, _ := store.GetStr(ctx, raceKey(key))
 	pet, _ := store.GetStr(ctx, petKey(key))
-	f := Figure{Class: class, Race: race, Pet: pet, Level: level, X: int(sheet["mx"]), Y: int(sheet["my"])}
+	look, _ := store.GetStr(ctx, lookKey(key))
+	f := Figure{Class: class, Race: race, Look: look, Pet: pet, Level: level, X: int(sheet["mx"]), Y: int(sheet["my"])}
 	if sheet["dgn"] > 0 {
 		f.Dungeon, _ = store.GetStr(ctx, dungeonKey(key))
 		f.Rooms, f.RoomsTotal = sheet["dgn"], roomsIn(sheet)

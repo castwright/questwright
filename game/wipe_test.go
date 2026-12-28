@@ -60,6 +60,7 @@ func playedWorld(t *testing.T) (*Manager, *miniredis.Miniredis, store.Store) {
 	for _, text := range []string{"class rogue", "race elf", "buy mount", "guild create Owls"} {
 		say("tw", "alicia", "alice", "!rpg "+text)
 	}
+	m.Act(aliceKey, ActLook, "hair:bun")
 	p := player{network: "tw", nick: "alicia", channel: "#c", key: aliceKey}
 	until := func(what string, done func() bool, do func()) {
 		t.Helper()

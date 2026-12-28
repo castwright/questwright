@@ -5,6 +5,7 @@ import { Watch } from './player.js';
 import { loadPack, loadSprites } from './sprites.js';
 import { TopDown } from './topdown.js';
 import { Town } from './town.js';
+import { Mirror } from './mirror.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
 
@@ -46,6 +47,7 @@ const signInButtons = () => el('div', { class: 'row' }, state.who.platforms.map(
 
 function drawHero() {
   const root = $('hero');
+  $('restyle').hidden = !state.hero || !scene; // it's all pictures: no use before they're in
   if (state.hero) return root.replaceChildren(...panels.sheet(state.hero));
   const chat = isStream() ? 'Or type !rpg in the stream chat.' : 'Join the channel and type !rpg to make one.';
   if (!state.who) {
@@ -115,6 +117,7 @@ async function setupScene() {
   if (pack) $('credit').replaceChildren(`Heroes in fights: ${pack.name} by ${pack.author}, ${pack.license}. `, pack.homepage ? el('a', { href: pack.homepage, rel: 'noopener noreferrer' }, 'Where it came from') : '');
   scene = new TopDown($('scene'), sprites, state.world.map);
   scene.onchange = fightsChanged;
+  setupMirror(sprites);
   raidButton();
   drawScene();
 }
@@ -135,6 +138,20 @@ async function act(what, which) {
   heard(hero);
   await new Promise((done) => { setTimeout(() => hold(() => { if (hero) setHero(hero); done(); }), 200); });
   return said;
+}
+
+// restyle saves the look you picked. It shows at once, whatever else is playing.
+async function restyle(what) {
+  const { hero, said } = await post('api/act', state.who.csrf, { do: 'look', what });
+  if (!hero || hero.look !== what) throw new Error(said);
+  if (state.hero) state.hero.look = hero.look;
+  drawScene();
+}
+
+function setupMirror(sprites) {
+  const mirror = new Mirror($('mirror'), sprites, restyle), open = $('restyle');
+  open.onclick = () => { if (state.hero) mirror.open(state.hero); };
+  open.hidden = !state.hero;
 }
 
 // fightsChanged keeps the button for watching someone else's fight in step. The
@@ -259,6 +276,7 @@ async function checkHero() {
   } catch { return; /* the next heartbeat asks again */ }
   hold(() => {
     state.hero = null;
+    $('mirror').close();
     drawHero();
     town.draw(null);
     drawScene();

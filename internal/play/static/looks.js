@@ -1,5 +1,5 @@
-// Every hero's own look: a stack of stock parts, picked by their id, so they're
-// the same everywhere they turn up and nobody has to choose. The parts and the
+// Every hero's own look: a stack of stock parts, dealt by their id, so they're the
+// same everywhere they turn up and nobody has to choose. They can, though. The parts and the
 // colors to dye them are in topdown/manifest.json.
 
 // dice turns text into a run of numbers, always the same for the same text.
@@ -20,24 +20,57 @@ const apart = (a, b) => [16, 8, 0].reduce((n, k) => n + (((rgb(a) >> k) & 255) -
 // jobOf is the class to dress as: someone without one is an adventurer.
 const jobOf = (looks, cls) => (looks.hats[cls] ? cls : 'adventurer');
 
-// look says what a hero is made of. Each part has its own dice, so changing
-// class changes the clothes and leaves the face alone.
-export function look(looks, { key = '', cls, race }) {
+// options are what a hero of this class and race can pick from, part by part.
+// Colors go by number, and everything else by name.
+export function options(looks, { cls, race }) {
+  const job = jobOf(looks, cls), nth = (list) => list.map((_, i) => String(i));
+  return {
+    skin: nth(looks.skins[race] || looks.skins['']), eye: nth(looks.eyes),
+    hair: [...looks.styles, 'none'], shade: nth(looks.hairs), beard: ['none', ...looks.beards],
+    hat: ['none', ...new Set(looks.hats[job].filter(Boolean))], cloth: nth(looks.cloths[job]), gear: nth(Array(looks.gear[job]).fill(0)),
+  };
+}
+
+// dealt is the look a hero has until they pick one. Each part has its own dice, so
+// changing class changes the clothes and leaves the face alone.
+export function dealt(looks, { key = '', cls, race }) {
   const roll = (part) => dice(`${part}:${key}`)(), pick = (part, list) => list[Math.floor(roll(part) * list.length)];
-  const job = jobOf(looks, cls), hat = pick(`hat/${job}`, looks.hats[job]);
-  const styles = hat ? looks.styles.filter((s) => !looks.tall.includes(s)) : looks.styles;
+  const job = jobOf(looks, cls), can = options(looks, { cls, race }), hat = pick(`hat/${job}`, looks.hats[job]) || 'none';
+  const styles = hat === 'none' ? looks.styles : looks.styles.filter((s) => !looks.tall.includes(s));
   const bearded = roll('bearded') < (race === 'dwarf' ? 0.7 : race === 'elf' || race === 'halfling' ? 0.06 : 0.28);
   const beards = race === 'dwarf' ? ['great', 'great', 'full'] : looks.beards;
-  const skin = pick('skin', looks.skins[race] || looks.skins['']), shades = looks.hairs.filter((h) => apart(h[2], skin[2])); // or a beard's just more face
+  const skin = pick('skin', can.skin), tone = (looks.skins[race] || looks.skins[''])[skin][2];
   return {
-    job, race: race || '', hat,
-    hair: looks.covers.includes(hat) || (!hat && roll('bald') < 0.06) ? null : pick('hair', styles),
-    beard: bearded ? pick('beard', beards) : null,
-    gear: Math.floor(roll(`gear/${job}`) * looks.gear[job]),
-    dye: {
-      skin, hair: pick('shade', shades),
-      cloth: pick(`cloth/${job}`, looks.cloths[job]), eye: [pick('eye', looks.eyes)],
-    },
+    skin, eye: pick('eye', can.eye),
+    hair: hat === 'none' && roll('bald') < 0.06 ? 'none' : pick('hair', styles),
+    shade: pick('shade', can.shade.filter((i) => apart(looks.hairs[i][2], tone))), // or a beard's just more face
+    beard: bearded ? pick('beard', beards) : 'none',
+    hat, cloth: pick(`cloth/${job}`, can.cloth), gear: pick(`gear/${job}`, can.gear),
+  };
+}
+
+// picks is the look a hero has: what they were dealt, with what they picked over
+// it. A pick their class doesn't have, like a hat from the last one, is passed over.
+export function picks(looks, who) {
+  const out = dealt(looks, who), can = options(looks, who), own = {};
+  for (const word of (who.look || '').split(' ')) {
+    const [part, value] = word.split(':');
+    if (Object.hasOwn(can, part) && can[part].includes(value)) own[part] = out[part] = value;
+  }
+  if (out.hat !== 'none' && looks.tall.includes(out.hair)) { // one of them has to go: not the one they picked
+    if (own.hair && !own.hat) out.hat = 'none'; else out.hair = 'crop';
+  }
+  return out;
+}
+
+export const words = (p) => Object.entries(p).map(([part, value]) => `${part}:${value}`).join(' ');
+
+// look says what to draw for a hero.
+export function look(looks, who) {
+  const p = picks(looks, who), job = jobOf(looks, who.cls), some = (v) => (v === 'none' ? null : v);
+  return {
+    job, race: who.race || '', hat: some(p.hat), hair: looks.covers.includes(p.hat) ? null : some(p.hair), beard: some(p.beard), gear: p.gear,
+    dye: { skin: (looks.skins[who.race] || looks.skins[''])[p.skin], hair: looks.hairs[p.shade], cloth: looks.cloths[job][p.cloth], eye: [looks.eyes[p.eye]] },
   };
 }
 
@@ -55,7 +88,7 @@ export class Wardrobe {
   // wear draws a hero in a pose — down, up, left or battle — and returns the name
   // to get it by. Ask again each time: a crowd pushes the oldest out.
   wear(who, pose) {
-    const job = this.job(who.cls), name = `${pose === 'battle' ? 'battle' : 'walk'}/${job}/${pose}/${who.race || ''}/${who.key || ''}`;
+    const job = this.job(who.cls), name = `${pose === 'battle' ? 'battle' : 'walk'}/${job}/${pose}/${who.race || ''}/${who.key || ''}/${who.look || ''}`;
     if (this.made.has(name)) return name;
     if (this.made.size >= KEEP) this.made.delete(this.made.keys().next().value);
     this.made.set(name, this.sew(look(this.looks, who), pose));

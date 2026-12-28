@@ -379,7 +379,8 @@ the leaderboard. It updates live.
   page only acts out what already happened — watching or not changes nothing.
 - **No two heroes look quite alike.** Everyone gets their own face, hair, outfit
   and weapon out of a stock set, worked out from who they are — so it's the same
-  look on every page, and there's nothing to set up. Your class decides the kind of
+  look on every page, and there's nothing to set up. Don't like yours? **Change
+  your look**, under your hero sheet, lets you pick every part. Your class decides the kind of
   clothes, and your race shows: ears, horns, tusks, a dwarf's beard.
 - **Dungeons have a map.** Once your hero goes in, the view stays in there with
   them: rooms and corridors, dark until they reach them, with the lord's hall

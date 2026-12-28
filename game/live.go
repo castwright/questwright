@@ -21,6 +21,7 @@ const (
 	EventOffline = "offline" // a hero went offline (Hero)
 	EventMoves   = "moves"   // a tick is over: anyone online may have moved
 	EventHero    = "hero"    // a hero's sheet changed (Hero); private to that hero's viewer
+	EventLook    = "look"    // a hero picked how they look (Hero)
 	EventFight   = "fight"   // a hero fought something (Hero, Fight)
 	EventDelve   = "delve"   // a hero found a dungeon or settled a room of one (Hero, Delve)
 	EventRaid    = "raid"    // a world boss fell or left (Raid)
