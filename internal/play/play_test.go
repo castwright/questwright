@@ -3,6 +3,7 @@ package play
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	_ "image/png"
 	"io/fs"
@@ -179,16 +180,6 @@ func TestManifestCoversTheGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	need := map[string]int{"grave": 1, "cave": 1, "fight": 1, "ground/water": 4, "prop/skerry": 1, "prop/wreck": 1, "sea/fish": 2, "sea/gull": 2, "sea/whale": 2, "boat/side": 4, "boat/end": 4, "ground/road": 3, "ground/plaza": 3}
-	classes := []string{"adventurer"}
-	for _, c := range game.Classes() {
-		classes = append(classes, c.Name)
-	}
-	for _, c := range classes {
-		need["battle/"+c] = 2
-		for _, d := range []string{"up", "down", "left"} {
-			need["walk/"+c+"/"+d] = 3
-		}
-	}
 	for _, p := range game.Pets() {
 		need["pet/"+p.Name], need["battlepet/"+p.Name] = 2, 2
 	}
@@ -239,4 +230,119 @@ func TestManifestCoversTheGame(t *testing.T) {
 		}
 	}
 	inBounds(t, "static/topdown/", m.Sprites)
+}
+
+// There's something for every hero to wear, whatever their class and race, and
+// the colors swapped for their own are really in the art.
+func TestLooksCoverEveryHero(t *testing.T) {
+	var m struct {
+		Looks struct {
+			Dye                          map[string][]string
+			Skins, Cloths                map[string][][]string
+			Hairs                        [][]string
+			Eyes, Covers, Styles, Beards []string
+			Tall                         []string
+			Hats                         map[string][]*string
+			Gear                         map[string]int
+			Drop                         map[string][]int
+			Parts                        map[string]sprite
+		}
+	}
+	data, err := fs.ReadFile(embedded, "static/topdown/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	l := m.Looks
+	need := func(name string, frames int) {
+		t.Helper()
+		if p, ok := l.Parts[name]; !ok || p.Frames != frames {
+			t.Errorf("part %q has %d frames; want %d", name, p.Frames, frames)
+		}
+	}
+	dyes := func(what, kind string, ramps [][]string) {
+		t.Helper()
+		if len(ramps) < 3 {
+			t.Errorf("%s: only %d to pick from", what, len(ramps))
+		}
+		for _, r := range ramps {
+			if len(r) != len(l.Dye[kind]) {
+				t.Errorf("%s: %v doesn't match the %d %s dyes", what, r, len(l.Dye[kind]), kind)
+			}
+		}
+	}
+	classes := []string{"adventurer"}
+	for _, c := range game.Classes() {
+		classes = append(classes, c.Name)
+	}
+	poses := []string{"down", "up", "left", "battle"}
+	for _, c := range classes {
+		for _, pose := range poses[:3] {
+			need("body/"+c+"/"+pose, 3)
+		}
+		need("body/"+c+"/battle", 2)
+		if l.Gear[c] == 0 || len(l.Hats[c]) == 0 {
+			t.Errorf("a %s has nothing to wear or fight with", c)
+		}
+		for n := range l.Gear[c] {
+			need(fmt.Sprintf("gear/%s/%d/battle", c, n), 2)
+		}
+		for _, h := range l.Hats[c] {
+			for _, pose := range poses {
+				if h != nil {
+					need("hat/"+*h+"/"+pose, 1)
+				}
+			}
+		}
+		dyes(c, "cloth", l.Cloths[c])
+	}
+	dyes("skin", "skin", l.Skins[""])
+	for _, r := range game.Races() {
+		if r.Name == "human" { // the plain one
+			continue
+		}
+		need("kin/"+r.Name+"/down", 1)
+		need("kin/"+r.Name+"/battle", 1)
+	}
+	dyes("hair", "hair", l.Hairs)
+	if len(l.Styles) <= len(l.Tall) || len(l.Eyes) == 0 {
+		t.Error("no hair fits under a hat, or no eyes")
+	}
+	for _, pose := range poses {
+		need("head/"+pose, 1)
+		for _, s := range l.Styles {
+			need("hair/"+s+"/"+pose, 1)
+		}
+	}
+	for _, b := range l.Beards {
+		need("beard/"+b+"/down", 1)
+	}
+	inBounds(t, "static/topdown/", l.Parts)
+
+	f, err := embedded.Open("static/topdown/heroes.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for y := range img.Bounds().Dy() {
+		for x := range img.Bounds().Dx() {
+			if r, g, b, a := img.At(x, y).RGBA(); a != 0 {
+				found[fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8)] = true
+			}
+		}
+	}
+	for kind, ramp := range l.Dye {
+		for _, c := range ramp {
+			if !found[c] {
+				t.Errorf("no %s in the art to dye %s", c, kind)
+			}
+		}
+	}
 }

@@ -177,6 +177,12 @@ func TestFigureUnderground(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("part way", "the Sunken Crypt", 2, 5)
+	if err := m.store.SetStr(ctx, raceKey(key), "gnome"); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := ReadFigure(ctx, m.store, key); f.Race != "gnome" {
+		t.Errorf("race is %q; want gnome", f.Race)
+	}
 	set(map[string]int64{"dgt": 0})
 	check("begun before the size was kept", "the Sunken Crypt", 2, 2)
 	m.exitDungeon(ctx, key)

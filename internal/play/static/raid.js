@@ -14,7 +14,7 @@ export class Raid {
   constructor(sprites, e, party, calm) {
     this.f = e;
     this.sprites = sprites;
-    this.party = party.slice(0, PARTY); // [{ cls }], yours first
+    this.party = party.slice(0, PARTY); // [{ key, cls, race }], yours first
     this.calm = calm;
     this.done = 'won' in e;
     this.end = INTRO + BLOW * Math.max(this.party.length, 2);
@@ -63,7 +63,7 @@ export class Raid {
       const mine = busy && n === i, go = mine ? Math.sin(k * Math.PI) * Math.max(10, Math.min(60, fx - foe.w * 0.4 - px)) : 0;
       const hop = this.done && f.won && ended && !calm && Math.floor(t * 4 + i * 0.7) % 2 ? 4 : 0;
       view.shadow(px + go, py, 32);
-      view.fighter(p.cls, Math.round(px + go), py - hop, false, mine ? k : null, calm ? null : t + i * 0.3);
+      view.fighter(p, Math.round(px + go), py - hop, false, mine ? k : null, calm ? null : t + i * 0.3);
     });
     g.restore();
 

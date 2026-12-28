@@ -135,7 +135,7 @@ export class Den {
       const [px, py, pw] = back || [hx - 24, hy + 6, 'right'];
       things.push({ z: py, draw: () => { view.shadow(px, py, 18); view.figure(`pet/${who.pet}`, Math.round(px), Math.round(py), pw === 'right', walk ? Math.floor(t * 7) % 2 : 0, 0); } });
     }
-    if (!hide) things.push({ z: hy + 0.5, draw: () => { view.shadow(hx, hy, 20); if (down) view.figure('grave', Math.round(hx), Math.round(hy), false, 0, 0); else view.figure(view.walker(who.cls, way), Math.round(hx), Math.round(hy), way === 'right', walk ? STEP[Math.floor(t * 8) % 4] : 0, 0); } });
+    if (!hide) things.push({ z: hy + 0.5, draw: () => { view.shadow(hx, hy, 20); if (down) view.figure('grave', Math.round(hx), Math.round(hy), false, 0, 0); else view.figure(view.walker(who, way), Math.round(hx), Math.round(hy), way === 'right', walk ? STEP[Math.floor(t * 8) % 4] : 0, 0); } });
     things.sort((a, b) => a.z - b.z);
     for (const o of things) o.draw();
 

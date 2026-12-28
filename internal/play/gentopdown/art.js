@@ -72,55 +72,6 @@ const R = {
   krak: ['#301a4a', '#542a6e', '#8a4290', '#c468a4', '#f4a4bc'], wisp: ['#2a6a80', '#48b0a8', '#98f0c8', '#f0ffe8'], bone: ['#6c6458', '#a89c84', '#dcd4b8', '#fffff0'],
 };
 
-// Heroes on the map: front, back and side, two steps each.
-const LOOK = {
-  adventurer: { cloth: R.fur, trim: '#b87828', hair: R.brown },
-  fighter: { cloth: R.steel, trim: '#dc5748', hair: R.steel, plume: 1 }, wizard: { cloth: R.blue, trim: '#f0b444', hair: R.brown, hat: R.blue },
-  ranger: { cloth: R.green, trim: '#8c5c3a', hair: R.green, hood: 1 }, cleric: { cloth: R.cream, trim: '#f0b444', hair: R.gold },
-  rogue: { cloth: R.brown, trim: '#dc5748', hair: R.fur, hood: 1 }, bard: { cloth: R.red, trim: '#ffe890', hair: R.brown, hat: R.red, flat: 1 }, keeper: { cloth: R.cream, trim: '#8c5c3a', hair: R.brown },
-};
-LOOK.shopkeep = { cloth: R.green, trim: '#f0b444', hair: R.fur }; LOOK.priest = { cloth: R.cream, trim: '#5676d0', hair: R.bone };
-function walker(cls) {
-  const k = LOOK[cls], S = k.skin || R.skin, H = k.hair, C = k.cloth, out = {};
-  for (const dir of ['down', 'up', 'left']) out[dir] = [0, 1, 2].map((f) => {
-    const p = new Px(20, 27), side = dir === 'left', a = f === 1 ? 1 : 0, b = f === 2 ? 1 : 0;
-    if (side) { p.box(8 - (f ? 2 : 0), 21, 3, 4 - b, '#3a2420'); p.box(10 + (f ? 1 : 0), 21, 3, 4 - a, '#603c2c'); } else { p.box(6, 21, 3, 4 - a, '#603c2c'); p.box(11, 21, 3, 4 - b, '#3a2420'); }
-    p.ell(9.5, 18, side ? 3.8 : 5, 5, C).box(side ? 6 : 5, 19, side ? 8 : 10, 1, k.trim);
-    if (side) p.cap(10, 16, 9 + (a - b) * 2, 20, 1.5, 1.5, C).box(9 + (a - b) * 2, 20, 2, 2, S[2]);
-    else { p.cap(4, 16, 4, 19 - a, 1.5, 1.5, C).cap(15, 16, 15, 19 - b, 1.5, 1.5, C); p.box(3, 20 - a, 2, 2, S[2]).box(14, 20 - b, 2, 2, S[2]); }
-    p.ell(9.5, 9, 6, 5.8, H);
-    if (dir === 'down') { p.box(6, 9, 8, 5, S[2]).box(7, 9, 6, 1, S[3]).box(7, 10, 1, 3, '#16161f').box(12, 10, 1, 3, '#16161f'); if (k.plume) p.box(5, 8, 10, 1, '#f0b444'); }
-    if (side) { p.box(4, 9, 6, 5, S[2]).box(5, 10, 1, 3, '#16161f'); if (k.plume) p.box(4, 8, 9, 1, '#f0b444'); }
-    if (k.plume) p.cap(9.5, 3, side ? 15 : 9.5, side ? 5 : 1.5, 2, 1.6, R.red);
-    if (k.hat) k.flat ? p.ell(9.5, 5, 8, 2.4, k.hat).ell(9.5, 3.5, 4.5, 2.5, k.hat).box(6, 5, 8, 1, k.trim) : p.ell(9.5, 7, 8, 2, k.hat).poly([[5, 7], [side ? 13 : 10, 0], [15, 7]], k.hat, (x) => 1 - (x - 4) / 12).box(6, 6, 8, 1, k.trim);
-    return p.edge().bake();
-  });
-  out.right = out.left.map(flip);
-  return out;
-}
-
-// Heroes in battle, facing right, with a second frame for the swing.
-function fighterFor(cls, swing) {
-  const k = LOOK[cls], p = new Px(58, 56), C = k.cloth, S = R.skin, x = 24, arm = swing ? [38, 28] : [33, 35];
-  if (cls === 'fighter') p.poly([[18, 24], [7, swing ? 40 : 46], [17, 48], [24, 30]], R.red, (a, b) => 0.9 - (b - 22) / 34);
-  p.cap(x - 3, 38, x - (swing ? 9 : 5), 50, 3.4, 2.8, R.brown).cap(x + 3, 38, x + (swing ? 9 : 5), 50, 3.6, 2.8, R.brown);
-  p.cap(x - (swing ? 9 : 5), 51, x - (swing ? 6 : 2), 52, 2.2, 2, R.brown).cap(x + (swing ? 9 : 5), 51, x + (swing ? 13 : 9), 52, 2.2, 2, R.brown);
-  if (cls === 'wizard' || cls === 'cleric') p.poly([[17, 30], [31, 30], [35, 49], [13, 49]], C, (a) => 0.95 - Math.abs(a - 20) / 17).box(13, 47, 22, 1, k.trim);
-  p.ell(x, 31, 8, 9, C).box(x - 7, 37, 14, 2, k.trim);
-  p.ell(x + 1, 15, 8.5, 8.5, k.hair).ell(x + 4, 17, 5.4, 5.2, S).box(x + 5, 15, 1, 4, '#16161f').box(x + 9, 15, 1, 3, '#16161f');
-  if (k.plume) p.ell(x, 12, 9, 6.5, R.steel).box(x - 7, 14, 17, 2, '#f0b444').cap(x - 2, 5, x - 13, 12, 3.4, 1.8, R.red);
-  if (k.hood) p.cap(x - 4, 9, x - 6, 20, 4.5, 3.5, k.hair).cap(x - 2, 8, x + 5, 9, 4, 3, k.hair);
-  if (k.hat) p.ell(x + 1, 11, 13, 3.2, k.hat).poly([[x - 7, 11], [x - 6, 0], [x + 9, 11]], k.hat, (a) => 0.95 - (a - x + 7) / 22).box(x - 6, 9, 14, 2, k.trim);
-  const [ax, ay] = arm;
-  if (cls === 'fighter') swing ? p.poly([[ax, ay - 3], [57, ay - 4], [57, ay - 1], [ax, ay + 1]], R.steel, 0.85) : p.poly([[ax - 1, ay], [ax + 7, 6], [ax + 11, 6], [ax + 3, ay]], R.steel, (a, b) => (a - ax) * 0.1 + 0.4);
-  if (cls === 'wizard') p.cap(ax + 2, swing ? 8 : 14, ax + 2, 50, 1.2, 1.2, R.brown).ell(ax + 2, swing ? 7 : 12, 4, 4, R.wisp);
-  if (cls === 'cleric') p.cap(ax, ay, ax + (swing ? 14 : 6), swing ? ay - 2 : 17, 1.3, 1.3, R.brown).ell(ax + (swing ? 15 : 7), swing ? ay - 2 : 15, 4, 4, R.gold);
-  if (cls === 'ranger') { for (let a = -1.25; a <= 1.25; a += 0.03) p.box(ax + 1 + Math.cos(a) * 7, ay - 5 + Math.sin(a) * 16, 2, 2, R.brown[2]); for (let i = -14; i < 15; i++) p.set(ax + 3 - (swing ? 0 : (14 - Math.abs(i)) * 0.4), ay - 5 + i, '#fffaf0'); }
-  p.cap(x + 2, 28, ax, ay, 3, 2.4, C).ell(ax + 1, ay, 2.5, 2.5, S);
-  if (cls === 'fighter' && !swing) p.ell(x - 4, 34, 6, 8, R.blue).ell(x - 4, 34, 2, 2, R.gold);
-  return p.edge().bake();
-}
-
 const FOES = {
   orc() {
     const p = new Px(80, 78), O = R.orc;
@@ -319,7 +270,7 @@ FOES.snowman = () => {
   for (const [x, y] of [[37, 35], [41, 37], [46, 38], [51, 37], [55, 35]]) p.box(x, y, 2, 2, '#16161f');
   return p.ell(46, 49, 2, 2, T).ell(46, 57, 2, 2, T).ell(46, 68, 2.2, 2.2, T).edge('#33507a').bake();
 };
-FOES.bandit = () => flip(fighterFor('rogue', 0));
+FOES.bandit = () => flip(cutthroat());
 
 // Which body, at what size, with which ramps swapped. Keys are the game's own names.
 const BEASTS = {
@@ -521,15 +472,25 @@ const ROOMS = {
 };
 const KEEPERS = ['keeper', 'shopkeep', 'priest'];
 
-// ---- Pack it all into one sheet, tallest first, and say where everything went.
-function sheet() {
-  const sprites = {}, jobs = [], add = (name, frames, fps = 0) => jobs.push({ name, frames, fps });
-  const heroes = Object.keys(LOOK).filter((k) => k !== 'bones' && !KEEPERS.includes(k));
-  for (const c of heroes) {
-    const w = walker(c);
-    for (const d of ['down', 'up', 'left']) add(`walk/${c}/${d}`, w[d]);
-    add(`battle/${c}`, [fighterFor(c, 0), fighterFor(c, 1)]);
+// ---- Pack it all into sheets, tallest first, and say where everything went.
+function pack(image, width, jobs) {
+  const size = (j) => [j.frames[0].width * j.frames.length, j.frames[0].height], at = {}, shelves = [];
+  jobs.sort((a, b) => size(b)[1] - size(a)[1] || (a.name < b.name ? -1 : 1));
+  let tall = 0;
+  for (const j of jobs) {
+    const [w, h] = size(j);
+    let s = shelves.find((q) => q.x + w <= width && h <= q.h);
+    if (!s) { s = { x: 0, y: tall, h }; tall += h; shelves.push(s); }
+    at[j.name] = { image, x: s.x, y: s.y, w: w / j.frames.length, h, frames: j.frames.length, ...(j.fps ? { fps: j.fps } : {}) };
+    s.x += w;
   }
+  const c = mk(width, tall), q = c.getContext('2d');
+  for (const j of jobs) j.frames.forEach((f, i) => { const s = at[j.name]; q.drawImage(f, s.x + i * s.w, s.y); });
+  return { at, url: c.toDataURL() };
+}
+
+function sheet() {
+  const jobs = [], add = (name, frames, fps = 0) => jobs.push({ name, frames, fps });
   for (const k in PETS) { add(`pet/${k}`, [0, 1].map((f) => PETS[k](f).edge().bake()), 4); add(`battlepet/${k}`, [0, 1].map((f) => flip(PETBIG(k, f))), 2); }
   const foes = {};
   for (const k in BEASTS) { foes[k] = `foe/${k.toLowerCase().replace(/^(an?|the) /, '').replace(/[^a-z]+/g, '-')}`; add(foes[k], [beast(BEASTS[k])]); }
@@ -538,24 +499,13 @@ function sheet() {
   for (const k in TEX) add(`ground/${k}`, TEX[k].map((d) => { const p = new Px(16, 16); p.d = d; return p.bake(); }));
   add('ground/water', SEA, 3);
   for (const k in SEALIFE) add(k, SEALIFE[k]());
-  for (const k of KEEPERS) add(`walk/${k}/down`, walker(k).down);
+  for (const k of KEEPERS) add(`walk/${k}/down`, staff(k));
   for (const props of [ROOMPROP, SHOPPROP, HOLYPROP, CRYPTPROP]) for (const k in props) add(`room/${k}`, [props[k]()]);
-  const size = (j) => [j.frames[0].width * j.frames.length, j.frames[0].height];
-  jobs.sort((a, b) => size(b)[1] - size(a)[1] || (a.name < b.name ? -1 : 1));
-  const width = 1024, shelves = [];
-  let tall = 0;
-  for (const j of jobs) {
-    const [w, h] = size(j);
-    let s = shelves.find((q) => q.x + w <= width && h <= q.h);
-    if (!s) { s = { x: 0, y: tall, h }; tall += h; shelves.push(s); }
-    sprites[j.name] = { image: 'sheet.png', x: s.x, y: s.y, w: w / j.frames.length, h, frames: j.frames.length, ...(j.fps ? { fps: j.fps } : {}) };
-    s.x += w;
-  }
-  const c = mk(width, tall), q = c.getContext('2d');
-  for (const j of jobs) j.frames.forEach((f, i) => { const s = sprites[j.name]; q.drawImage(f, s.x + i * s.w, s.y); });
-  const images = { 'sheet.png': c.toDataURL() }, backdrops = {};
+  const { out, looks } = parts(), all = pack('sheet.png', 1024, jobs), heroes = pack('heroes.png', 512, Object.entries(out).map(([name, frames]) => ({ name, frames })));
+  looks.parts = heroes.at;
+  const images = { 'sheet.png': all.url, 'heroes.png': heroes.url }, backdrops = {};
   for (const b of ['plains', 'forest', 'coast', 'mountain', 'swamp', 'dungeon']) { backdrops[b] = `back-${b}.png`; images[backdrops[b]] = backdrop(b, 0).toDataURL(); }
   const rooms = {};
   for (const k in ROOMS) { const { art, ...rest } = ROOMS[k]; rooms[k] = { image: `room-${k}.png`, ...rest }; images[rooms[k].image] = art().toDataURL(); }
-  return JSON.stringify({ images, manifest: { sprites, foes, backdrops, rooms } });
+  return JSON.stringify({ images, manifest: { sprites: all.at, looks, foes, backdrops, rooms } });
 }
