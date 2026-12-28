@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.8](https://github.com/castwright/questwright/compare/v0.50.7...v0.50.8) (2026-12-28)
+
+
+### Bug Fixes
+
+* **game:** no dungeons under a town, and no calamity that destroys an item ([e9f2f92](https://github.com/castwright/questwright/commit/e9f2f92e5b79ef11e2009812300322758169cf5b))
+* **twitch:** send a line again when Twitch was too busy ([c8831fe](https://github.com/castwright/questwright/commit/c8831feb908cb3c75847146dfe078106c3d140f8))
+
 ## [0.50.7](https://github.com/castwright/questwright/compare/v0.50.6...v0.50.7) (2026-12-28)
 
 
