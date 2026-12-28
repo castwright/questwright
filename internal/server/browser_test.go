@@ -767,6 +767,7 @@ func browserHallHero(t *testing.T, pw *playWorld, b *tab) {
 	b.scenery()
 	b.click("other", "Close")
 	b.click("page-body", "Alice")
+	b.until("the sheet again", `document.getElementById('other').open`) // shut, it still has the last portrait in it
 	b.until("their portrait", fmt.Sprintf(portrait, "other"))
 	if s := b.must(`(() => {
 		const r = document.querySelector('#other .close').getBoundingClientRect();
