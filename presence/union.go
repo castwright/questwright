@@ -148,7 +148,7 @@ func (u *Union) letGo(k, source string) bool {
 		delete(u.held, k)
 		return true
 	}
-	if u.Follow && h.last == source {
+	if h.last == source {
 		u.moveOn(h, "")
 	}
 	return false

@@ -627,7 +627,9 @@ func wrap(text string, room int) []string {
 		if last {
 			limit -= len("…")
 		}
-		for !utf8.RuneStart(text[limit]) {
+		// Never inside a letter. In text that isn't UTF-8 there may be no start
+		// of one to find, so look no further back than a letter is long.
+		for back := 1; back < utf8.UTFMax && !utf8.RuneStart(text[limit]); back++ {
 			limit--
 		}
 		if last {
