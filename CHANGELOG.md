@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.4](https://github.com/castwright/questwright/compare/v0.50.3...v0.50.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **play:** stop showing what isn't so ([8b02996](https://github.com/castwright/questwright/commit/8b0299687be24622085736c18f5cff3382333f2b))
+
 ## [0.50.3](https://github.com/castwright/questwright/compare/v0.50.2...v0.50.3) (2026-12-28)
 
 
