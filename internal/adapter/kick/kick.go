@@ -158,7 +158,14 @@ type Adapter struct {
 	byID  map[int64]*channel  // the same ones
 	botID int64               // who we reply as; 0 when it's each streamer
 	seen  *recent
+
+	keyMu    sync.Mutex // held while asking for a new key
+	keyAsked time.Time  // when we last did. Needs keyMu
 }
+
+// keyEvery is how often a bad signature can make us ask for Kick's key again.
+// Anyone can send one.
+const keyEvery = time.Minute
 
 var (
 	_ adapter.Adapter  = (*Adapter)(nil)
@@ -428,7 +435,7 @@ func (a *Adapter) Webhook() http.Handler {
 		}
 		id := r.Header.Get("Kick-Event-Message-Id")
 		ts := r.Header.Get("Kick-Event-Message-Timestamp")
-		if err := verify(key, id, ts, body, r.Header.Get("Kick-Event-Signature")); err != nil {
+		if err := a.signed(r.Context(), key, id, ts, body, r.Header.Get("Kick-Event-Signature")); err != nil {
 			a.log.Warn("webhook with a bad signature", "remote", r.RemoteAddr, "err", err)
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -446,6 +453,42 @@ func (a *Adapter) Webhook() http.Handler {
 			a.dispatch(hub, r.Header.Get("Kick-Event-Type"), body)
 		}
 	})
+}
+
+// signed checks a webhook's signature with key. If that fails, Kick may have changed
+// its key since we asked, so we ask again, unless the config says which to use.
+func (a *Adapter) signed(ctx context.Context, key *rsa.PublicKey, id, ts string, body []byte, sig string) error {
+	err := verify(key, id, ts, body, sig)
+	if !errors.Is(err, rsa.ErrVerification) || a.cfg.PublicKey != "" {
+		return err
+	}
+	a.keyMu.Lock() // the rest wait for the answer
+	defer a.keyMu.Unlock()
+	a.mu.Lock()
+	cur := a.key
+	a.mu.Unlock()
+	if cur.Equal(key) {
+		if a.now().Sub(a.keyAsked) < keyEvery {
+			return err
+		}
+		a.keyAsked = a.now()
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		k, ferr := (&api{http: a.http, base: a.cfg.APIURL}).publicKey(ctx)
+		if ferr != nil {
+			a.log.Warn("couldn't check whether Kick has a new webhook key", "err", ferr)
+			return err
+		}
+		if k.Equal(key) {
+			return err
+		}
+		a.log.Info("Kick has a new webhook key")
+		a.mu.Lock()
+		a.key = k
+		a.mu.Unlock()
+		cur = k
+	}
+	return verify(cur, id, ts, body, sig)
 }
 
 // verify checks Kick's signature: RSA-SHA256 (PKCS #1 v1.5) over
