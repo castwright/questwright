@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -114,6 +115,8 @@ type Service struct {
 	log       *slog.Logger
 	now       func() time.Time
 	client    *http.Client
+
+	saving sync.Mutex // so a session that's just been signed out isn't saved again
 }
 
 // New builds the service.
@@ -255,7 +258,17 @@ func (s *Service) Still(ctx context.Context, sess Session) bool {
 	return ok && acct == sess.Account
 }
 
+// save updates a session. One that was signed out meanwhile stays that way.
 func (s *Service) save(ctx context.Context, sess Session) error {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	if cur, err := s.store.GetStr(ctx, sessionKey(sess.id)); err != nil || cur == "" {
+		return err
+	}
+	return s.put(ctx, sess)
+}
+
+func (s *Service) put(ctx context.Context, sess Session) error {
 	blob, err := json.Marshal(sessionRecord{Account: sess.Account, Ident: sess.ident, CSRF: sess.CSRF, Expires: sess.Expires, Pending: sess.Pending})
 	if err != nil {
 		return err
@@ -267,7 +280,7 @@ func (s *Service) secure() bool { return strings.HasPrefix(s.publicURL, "https:/
 
 func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, acct, ident string) error {
 	sess := Session{id: randomToken(), ident: ident, Account: acct, CSRF: randomToken(), Expires: s.now().Add(sessionTTL)}
-	if err := s.save(ctx, sess); err != nil {
+	if err := s.put(ctx, sess); err != nil {
 		return err
 	}
 	s.setCookie(w, sess)
@@ -574,7 +587,13 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
-	_ = s.store.Del(r.Context(), sessionKey(sess.id))
+	s.saving.Lock()
+	err = s.store.Del(r.Context(), sessionKey(sess.id))
+	s.saving.Unlock()
+	if err != nil { // they're still signed in, so don't say otherwise
+		s.unsure(w, r, err)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
