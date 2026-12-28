@@ -124,3 +124,8 @@ func TestRuinedQuestStaysRuined(t *testing.T) {
 		t.Errorf("still saved after it was ruined: %s", blob)
 	}
 }
+
+func (m *Manager) writeStash(ctx context.Context, key string, items []stashItem) {
+	blob, _ := packStash(items)
+	_ = m.store.SetStr(ctx, stashKey(key), blob)
+}

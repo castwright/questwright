@@ -19,10 +19,14 @@ func (m *Manager) buyPotion(p player) string {
 		if sheet["gold"] < price {
 			return fmt.Sprintf("a healing draught costs %dg (you have %dg).", price, sheet["gold"])
 		}
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
-		n, _ := m.store.HIncr(ctx, sheetKey(pkey), "pots", 1)
+		c := m.change()
+		c.add(ctx, pkey, "gold", -price)
+		c.add(ctx, pkey, "pots", 1)
+		if m.undone(ctx, c) {
+			return notSaved
+		}
 		m.visited(pkey, t, DidBuy, "potion", price)
-		return fmt.Sprintf("%s buys a healing draught for %dg — %d in your pack.", p.nick, price, n)
+		return fmt.Sprintf("%s buys a healing draught for %dg — %d in your pack.", p.nick, price, sheet["pots"]+1)
 	})
 }
 
