@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.3](https://github.com/castwright/questwright/compare/v0.50.2...v0.50.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* answer 503, not a bad token or a missing hero, when the store hiccups ([cb9d471](https://github.com/castwright/questwright/commit/cb9d47101705e562853ba1b869203393312f8547))
+* survive a malformed IRC line, and keep quiet viewers in their channel ([cca8e40](https://github.com/castwright/questwright/commit/cca8e40e33045c20f4b4bb02079c4ef39fbafa47))
+
 ## [0.50.2](https://github.com/castwright/questwright/compare/v0.50.1...v0.50.2) (2026-12-28)
 
 
