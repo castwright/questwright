@@ -98,6 +98,7 @@ func TestAFailedWriteChangesNothing(t *testing.T) {
 		{cmd: "buy mount", at: "market", writes: 2},
 		{cmd: "enchant weapon", at: "market", writes: 3},
 		{cmd: "bless", at: "temple", writes: 2},
+		{cmd: "revive", at: "temple", writes: 2},
 		{cmd: "race half-orc", writes: 3},
 		{cmd: "guild create Owls", writes: 1},
 		{cmd: "guild deposit 100", guild: true, writes: 1},
@@ -122,6 +123,9 @@ func TestAFailedWriteChangesNothing(t *testing.T) {
 						_ = st.HSet(ctx, ann, "my", int64(tn.Y))
 						break
 					}
+				}
+				if c.cmd == "revive" {
+					_ = st.HSet(ctx, ann, "dmg", 1000)
 				}
 				if c.guild {
 					m.book().Guilds["g"] = &guild{Name: "g", Founder: "net|ann", Members: []string{"net|ann"}}
