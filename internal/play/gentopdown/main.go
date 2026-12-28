@@ -1,7 +1,7 @@
 //go:build browser
 
 // Command gentopdown draws the top-down view's placeholder art: the sheets and
-// the manifest that says where each sprite is. It runs art.js and heroes.js in a
+// the manifest that says where each sprite is. It runs the scripts here in a
 // headless Chrome, so it's behind the browser tag like the browser tests. Real art (#20)
 // replaces its output, not the client.
 //
@@ -28,12 +28,15 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// art is the world and what's in it; heroes is the parts heroes are made of.
+// art is the world and what's in it; heroes is the parts heroes are made of,
+// and mounts is what they ride.
 var (
 	//go:embed art.js
 	art string
 	//go:embed heroes.js
 	heroes string
+	//go:embed mounts.js
+	mounts string
 )
 
 func main() {
@@ -50,7 +53,7 @@ func run(dir string) error {
 	defer cancel()
 	ctx, stop := chromedp.NewContext(ctx)
 	defer stop()
-	out, err := chromedp.Run(ctx, chromedp.Evaluate[string]("(() => {"+art+heroes+"\nreturn sheet(); })()"))
+	out, err := chromedp.Run(ctx, chromedp.Evaluate[string]("(() => {"+art+heroes+mounts+"\nreturn sheet(); })()"))
 	if err != nil {
 		return err
 	}

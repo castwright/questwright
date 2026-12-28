@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/castwright/questwright/chat"
 )
@@ -21,6 +22,9 @@ var mountKinds = []string{
 	"a giant riding lizard",
 	"a nightmare steed",
 }
+
+// Mounts lists every steed there is, by name.
+func Mounts() []string { return slices.Clone(mountKinds) }
 
 func mountKey(player string) string { return "rpg:mount:" + player }
 

@@ -180,8 +180,11 @@ func TestFigureUnderground(t *testing.T) {
 	if err := m.store.SetStr(ctx, raceKey(key), "gnome"); err != nil {
 		t.Fatal(err)
 	}
-	if f, _ := ReadFigure(ctx, m.store, key); f.Race != "gnome" {
-		t.Errorf("race is %q; want gnome", f.Race)
+	if err := m.store.SetStr(ctx, mountKey(key), Mounts()[2]); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := ReadFigure(ctx, m.store, key); f.Race != "gnome" || f.Mount != "a dire elk" {
+		t.Errorf("a %q on %q; want a gnome on a dire elk", f.Race, f.Mount)
 	}
 	set(map[string]int64{"dgt": 0})
 	check("begun before the size was kept", "the Sunken Crypt", 2, 2)

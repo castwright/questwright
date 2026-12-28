@@ -499,6 +499,7 @@ function sheet() {
   for (const k in TEX) add(`ground/${k}`, TEX[k].map((d) => { const p = new Px(16, 16); p.d = d; return p.bake(); }));
   add('ground/water', SEA, 3);
   for (const k in SEALIFE) add(k, SEALIFE[k]());
+  mounts(add);
   for (const k of KEEPERS) add(`walk/${k}/down`, staff(k));
   for (const props of [ROOMPROP, SHOPPROP, HOLYPROP, CRYPTPROP]) for (const k in props) add(`room/${k}`, [props[k]()]);
   const { out, looks } = parts(), all = pack('sheet.png', 1024, jobs), heroes = pack('heroes.png', 512, Object.entries(out).map(([name, frames]) => ({ name, frames })));

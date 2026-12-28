@@ -14,9 +14,11 @@ export function describe(h) {
   return [h.align === 'true neutral' && !h.class ? '' : h.align, h.race, h.class].filter(Boolean).join(' ');
 }
 
-// sheet is a hero's page: yours, or anyone's from the leaderboard.
-export function sheet(h) {
+// sheet is a hero's page: yours, or anyone's from the leaderboard. picture is a
+// canvas of them, if there is one yet.
+export function sheet(h, picture) {
   const out = [
+    ...(picture ? [picture] : []),
     el('h2', {}, h.name, h.title ? ` ${h.title}` : '', h.rebirths ? ` ★${h.rebirths}` : ''),
     el('p', { class: 'sub' }, [`Level ${num(h.level)}`, describe(h), h.guild && `of ${h.guild}`].filter(Boolean).join(', ')),
     el('p', { class: 'meter' }, el('span', {}, 'Next level'), el('span', { 'data-ttl': '' }, dur(h.ttl))),
