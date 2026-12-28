@@ -3,6 +3,7 @@
 // is, and moves() says so once a tick. This only walks them there.
 import { Battle } from './battle.js';
 import { Raid } from './raid.js';
+import { Spar, facing } from './spar.js';
 import { Visit, worthwhile } from './rooms.js';
 import { Den, Delving, eventful } from './den.js';
 import { Terrain, TILE, CHUNK_PX, DEEP, hash } from './terrain.js';
@@ -80,6 +81,12 @@ export class TopDown {
     if (still.matches && !this.show) this.draw();
   }
 
+  // duel takes a spar between two heroes. The one you follow is always on the left.
+  duel(d) {
+    const left = d.rival.key === this.follow || !this.people.has(d.key) ? d.rival.key : d.key;
+    this.fight(facing(d, left));
+  }
+
   // visit takes a town call. Only the followed hero's are shown.
   visit(e) {
     if (!document.hidden && e.key === this.follow && worthwhile(e)) this.line(e);
@@ -124,7 +131,10 @@ export class TopDown {
   begin(f) {
     const p = this.people.get(f.key);
     const who = { key: f.key, cls: p?.cls, race: p?.race, look: p?.look, pet: p?.pet }, calm = still.matches;
-    if (f.room) {
+    if (f.rival) {
+      const r = this.people.get(f.rival.key), at = p || r;
+      this.show = new Spar(this.sprites, f, who, { cls: r?.cls, race: r?.race, look: r?.look, key: f.rival.key }, at?.delve ? 'dungeon' : (at && this.land.near(...this.where(at))?.terrain) || 'plains', calm);
+    } else if (f.room) {
       if (this.den?.name !== f.dungeon || f.room === 'found') this.den = new Den(this.sprites, f.dungeon, f.total, f.pos - 1);
       this.show = new Delving(this.den, f, who, calm, f.pos);
     } else if (f.rounds) {

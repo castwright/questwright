@@ -31,12 +31,30 @@ func TestDuelResolvesAndScores(t *testing.T) {
 	m.Handle(chanMsg("bob", "!rpg")) // both online
 	// Make alice overwhelmingly stronger so she reliably wins the best-of-three.
 	st.HSet(ctx, sheetKey("net|alice"), itemField("weapon"), 100000)
+	var duels []Event
+	m.SetPublisher(func(e Event) {
+		if e.Kind == EventDuel {
+			duels = append(duels, e)
+		}
+	})
 	m.Handle(chanMsg("alice", "!rpg duel bob"))
 	if !r.has("spar") || !r.has("takes it") {
 		t.Fatalf("expected a spar result, got %q", r.last())
 	}
 	if !strings.Contains(r.last(), "alice takes it") {
 		t.Fatalf("the far stronger duelist should win, got %q", r.last())
+	}
+	if len(duels) != 1 || duels[0].Hero != "net|alice" {
+		t.Fatalf("duel events = %+v; want one, from alice", duels)
+	}
+	d, took := duels[0].Duel, 0
+	for _, r := range d.Rounds {
+		if r {
+			took++
+		}
+	}
+	if d.Rival != "net|bob" || !d.Won || len(d.Rounds) != 3 || took < 2 || d.Power <= d.RivalPower {
+		t.Errorf("duel = %+v; want alice beating bob over three rounds", d)
 	}
 	if w, _ := st.HGetAll(ctx, sheetKey("net|alice")); w[duelWinsField()] != 1 {
 		t.Fatalf("winner should have 1 career win, got %d", w[duelWinsField()])

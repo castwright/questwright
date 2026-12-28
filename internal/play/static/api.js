@@ -29,7 +29,7 @@ export const post = (url, csrf, body) => call(url, {
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
-const EVENTS = ['feed', 'level', 'online', 'boss', 'raid', 'moves', 'fight', 'delve', 'town', 'hero', 'reset'];
+const EVENTS = ['feed', 'level', 'online', 'boss', 'raid', 'moves', 'fight', 'delve', 'town', 'duel', 'hero', 'reset'];
 
 // The server says something every 15s, if only a ping. A connection this quiet is
 // dead, even if nobody's told the browser: a router forgot it, or we were asleep.

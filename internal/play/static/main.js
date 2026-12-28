@@ -174,7 +174,7 @@ function fightsChanged() {
   raidButton();
   if (!f) return old?.remove();
   const b = old || el('button', { type: 'button', id: 'watch-fight' });
-  b.textContent = `Watch ${f.name} fight ${f.foe}`;
+  b.textContent = f.rival ? `Watch ${f.name} duel ${f.rival.name}` : `Watch ${f.name} fight ${f.foe}`;
   b.onclick = () => scene.watch(f);
   if (!old) $('shows').prepend(b);
 }
@@ -465,6 +465,7 @@ async function boot() {
       }
     },
     town(e) { scene?.visit(e); },
+    duel(d) { scene?.duel(d); },
     feed(line) {
       const show = () => {
         if (state.world.feed.some((l) => l.ts === line.ts && l.text === line.text)) return; // a refresh beat us to it

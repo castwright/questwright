@@ -303,6 +303,19 @@ type townData struct {
 	*game.Visit
 }
 
+type duelist struct {
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	Power int64  `json:"power"`
+}
+
+type duelData struct {
+	Key  string `json:"key"` // the challenger's
+	Name string `json:"name"`
+	*game.Duel
+	Rival duelist `json:"rival"`
+}
+
 func (a *API) handle(ctx context.Context, e game.Event) {
 	switch e.Kind {
 	case game.EventFeed:
@@ -332,6 +345,11 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		a.passing("raid", e.Raid)
 	case game.EventTown:
 		a.passing("town", townData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Visit: e.Visit})
+	case game.EventDuel:
+		a.passing("duel", duelData{
+			Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Duel: e.Duel,
+			Rival: duelist{Key: a.heroID(ctx, e.Duel.Rival), Name: game.HeroName(ctx, a.c.Store, e.Duel.Rival), Power: e.Duel.RivalPower},
+		})
 	}
 }
 
