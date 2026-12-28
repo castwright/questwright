@@ -28,7 +28,7 @@ export class Visit {
   constructor(sprites, event, hero, calm) {
     this.f = event;
     this.sprites = sprites;
-    this.hero = hero; // { cls, pet }
+    this.hero = hero; // { key, cls, race, pet }
     this.calm = calm;
     this.what = event.did;
     this.room = sprites.room(event.service);
@@ -78,7 +78,7 @@ export class Visit {
       things.push({ z: py, draw: () => { view.shadow(px, py, 18); view.figure(`pet/${this.hero.pet}`, Math.round(px), Math.round(py), pw === 'right', walking ? Math.floor(this.t * 7) % 2 : 0, 0); } });
     }
     const face = walking ? way : what === 'bless' || what === 'revive' ? 'down' : 'up';
-    things.push({ z: y + 0.5, draw: () => { view.shadow(x, y, 20); view.figure(view.walker(this.hero.cls, face), Math.round(x), Math.round(y), face === 'right', walking ? STEP[Math.floor(this.t * 8) % 4] : 0, 0); } });
+    things.push({ z: y + 0.5, draw: () => { view.shadow(x, y, 20); view.figure(view.walker(this.hero, face), Math.round(x), Math.round(y), face === 'right', walking ? STEP[Math.floor(this.t * 8) % 4] : 0, 0); } });
     things.sort((a, b) => a.z - b.z);
     for (const o of things) o.draw();
 

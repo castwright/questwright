@@ -390,6 +390,7 @@ func TestBrowser(t *testing.T) {
 		{"a delve stays underground", "Bob", browserDelve},
 		{"captions fit a phone", "Bob", browserCaptions},
 		{"raids are acted out", "Bob", browserRaid},
+		{"heroes have their own looks", "Bob", browserLooks},
 		{"towns have buttons", phoneViewer, browserTown},
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
@@ -924,7 +925,7 @@ func browserSea(_ *testing.T, _ *playWorld, b *tab) {
 			v.set({ weather: 'clear', lead: { key: where, name: 'A', class: 'bard', online: true, hp: 5, x: at[0], y: at[1] }, party: [] });
 			drawn.length = 0;
 			v.step(0.1);
-			if (drawn.some((n) => n.startsWith('boat/')) !== rows || !drawn.includes('walk/bard/down')) bad.push(where + ': ' + drawn);
+			if (drawn.some((n) => n.startsWith('boat/')) !== rows || !drawn.some((n) => n.startsWith('walk/bard/down/'))) bad.push(where + ': ' + drawn);
 		}
 		drawn.length = 0;
 		for (let i = 0; i < 600; i++) v.step(0.1);
@@ -1213,6 +1214,41 @@ func browserCaptions(t *testing.T, _ *playWorld, b *tab) {
 	b.until("every caption", `!!window.fitted`)
 	if got := b.must(`window.fitted`); got != "fine" {
 		t.Errorf("too long: %s", got)
+	}
+}
+
+// Every hero gets a whole picture of their own, in their own colors.
+func browserLooks(t *testing.T, _ *playWorld, b *tab) {
+	b.scenery()
+	b.must(`(async () => {
+		const { loadSprites } = await import('./static/sprites.js'), { look } = await import('./static/looks.js');
+		const res = await fetch('./static/topdown/manifest.json'), { looks } = await res.json();
+		const sprites = await loadSprites(), bad = [], pixels = (all, ...hero) => all.get(all.hero(...hero)).image.toDataURL();
+		const classes = [...Object.keys(looks.hats), '', 'plumber'], races = [...Object.keys(looks.skins), 'dwarf', 'gnome', 'halfling', 'human', 'toaster', undefined];
+		const dyes = new Set(Object.values(looks.dye).flat().map((c) => parseInt(c.slice(1), 16)));
+		for (const cls of classes) {
+			const seen = new Set();
+			races.forEach((race, i) => { for (const pose of ['down', 'up', 'left', 'battle']) {
+				const s = sprites.get(sprites.hero({ key: 'k' + i, cls, race }, pose)), d = s.image.getContext('2d').getImageData(0, 0, s.w * s.frames, s.h).data;
+				let raw = 0, inked = 0;
+				for (let j = 0; j < d.length; j += 4) if (d[j + 3]) { inked++; if (dyes.has(d[j] << 16 | d[j + 1] << 8 | d[j + 2])) raw++; }
+				if (inked < 200 || raw) bad.push([cls, race, pose, inked, raw].join());
+			} });
+			for (let i = 0; i < 40; i++) seen.add(pixels(sprites, { key: 'hero' + i, cls, race: 'elf' }, 'battle'));
+			if (seen.size < 36) bad.push(cls + ' has only ' + seen.size + ' looks in 40');
+		}
+		// The same hero is the same on every page, and a new class keeps the face.
+		const again = await loadSprites(), who = { key: 'hero1', cls: 'bard', race: 'elf' };
+		if (pixels(sprites, who, 'down') !== pixels(again, who, 'down')) bad.push('not the same twice');
+		if (look(looks, who).dye.skin !== look(looks, { ...who, cls: 'rogue' }).dye.skin) bad.push('a new class changed the face');
+		// A crowd doesn't pile up forever.
+		for (let i = 0; i < 1000; i++) sprites.hero({ key: 'crowd' + i, cls: 'rogue' }, 'down');
+		if (pixels(sprites, who, 'down') !== pixels(again, who, 'down')) bad.push('changed after a crowd');
+		window.looked = bad.join('; ') || 'fine';
+	})().catch((e) => { window.looked = String(e.stack); }), ''`)
+	b.until("the looks to be checked", `!!window.looked`)
+	if got := b.must(`window.looked`); got != "fine" {
+		t.Error(got)
 	}
 }
 

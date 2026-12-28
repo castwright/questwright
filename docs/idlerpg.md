@@ -377,6 +377,10 @@ the leaderboard. It updates live.
 - **Fights play out as battles.** Crossed swords over someone else mean there's
   one to watch. Stops in town and world bosses get a scene of their own too. The
   page only acts out what already happened — watching or not changes nothing.
+- **No two heroes look quite alike.** Everyone gets their own face, hair, outfit
+  and weapon out of a stock set, worked out from who they are — so it's the same
+  look on every page, and there's nothing to set up. Your class decides the kind of
+  clothes, and your race shows: ears, horns, tusks, a dwarf's beard.
 - **Dungeons have a map.** Once your hero goes in, the view stays in there with
   them: rooms and corridors, dark until they reach them, with the lord's hall
   last. The small map in the corner says how far there is to go.

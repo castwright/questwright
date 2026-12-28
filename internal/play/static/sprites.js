@@ -1,3 +1,5 @@
+import { Wardrobe } from './looks.js';
+
 // loadPack reads the world's sprite pack, if it has one: what heroes look like in
 // a fight, in place of the built-in art. Resolves to null without one.
 export async function loadPack() {
@@ -26,13 +28,18 @@ export async function loadSprites() {
   const base = new URL('./topdown/', import.meta.url);
   const res = await fetch(new URL('manifest.json', base));
   if (!res.ok) throw new Error('no sprite manifest');
-  const { sprites, foes, backdrops, rooms } = await res.json();
+  const { sprites, looks, foes, backdrops, rooms } = await res.json();
   const images = {}, read = {}, white = {};
-  await Promise.all([...new Set(Object.values(sprites).map((s) => s.image).concat(Object.values(backdrops), Object.values(rooms).map((r) => r.image)))].map(async (name) => {
+  await Promise.all([...new Set(Object.values({ ...sprites, ...looks.parts }).map((s) => s.image).concat(Object.values(backdrops), Object.values(rooms).map((r) => r.image)))].map(async (name) => {
     images[name] = await picture(new URL(name, base));
   }));
+  const wardrobe = new Wardrobe(looks, images);
+  const get = (name) => sprites[name] || wardrobe.get(name);
   return {
     foes,
+    // hero names the picture of { key, cls, race }: down, up, left or battle.
+    hero: (who, pose) => wardrobe.wear(who, pose),
+    job: (cls) => wardrobe.job(cls),
     room: (name) => rooms[name],
     image: (name) => images[name],
     backdrop: (biome) => images[backdrops[biome] || backdrops.plains],
@@ -46,7 +53,7 @@ export async function loadSprites() {
       g.drawImage(images[s.image], s.x, s.y, wide, s.h, 0, 0, wide, s.h);
       return (read[name] = { data: g.getImageData(0, 0, wide, s.h).data, width: wide, frames: s.frames });
     },
-    get: (name) => sprites[name],
+    get,
     // snowy is a sprite's first frame with snow lying on whatever faces up.
     snowy(name) {
       if (white[name]) return white[name];
@@ -70,10 +77,10 @@ export async function loadSprites() {
     },
     // draw puts a sprite's feet at y, its left edge at x.
     draw(g, name, x, y, t = 0, frame = null) {
-      const s = sprites[name];
+      const s = get(name);
       if (!s) return;
       const f = frame ?? Math.floor(t * (s.fps || 0)) % s.frames;
-      g.drawImage(images[s.image], s.x + f * s.w, s.y, s.w, s.h, Math.round(x), Math.round(y - s.h), s.w, s.h);
+      g.drawImage(images[s.image] || s.image, s.x + f * s.w, s.y, s.w, s.h, Math.round(x), Math.round(y - s.h), s.w, s.h);
     },
   };
 }

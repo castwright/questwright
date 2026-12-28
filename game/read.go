@@ -331,7 +331,8 @@ func ReadBrief(ctx context.Context, store store.Store, key string) (Brief, bool)
 // Figure is what it takes to draw a hero on the map.
 type Figure struct {
 	Class string `json:"class"`
-	Pet   string `json:"pet"` // companion's kind, empty if none
+	Race  string `json:"race"` // empty if unset
+	Pet   string `json:"pet"`  // companion's kind, empty if none
 	Level int64  `json:"level"`
 	X     int    `json:"x"` // 0 until first placed
 	Y     int    `json:"y"`
@@ -352,8 +353,9 @@ func ReadFigure(ctx context.Context, store store.Store, key string) (Figure, boo
 		return Figure{}, false
 	}
 	class, _ := store.GetStr(ctx, classKey(key))
+	race, _ := store.GetStr(ctx, raceKey(key))
 	pet, _ := store.GetStr(ctx, petKey(key))
-	f := Figure{Class: class, Pet: pet, Level: level, X: int(sheet["mx"]), Y: int(sheet["my"])}
+	f := Figure{Class: class, Race: race, Pet: pet, Level: level, X: int(sheet["mx"]), Y: int(sheet["my"])}
 	if sheet["dgn"] > 0 {
 		f.Dungeon, _ = store.GetStr(ctx, dungeonKey(key))
 		f.Rooms, f.RoomsTotal = sheet["dgn"], roomsIn(sheet)

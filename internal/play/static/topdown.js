@@ -122,7 +122,7 @@ export class TopDown {
 
   begin(f) {
     const p = this.people.get(f.key);
-    const who = { cls: p?.cls, pet: p?.pet }, calm = still.matches;
+    const who = { key: f.key, cls: p?.cls, race: p?.race, pet: p?.pet }, calm = still.matches;
     if (f.room) {
       if (this.den?.name !== f.dungeon || f.room === 'found') this.den = new Den(this.sprites, f.dungeon, f.total, f.pos - 1);
       this.show = new Delving(this.den, f, who, calm, f.pos);
@@ -139,7 +139,7 @@ export class TopDown {
   // party is who's at a raid: the hero you're following, then the strongest.
   party() {
     const all = [...this.people.values()].sort((a, b) => (b.key === this.follow) - (a.key === this.follow) || b.level - a.level);
-    return all.map((p) => ({ cls: p.cls }));
+    return all.map((p) => ({ key: p.key, cls: p.cls, race: p.race }));
   }
 
   next() {
@@ -194,8 +194,8 @@ export class TopDown {
       here.add(p.key);
       const known = this.people.get(p.key);
       const delve = p.dungeon ? { name: p.dungeon, left: p.rooms, total: Math.max(p.rooms_total || 0, p.rooms, known?.delve?.name === p.dungeon ? known.delve.total : 0) } : null;
-      if (known) Object.assign(known, { name: p.name, cls: p.class, pet: p.pet, level: p.level, delve });
-      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, pet: p.pet, level: p.level, delve, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
+      if (known) Object.assign(known, { name: p.name, cls: p.class, race: p.race, pet: p.pet, level: p.level, delve });
+      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, race: p.race, pet: p.pet, level: p.level, delve, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
     }
     for (const k of this.people.keys()) if (!here.has(k)) this.people.delete(k);
     this.pick();
@@ -251,7 +251,7 @@ export class TopDown {
     this.settle();
     const eye = this.people.get(this.follow);
     if (this.show) this.show.draw(this);
-    else if (this.den) this.den.idle(this, { cls: eye.cls, pet: eye.pet }, eye.name);
+    else if (this.den) this.den.idle(this, eye, eye.name);
     else this.map();
     this.present();
   }
@@ -373,7 +373,7 @@ export class TopDown {
     }
     g.fillRect(x - (side ? 18 : 10), y + 5, side ? 36 : 20, 2);
     this.figure(name, x, bottom, p.dir === 'right', oars * 2, 0);
-    this.figure(this.walker(p.cls, p.dir), x, bottom - s.h + 20, p.dir === 'right', 0, 0);
+    this.figure(this.walker(p, p.dir), x, bottom - s.h + 20, p.dir === 'right', 0, 0);
     this.figure(name, x, bottom, p.dir === 'right', oars * 2 + 1, 0);
   }
 
@@ -401,7 +401,7 @@ export class TopDown {
       if (!wet) this.shadow(x, y, 20);
       if (rows && !down) this.boat(p, x, y, walk);
       else if (down) this.figure('grave', x, y, false, 0, 0);
-      else this.figure(this.walker(p.cls, p.dir), x, y, p.dir === 'right', walk ? STEP[Math.floor(t * 6) % 4] : 0, wet ? 9 : 0);
+      else this.figure(this.walker(p, p.dir), x, y, p.dir === 'right', walk ? STEP[Math.floor(t * 6) % 4] : 0, wet ? 9 : 0);
       g.globalAlpha = 1;
     } });
     this.label(p.name, x, y - 32, mine ? '#ffd98a' : '#ffffff', 80, mine ? 15 : 12, mine ? 0 : 1);
@@ -413,18 +413,14 @@ export class TopDown {
     if (away) this.label('z', x + 12 + Math.sin(t * 2), y - 24 - (t * 3) % 6, '#ffffff', 20, 14);
   }
 
-  walker(cls, dir) {
-    const d = dir === 'right' ? 'left' : dir, name = `walk/${cls}/${d}`;
-    return this.sprites.get(name) ? name : `walk/adventurer/${d}`;
-  }
+  walker(who, dir) { return this.sprites.hero(who, dir === 'right' ? 'left' : dir); }
 
   // fighter draws a hero ready for a fight, from the world's sprite pack if it
   // covers them. blow is how far through their own attack they are, 0 to 1, and
   // null between attacks. t is the scene's clock, or null to hold still.
-  fighter(cls, x, y, flip, blow, t) {
-    const { g, sprites } = this, { pack } = sprites, own = sprites.get(`battle/${cls}`) ? cls : 'adventurer';
-    const hero = pack?.heroes[own];
-    if (!hero) return this.figure(`battle/${own}`, x, y, flip, blow !== null && blow > 0.3 && blow < 0.8 ? 1 : 0, 0);
+  fighter(who, x, y, flip, blow, t) {
+    const { g, sprites } = this, { pack } = sprites, hero = pack?.heroes[sprites.job(who.cls)];
+    if (!hero) return this.figure(sprites.hero(who, 'battle'), x, y, flip, blow !== null && blow > 0.3 && blow < 0.8 ? 1 : 0, 0);
     const { frame, anchor, animations } = pack, hit = blow !== null && animations.attack, a = hit || animations.idle;
     const n = hit ? Math.floor(blow * a.frames) : t === null ? 0 : Math.floor(t * a.fps), f = !hit && a.loop ? n % a.frames : Math.min(n, a.frames - 1);
     const { width: w, height: h } = frame, k = hero.scale;

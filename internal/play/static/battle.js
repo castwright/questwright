@@ -56,7 +56,7 @@ export class Battle {
   constructor(sprites, fight, hero, calm) {
     this.sprites = sprites;
     this.f = fight;
-    this.hero = hero; // { cls, pet }
+    this.hero = hero; // { key, cls, race, pet }
     this.calm = calm; // no motion: just how it ended
     this.s = script(fight);
     this.t = calm ? this.s.end + 1 : 0;
@@ -103,7 +103,7 @@ export class Battle {
     }
 
     // The hero, and whoever trots beside them
-    const cls = sprites.get(`battle/${this.hero.cls}`) ? this.hero.cls : 'adventurer', ranged = RANGED.has(cls);
+    const cls = sprites.job(this.hero.cls), ranged = RANGED.has(cls);
     const mine = beat?.who === 'hero', reach = ranged ? 8 : Math.max(8, fx - foe.w * 0.4 - hx - 22);
     const go = mine ? Math.sin(k * Math.PI) * reach : 0, ow = hit && beat.who === 'foe';
     const fled = f.result === 'fled' && ended ? Math.min(1, (t - s.end) / 0.9) * (calm ? 0 : w * 0.5) : 0;
@@ -115,7 +115,7 @@ export class Battle {
     }
     view.shadow(x, floor, 34);
     if (f.result === 'lost' && ended) view.figure('grave', Math.round(hx), floor, false, 0, 0);
-    else view.fighter(cls, Math.round(x), floor - cheer, fled > 0, mine ? k : null, calm ? null : t);
+    else view.fighter(this.hero, Math.round(x), floor - cheer, fled > 0, mine ? k : null, calm ? null : t);
     if (mine && ranged && k > 0.25 && k < 0.5) this.shot(g, cls, hx + 20, floor - 34, fx - 10, floor - foe.h * 0.45, (k - 0.25) / 0.25);
     g.restore();
 
