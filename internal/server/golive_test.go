@@ -74,3 +74,23 @@ func TestGoingLiveReachesTheirOwnChannels(t *testing.T) {
 		t.Errorf("told %s; want nobody", strings.Join(told, ", "))
 	}
 }
+
+// A classic world doesn't watch for streams itself, but its other channels still
+// want to know.
+func TestGoingLiveInAClassicWorld(t *testing.T) {
+	n := mustNetwork(t, func(c *Config) {
+		c.Worlds[0].Ruleset = "classic"
+		c.Worlds[0].Channels = []ChannelBinding{{Network: "tw", Channel: "ann"}, {Network: "tw", Channel: "ann2"}}
+	})
+	defer n.Close()
+	h := n.hub("tw")
+	for _, step := range []struct {
+		live bool
+		want []string
+	}{{false, nil}, {true, []string{"ann2"}}, {true, nil}, {false, nil}, {true, []string{"ann2"}}} {
+		h.Live("ann", step.live)
+		if told := n.tw.takeTold(); !slices.Equal(told, step.want) {
+			t.Errorf("live %v: told %v; want %v", step.live, told, step.want)
+		}
+	}
+}
