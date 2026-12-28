@@ -60,6 +60,14 @@ var (
 	rejoinCooldown = 20 * time.Second
 )
 
+// Every channel is looked at again this often: who's in it, or if the server
+// wouldn't have us, whether it will now. A few seconds apart, so a bot in many
+// channels doesn't flood the server.
+var (
+	recheckEvery = 5 * time.Minute
+	recheckGap   = 3 * time.Second
+)
+
 func (c *Config) defaults() error {
 	if c.Server == "" {
 		return errors.New("server is required (host:port)")
@@ -129,8 +137,9 @@ type Adapter struct {
 // member is someone in a channel with us. The worlds know them by the nick as
 // it's written, so that's what they have to hear when we lose sight of someone.
 type member struct {
-	nick  string
-	chans map[string]string // folded channel → channel as seen
+	nick    string
+	account string            // services account, once we've seen one: NAMES doesn't say
+	chans   map[string]string // folded channel → channel as seen
 }
 
 var (
@@ -216,11 +225,27 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 		close(sendDone)
 	}()
 
+	var recheck []string // channels left to look at this time round
+	again := time.NewTimer(recheckEvery)
+	defer again.Stop()
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 		case <-a.Pending():
 			a.follow(ic, hub)
+		case <-again.C:
+			if len(recheck) == 0 {
+				recheck = hub.Channels()
+			}
+			if len(recheck) > 0 {
+				a.recheck(ic, hub, recheck[0])
+				recheck = recheck[1:]
+			}
+			if len(recheck) > 0 {
+				again.Reset(recheckGap)
+			} else {
+				again.Reset(recheckEvery)
+			}
 		}
 	}
 	ic.Quit()
@@ -252,6 +277,28 @@ func (a *Adapter) follow(ic *ircevent.Connection, hub adapter.Hub) {
 		if err != nil {
 			a.log.Info("channel change waits for the connection", "channel", changed, "err", err)
 		}
+	}
+}
+
+// recheck asks who's in channel, in case someone was missed the first time. If
+// we aren't in it, because the server refused us, it tries again.
+func (a *Adapter) recheck(ic *ircevent.Connection, hub adapter.Hub, channel string) {
+	if bound(hub, channel) == "" {
+		return
+	}
+	a.mu.Lock()
+	in := a.joined[fold(channel)]
+	coming := a.rejoins[fold(channel)].After(time.Now())
+	a.mu.Unlock()
+	var err error
+	switch {
+	case in:
+		err = ic.SendRaw("NAMES " + channel)
+	case !coming:
+		err = ic.Join(channel)
+	}
+	if err != nil {
+		a.log.Debug("not connected, so no second look", "channel", channel, "err", err)
 	}
 }
 
@@ -323,7 +370,7 @@ func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
 			// Speaking in a channel means being in it, even if we missed the
 			// JOIN (a truncated NAMES, a race on connect). Track it so a later
 			// QUIT reaches the right world.
-			a.track(channel, e.Nick())
+			a.track(channel, e.Nick(), account)
 		}
 		ident, host := event.SplitUserHost(e.Source)
 		hub.Deliver(chat.Message{
@@ -398,13 +445,15 @@ func (a *Adapter) bind(ic *ircevent.Connection, hub adapter.Hub) {
 
 // join records nick in channel and tells its world they're present.
 func (a *Adapter) join(hub adapter.Hub, channel, nick, account string) {
-	a.track(channel, nick)
+	account = a.track(channel, nick, account)
 	hub.Presence(channel).Present("", nick, account, channel)
 }
 
-// track records nick as a member of channel.
-func (a *Adapter) track(channel, nick string) {
+// track records nick as a member of channel, and returns the account they're
+// known by: this one, or if there's none this time, the last one seen.
+func (a *Adapter) track(channel, nick, account string) string {
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	m := a.members[fold(nick)]
 	if m == nil {
 		m = &member{chans: map[string]string{}}
@@ -412,7 +461,10 @@ func (a *Adapter) track(channel, nick string) {
 	}
 	m.nick = nick
 	m.chans[fold(channel)] = channel
-	a.mu.Unlock()
+	if account != "" {
+		m.account = account
+	}
+	return m.account
 }
 
 // leave records nick leaving channel and tells its world why.

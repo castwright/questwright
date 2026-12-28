@@ -965,7 +965,7 @@ func abs64(n int64) int64 {
 // who never ran !rpg stay offline. NAMES carries no account tag, but linked
 // players are linked by nick, so the resolver still finds their character.
 func (m *Manager) Present(network, nick, account, channel string) {
-	if m.streams != nil && account == "" && m.moveTo(network, nick, channel) {
+	if account == "" && m.moveTo(network, nick, channel) {
 		return
 	}
 	pkey := m.resolve(network, account, nick)
@@ -980,17 +980,18 @@ func (m *Manager) Present(network, nick, account, channel string) {
 
 // moveTo notes which channel someone who's already online is in now. They keep
 // the hero they came online with: after a rename the new nick's own name isn't
-// what it's kept under.
+// what it's kept under. In a world that's all one stream, only a rename counts.
 func (m *Manager) moveTo(network, nick, channel string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry := m.shared.Key(network, nick, "")
 	p, ok := m.online[entry]
-	if ok {
-		p.channel = channel
-		m.online[entry] = p
+	if !ok || m.streams == nil && strings.EqualFold(p.seenAs, nick) {
+		return false
 	}
-	return ok
+	p.channel = channel
+	m.online[entry] = p
+	return true
 }
 
 // penalizeOnline adds secs to an online player's clock.
