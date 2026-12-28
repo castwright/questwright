@@ -202,6 +202,63 @@ func (s *sheetless) HGetAll(ctx context.Context, key string) (map[string]int64, 
 	return s.Store.HGetAll(ctx, key)
 }
 
+// nthRead fails one read, counting down.
+type nthRead struct {
+	store.Store
+	left atomic.Int64
+}
+
+func (s *nthRead) err() error {
+	if s.left.Add(-1) == 0 {
+		return errors.New("disk on fire")
+	}
+	return nil
+}
+
+func (s *nthRead) GetStr(ctx context.Context, key string) (string, error) {
+	if err := s.err(); err != nil {
+		return "", err
+	}
+	return s.Store.GetStr(ctx, key)
+}
+
+func (s *nthRead) ListRange(ctx context.Context, key string, n int) ([]string, error) {
+	if err := s.err(); err != nil {
+		return nil, err
+	}
+	return s.Store.ListRange(ctx, key, n)
+}
+
+// The page draws whatever the snapshot says, so it never has a hole in it. With
+// no feed at all the page used to stop for good.
+func TestWorldIsAllOrNothing(t *testing.T) {
+	var st *nthRead
+	r := newRig(t, func(c *Config) {
+		st = &nthRead{Store: c.Store}
+		c.Store = st
+	})
+	failed := 0
+	for nth := int64(1); ; nth++ {
+		st.left.Store(nth)
+		resp := r.get(t, "/api/world", "")
+		done := st.left.Load() > 0
+		if resp.StatusCode != http.StatusOK {
+			failed++
+		} else {
+			var v map[string]json.RawMessage
+			if err := json.NewDecoder(resp.Body).Decode(&v); err != nil || string(v["feed"]) == "null" {
+				t.Errorf("read %d failed: feed %s (%v)", nth, v["feed"], err)
+			}
+		}
+		if done {
+			break
+		}
+	}
+	if failed < 2 {
+		t.Errorf("only %d reads made it say so", failed)
+	}
+}
+
 // "No hero" has to be true: the page tells you to go and make one.
 func TestMeWhenTheHeroCannotBeRead(t *testing.T) {
 	var st *sheetless

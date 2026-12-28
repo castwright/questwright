@@ -33,14 +33,13 @@ func (s *nthRead) HGetAll(ctx context.Context, key string) (map[string]int64, er
 }
 
 // Whichever read of the store fails, a good stream token is never called a bad
-// one: whoever holds it would stop trying.
+// one: whoever holds it would stop trying. Nor does the overlay lose anyone.
 func TestHiccupIsNotABadToken(t *testing.T) {
 	st := &nthRead{Store: store.NewMem()}
 	n, err := newNetwork(networkConfig(), quietLog(), st)
 	must(t, err)
 	defer n.Close()
 	ann := signIn(t, n, "twitch|id-ann")
-	link(t, n, ann, "twitch|id-ann2")
 	must(t, n.AddWorld(t.Context(), slow("shared", theirs("ann"), theirs("ann2"))))
 	own := slow("own", theirs("cat"))
 	own.Founder = "twitch|id-cat"
@@ -59,19 +58,23 @@ func TestHiccupIsNotABadToken(t *testing.T) {
 			if p := link(t, n, other, "twitch|id-ann"); p.Survivor != other {
 				t.Fatalf("survivor = %s", p.Survivor)
 			}
+			link(t, n, other, "twitch|id-ann2")
+		}
+		for _, ch := range []string{"ann", "ann2", "cat"} {
+			n.hub("tw").Deliver(line(ch, ch+"fan", "!rpg"))
+		}
+		_, body, all := getOverlay(t, web, world, token)
+		if len(all) == 0 {
+			t.Fatalf("%s: overlay = %s", world, body)
 		}
 		unsure := 0
 		for nth := int64(1); ; nth++ {
 			st.left.Store(nth)
-			req, _ := http.NewRequest(http.MethodGet, web.URL+"/w/"+world+"/api/overlay", nil)
-			req.Header.Set("Authorization", "Bearer "+token)
-			resp, err := http.DefaultClient.Do(req)
-			must(t, err)
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusServiceUnavailable {
+			code, _, heroes := getOverlay(t, web, world, token)
+			if code == http.StatusServiceUnavailable {
 				unsure++
-			} else if resp.StatusCode != http.StatusOK {
-				t.Errorf("%s: read %d failed: status %d", world, nth, resp.StatusCode)
+			} else if code != http.StatusOK || len(heroes) != len(all) {
+				t.Errorf("%s: read %d failed: status %d with %d heroes; want %d", world, nth, code, len(heroes), len(all))
 			}
 			if st.left.Load() > 0 {
 				break // fewer reads than that: none failed
