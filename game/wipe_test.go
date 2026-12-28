@@ -94,6 +94,11 @@ func playedWorld(t *testing.T) (*Manager, *miniredis.Miniredis, store.Store) {
 	m.saveWorldEvent(ctx, &worldEvent{Name: "Blood Moon"})
 	m.saveWeather(ctx, &weatherState{})
 	m.record("something happened")
+	m.rules = &Stream{} // classic doesn't save a pause
+	m.pausedAt.Store(1)
+	m.savePause(ctx)
+	m.pausedAt.Store(0)
+	m.rules = Classic{}
 	return m, mr, st
 }
 
