@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,6 +187,41 @@ func (r *rig) subscribed(t *testing.T, n int) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("want %d open streams", n)
+}
+
+// sheetless can't read any hero's sheet while it's on.
+type sheetless struct {
+	store.Store
+	on atomic.Bool
+}
+
+func (s *sheetless) HGetAll(ctx context.Context, key string) (map[string]int64, error) {
+	if s.on.Load() {
+		return nil, errors.New("disk on fire")
+	}
+	return s.Store.HGetAll(ctx, key)
+}
+
+// "No hero" has to be true: the page tells you to go and make one.
+func TestMeWhenTheHeroCannotBeRead(t *testing.T) {
+	var st *sheetless
+	r := newRig(t, func(c *Config) {
+		st = &sheetless{Store: c.Store}
+		c.Store = st
+	})
+	r.enroll("alice")
+	for _, step := range []struct {
+		broken bool
+		want   int
+	}{{false, http.StatusOK}, {true, http.StatusServiceUnavailable}, {false, http.StatusOK}} {
+		st.on.Store(step.broken)
+		if resp := r.get(t, "/api/me", "net|alice"); resp.StatusCode != step.want {
+			t.Errorf("broken %v: status %d, want %d", step.broken, resp.StatusCode, step.want)
+		}
+	}
+	if resp := r.get(t, "/api/me", "net|nobody"); resp.StatusCode != http.StatusOK {
+		t.Errorf("someone with no hero: status %d", resp.StatusCode)
+	}
 }
 
 func TestMeSignedOut(t *testing.T) {

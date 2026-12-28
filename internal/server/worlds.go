@@ -581,7 +581,7 @@ func (s *Server) bind(w *World, cs []ChannelSpec) []*binding {
 			platform: s.platforms[c.Network], id: c.ID, title: c.Title, w: w,
 		}
 		b.owner.Store(&c.Owner)
-		s.lookUpOwner(context.Background(), b)
+		_, _ = s.lookUpOwner(context.Background(), b) // or in a minute, by followOwners
 		out[i] = b
 	}
 	return out

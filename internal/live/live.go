@@ -83,8 +83,9 @@ type Config struct {
 	GoingLive func() int
 	// Streamer says whose tools a token is for, in a world where each streamer
 	// has their own. StreamToken, Chatters and Tip are for the world's one token;
-	// this is beside them, and nil when there's only that.
-	Streamer func(ctx context.Context, token string) (Streamer, bool)
+	// this is beside them, and nil when there's only that. An error means it can't
+	// tell right now.
+	Streamer func(ctx context.Context, token string) (Streamer, bool, error)
 	Now      func() time.Time // for rate limits; nil is time.Now
 
 	MaxPerSession int           // SSE streams per signed-in session
@@ -532,7 +533,15 @@ func (a *API) meView(r *http.Request, account string) meView {
 }
 
 func (a *API) writeMe(w http.ResponseWriter, r *http.Request, account string) {
-	writeJSON(w, http.StatusOK, a.meView(r, account))
+	view := a.meView(r, account)
+	if view.Hero == nil {
+		// Having no hero is worth being sure of: the page tells you to make one.
+		if _, has, err := game.ReadHeroLevel(r.Context(), a.c.Store, account); has || err != nil {
+			writeErr(w, http.StatusServiceUnavailable, "can't read your hero right now; try again in a moment")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 // enlist makes the viewer's hero and answers like /api/me. Doing it twice is

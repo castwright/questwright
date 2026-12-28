@@ -72,13 +72,13 @@ func (a *API) toolsOf(key string) *tools {
 }
 
 // whose finds the streamer a token is for.
-func (a *API) whose(ctx context.Context, token string) (Streamer, bool) {
+func (a *API) whose(ctx context.Context, token string) (Streamer, bool, error) {
 	got, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(a.c.StreamToken))
 	if a.c.StreamToken != "" && subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
-		return Streamer{Online: a.c.Game.Online, Chatters: a.c.Chatters, Tip: a.c.Tip, GoingLive: a.c.GoingLive}, true
+		return Streamer{Online: a.c.Game.Online, Chatters: a.c.Chatters, Tip: a.c.Tip, GoingLive: a.c.GoingLive}, true, nil
 	}
 	if token == "" || a.c.Streamer == nil {
-		return Streamer{}, false
+		return Streamer{}, false, nil
 	}
 	return a.c.Streamer(ctx, token)
 }
@@ -90,7 +90,15 @@ func (a *API) streamer(w http.ResponseWriter, r *http.Request, limit func(*tools
 	var who Streamer
 	ok := strings.EqualFold(scheme, "Bearer")
 	if ok {
-		who, ok = a.whose(r.Context(), token)
+		var err error
+		if who, ok, err = a.whose(r.Context(), token); err != nil {
+			// Not a 401: tools take that as a bad token and give up.
+			if r.Context().Err() == nil {
+				a.log.Warn("can't tell whose stream token this is", "err", err)
+			}
+			writeErr(w, http.StatusServiceUnavailable, "can't check the stream token right now; try again in a moment")
+			return who, nil, false
+		}
 	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
