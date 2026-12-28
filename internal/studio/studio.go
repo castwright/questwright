@@ -331,6 +331,18 @@ func (h holdings) world(id string) (World, bool) {
 	return h.worlds[i], true
 }
 
+// ownWorld is the world of their own for a channel that plays in in: that one if
+// it's theirs, since linked accounts can have two. "" if they have none.
+func (h holdings) ownWorld(in string) string {
+	if _, ok := h.world(in); ok {
+		return in
+	}
+	if len(h.worlds) > 0 {
+		return h.worlds[0].ID
+	}
+	return ""
+}
+
 // in reports whether they have anything in a world.
 func (h holdings) in(world string) bool {
 	_, own := h.world(world)

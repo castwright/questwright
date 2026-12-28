@@ -288,8 +288,14 @@ func (s *Service) pickWorld(ctx context.Context, why purpose, h holdings, c Chan
 	if !why.Own {
 		return s.c.SharedWorld, "", nil
 	}
-	if len(h.worlds) > 0 {
-		return h.worlds[0].ID, "", nil
+	in := ""
+	for _, had := range h.channels {
+		if had.Adapter == c.Adapter && had.ID == c.ID {
+			in = had.World
+		}
+	}
+	if own := h.ownWorld(in); own != "" {
+		return own, "", nil
 	}
 	if s.room() <= 0 {
 		return "", "", full

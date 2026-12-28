@@ -178,7 +178,8 @@ works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
 
 - **Switching worlds:** connect again and pick the other one. Heroes don't move
   between worlds. They wait where they were, and a world of your own comes back
-  with its heroes if you do.
+  with its heroes if you do. If you linked two accounts that each had a world, you
+  have both: connecting a channel again keeps it in the one it's in.
 - **New channel name:** connect again.
 - **Leaving:** press **Take it out**. The game leaves your chat, and the access you
   gave is deleted here and cancelled with the platform. A world of your own goes

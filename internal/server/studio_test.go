@@ -1927,3 +1927,31 @@ func TestStudioLeavingKeepsANeededToken(t *testing.T) {
 		}
 	}
 }
+
+var ticked = regexp.MustCompile(`name="world" value="(\w+)" checked`)
+
+// Linking two streamers' accounts leaves one with two worlds. Connecting a channel
+// again, with the form as it comes, keeps it in the one it's in.
+func TestStudioConnectAgainKeepsBothWorlds(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	r.browser().signIn("youtube", tube+" AnnTube").mustConnect("youtube", tube+" AnnTube", "own", "")
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", "").signIn("youtube", tube+" AnnTube")
+	for _, c := range []struct{ platform, who, adapter, name, world string }{
+		{"twitch", "1 Ann", "tw", "ann", "ann"},
+		{"youtube", tube + " AnnTube", "yt", tube, "anntube"},
+	} {
+		_, form, _ := strings.Cut(ann.get("/studio").body, `name="platform" value="`+c.platform+`"`)
+		pick := ticked.FindStringSubmatch(form)
+		if pick == nil || pick[1] != "own" || !strings.Contains(form[:strings.Index(form, "</form>")], "<code>"+c.world+"</code>") {
+			t.Fatalf("%s: the form has %v ticked", c.platform, pick)
+		}
+		ann.mustConnect(c.platform, c.who, pick[1], "")
+		if in := r.worldOf(c.adapter, c.name); in != c.world {
+			t.Errorf("%s is in %q now; want %q", c.platform, in, c.world)
+		}
+	}
+	if r.World("ann") == nil || r.World("anntube") == nil {
+		t.Error("a world went")
+	}
+}
