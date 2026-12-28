@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +86,24 @@ func TestRunReturnsConnectError(t *testing.T) {
 	defer cancel()
 	if err := a.Run(ctx, nopHub{}); err == nil || !strings.Contains(err.Error(), addr) {
 		t.Fatalf("Run = %v; want a connect error naming %s", err, addr)
+	}
+}
+
+func TestWrap(t *testing.T) {
+	long := strings.TrimSpace(strings.Repeat("word ", 40)) // 199 bytes
+	for _, tc := range []struct {
+		name, text string
+		want       []string
+	}{
+		{"short", "hello", []string{"hello"}},
+		{"empty", "", []string{""}},
+		{"at a space", long, []string{long[:99], long[100:]}},
+		{"no spaces", strings.Repeat("x", 150), []string{strings.Repeat("x", 100), strings.Repeat("x", 50)}},
+		{"never inside a letter", strings.Repeat("é", 51) + "xé", []string{strings.Repeat("é", 50), "éxé"}},
+		{"cut off at three", strings.Repeat("x", 400), []string{strings.Repeat("x", 100), strings.Repeat("x", 100), strings.Repeat("x", 97) + "…"}},
+	} {
+		if got := wrap(tc.text, 100); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q; want %q", tc.name, got, tc.want)
+		}
 	}
 }

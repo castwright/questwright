@@ -416,3 +416,79 @@ func TestChannelZeroNeverReachesTheServer(t *testing.T) {
 		t.Fatalf("binding channel 0 = %v; sent %q", err, ircd.waitSent("JOIN", "0"))
 	}
 }
+
+func waitUntil(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never happened: %s", what)
+		}
+	}
+}
+
+// IRC takes bob[afk] and bob{afk} for the same nick. The game doesn't, so it has
+// to be told about the one it knows.
+func TestBracketedNickGoesOfflineToo(t *testing.T) {
+	defer irc.SetRejoin(time.Hour, time.Hour)()
+	for name, lose := range map[string]func(*fakeIRCd){
+		"dropped": func(f *fakeIRCd) { f.mu.Lock(); defer f.mu.Unlock(); _ = f.conn.Close() },
+		"kicked":  func(f *fakeIRCd) { f.send(":op!o@h KICK #idle questwright :out") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ircd, srv := startWorld(t, "classic")
+			g := srv.World("default").Game
+			for _, n := range []string{"alice", "bob[afk]"} {
+				ircd.send(":" + n + "!a@h JOIN #idle * :x")
+				ircd.send(":" + n + "!a@h PRIVMSG #idle :!rpg")
+			}
+			waitUntil(t, "both online", func() bool { return len(g.Online()) == 2 })
+			lose(ircd)
+			waitUntil(t, "both offline", func() bool { return len(g.Online()) == 0 })
+		})
+	}
+}
+
+// A reply that doesn't fit one line goes out as more of them.
+func TestLongReplyIsSent(t *testing.T) {
+	ircd, srv := startWorld(t, "classic")
+	for i := range 30 {
+		ircd.send(fmt.Sprintf(":idler_nr_%02d!a@h PRIVMSG #idle :!rpg", i))
+	}
+	waitUntil(t, "everyone online", func() bool { return len(srv.World("default").Game.Online()) == 30 })
+	ircd.waitSent("idler_nr_29")
+	ircd.forget()
+	ircd.send(":idler_nr_00!a@h PRIVMSG #idle :!rpg who")
+	waitUntil(t, "all thirty names", func() bool {
+		all := ircd.sent()
+		for i := range 30 {
+			if !strings.Contains(all, fmt.Sprintf("idler_nr_%02d", i)) {
+				return false
+			}
+		}
+		return true
+	})
+	for _, l := range strings.Split(ircd.sent(), "\n") {
+		if len(l) > 510 {
+			t.Errorf("a line of %d bytes", len(l))
+		}
+	}
+}
+
+// Kicked again during the cooldown, it waits that out and comes back.
+func TestKickedTwiceStillComesBack(t *testing.T) {
+	const cooldown = time.Second
+	defer irc.SetRejoin(10*time.Millisecond, cooldown)()
+	ircd, _ := startWorld(t, "classic")
+	kick := func() time.Duration {
+		ircd.forget()
+		start := time.Now()
+		ircd.send(":op!o@h KICK #idle questwright :out")
+		ircd.waitSent("JOIN", "#idle")
+		return time.Since(start)
+	}
+	kick()
+	time.Sleep(50 * time.Millisecond) // for the join to be confirmed
+	if took := kick(); took < cooldown/2 {
+		t.Errorf("back %v after the second kick; want it to wait out the cooldown", took)
+	}
+}
