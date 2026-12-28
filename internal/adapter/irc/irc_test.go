@@ -26,11 +26,13 @@ type fakeIRCd struct {
 	t  *testing.T
 	ln net.Listener
 
-	mu    sync.Mutex
-	conn  net.Conn
-	nick  string
-	lines []string
-	conns int
+	mu     sync.Mutex
+	conn   net.Conn
+	nick   string
+	lines  []string
+	conns  int
+	names  string // who NAMES says is in a channel, besides the client
+	banned bool   // JOIN is refused
 
 	adapter adapter.Adapter // the client, once startWorld has built it
 }
@@ -90,9 +92,22 @@ func (f *fakeIRCd) serve(c net.Conn) {
 			f.mu.Lock()
 			f.nick = fields[1]
 			f.mu.Unlock()
+		case "NAMES":
+			f.mu.Lock()
+			n, names := f.nick, f.names
+			f.mu.Unlock()
+			f.send(fmt.Sprintf(":srv 353 %s = %s :@%s %s", n, fields[1], n, names))
+			f.send(fmt.Sprintf(":srv 366 %s %s :End of NAMES", n, fields[1]))
 		case "JOIN":
 			ch := fields[1]
 			n := f.currentNick()
+			f.mu.Lock()
+			banned := f.banned
+			f.mu.Unlock()
+			if banned {
+				f.send(fmt.Sprintf(":srv 474 %s %s :Cannot join channel (+b)", n, ch))
+				continue
+			}
 			f.send(fmt.Sprintf(":%s!qw@host JOIN %s * :questwright", n, ch))
 			f.send(fmt.Sprintf(":srv 353 %s = %s :@%s", n, ch, n))
 			f.send(fmt.Sprintf(":srv 366 %s %s :End of NAMES", n, ch))
@@ -490,6 +505,76 @@ func TestKickedTwiceStillComesBack(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // for the join to be confirmed
 	if took := kick(); took < cooldown/2 {
 		t.Errorf("back %v after the second kick; want it to wait out the cooldown", took)
+	}
+}
+
+// Someone it never heard join is found at the next look, without a word.
+func TestMissedLurkerIsFound(t *testing.T) {
+	t.Cleanup(irc.SetRecheck(20 * time.Millisecond))
+	ircd, srv := startWorld(t, "classic")
+	g := srv.World("default").Game
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	waitUntil(t, "alice online", func() bool { return g.IsOnline("testnet|alice") })
+	ircd.send(":alice!a@h PART #idle")
+	waitUntil(t, "alice offline", func() bool { return !g.IsOnline("testnet|alice") })
+	ircd.mu.Lock()
+	ircd.names = "+alice"
+	ircd.mu.Unlock()
+	waitUntil(t, "alice online again", func() bool { return g.IsOnline("testnet|alice") })
+}
+
+// Kicked and banned, it's back once the ban is lifted.
+func TestBannedComesBackLater(t *testing.T) {
+	t.Cleanup(irc.SetRejoin(time.Millisecond, time.Millisecond))
+	t.Cleanup(irc.SetRecheck(20 * time.Millisecond))
+	ircd, _ := startWorld(t, "classic")
+	ircd.mu.Lock()
+	ircd.banned = true
+	ircd.mu.Unlock()
+	ircd.forget()
+	ircd.send(":op!o@h KICK #idle questwright :out")
+	waitUntil(t, "a few tries", func() bool { return strings.Count(ircd.sent(), "JOIN #idle") > 2 })
+	ircd.mu.Lock()
+	ircd.banned = false
+	ircd.mu.Unlock()
+	ircd.forget()
+	ircd.waitSent("NAMES #idle") // which it only asks from inside
+}
+
+// NAMES gives bare nicks. Whoever came online with an account, or has changed
+// nick since, keeps the hero they came with, even if the nick has one too.
+func TestLookingAgainKeepsTheHero(t *testing.T) {
+	t.Cleanup(irc.SetRecheck(20 * time.Millisecond))
+	for name, c := range map[string]struct {
+		arrive []string
+		hero   string
+	}{
+		"account": {[]string{":bob!b@h JOIN #idle acc :x", "@account=acc :bob!b@h PRIVMSG #idle :!rpg"}, "testnet|acc"},
+		"renamed": {[]string{":alice!a@h JOIN #idle * :x", ":alice!a@h PRIVMSG #idle :!rpg", ":alice!a@h NICK bob"}, "testnet|alice"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ircd, srv := startWorld(t, "classic")
+			g := srv.World("default").Game
+			ircd.send(":bob!b@h PRIVMSG #idle :!rpg")
+			waitUntil(t, "the nick's own hero", func() bool { return g.IsOnline("testnet|bob") })
+			ircd.send(":bob!b@h PART #idle")
+			waitUntil(t, "nobody online", func() bool { return len(g.Online()) == 0 })
+			for _, l := range c.arrive {
+				ircd.send(l)
+			}
+			waitUntil(t, "the hero online", func() bool { return g.IsOnline(c.hero) })
+			if name == "renamed" {
+				waitUntil(t, "the new nick", func() bool { return strings.Contains(whoSays(ircd), "bob") })
+			}
+			ircd.mu.Lock()
+			ircd.names = "bob"
+			ircd.mu.Unlock()
+			ircd.forget()
+			waitUntil(t, "a few looks", func() bool { return strings.Count(ircd.sent(), "NAMES") > 3 })
+			if got := g.Online(); len(got) != 1 || got[0] != c.hero {
+				t.Errorf("online = %v, want only %s", got, c.hero)
+			}
+		})
 	}
 }
 

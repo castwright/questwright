@@ -8,3 +8,11 @@ func SetRejoin(delay, cooldown time.Duration) (restore func()) {
 	rejoinDelay, rejoinCooldown = delay, cooldown
 	return func() { rejoinDelay, rejoinCooldown = d, c }
 }
+
+// SetRecheck changes how often channels are looked at again, and returns what
+// puts it back.
+func SetRecheck(every time.Duration) (restore func()) {
+	e, g := recheckEvery, recheckGap
+	recheckEvery, recheckGap = every, every
+	return func() { recheckEvery, recheckGap = e, g }
+}

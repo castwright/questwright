@@ -581,7 +581,9 @@ adapters:
 | `rate` | `{burst: 4, per_second: 0.5}` | outbound pacing |
 
 It joins every channel bound to it and rejoins a bound channel after a kick (at
-most every 20 seconds). A reply too long for one line goes out as two or three. Channel membership is presence: JOIN and NAMES put an
+most every 20 seconds). A reply too long for one line goes out as two or three.
+Every five minutes it looks at each channel again: who's there, or if the server
+refused it, whether it's welcome now. Channel membership is presence: JOIN and NAMES put an
 enrolled player online; PART, QUIT, KICK and NICK go through the world's
 ruleset, so in `classic` they cost time and in `stream` they're free. If the
 connection drops, everyone goes offline without a penalty until NAMES re-seeds
