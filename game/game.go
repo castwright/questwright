@@ -72,8 +72,9 @@ type Manager struct {
 
 	loadErr error // why New couldn't read the saved world, nil when it could
 
-	authz  func(chat.Message) bool // is the sender a bot admin? (nil = no admin verbs)
-	paused atomic.Bool             // when set, Tick freezes the whole game
+	authz    func(chat.Message) bool // is the sender a bot admin? (nil = no admin verbs)
+	paused   atomic.Bool             // when set, Tick freezes the whole game
+	pausedAt atomic.Int64            // when that was, in unix seconds; 0 when it isn't
 
 	mu     sync.Mutex
 	online map[string]player // SharedNicks.Key, or webEntry -> online player
@@ -83,8 +84,9 @@ type Manager struct {
 	questSave sync.Mutex
 	quest     *quest // the active quest, nil when none
 
-	bmu  sync.Mutex
-	boss *worldBoss // the active world-boss raid, nil when none
+	bossSave sync.Mutex // held while the boss is written to the store, as questSave is
+	bmu      sync.Mutex
+	boss     *worldBoss // the active world-boss raid, nil when none
 
 	emu    sync.Mutex
 	wevent *worldEvent // the active realm-wide world event, nil when none
@@ -602,11 +604,13 @@ func (m *Manager) info() string {
 // questStatus describes the active quest, or says there isn't one.
 func (m *Manager) questStatus() string {
 	m.qmu.Lock()
-	q := m.quest
-	m.qmu.Unlock()
-	if q == nil {
+	if m.quest == nil {
+		m.qmu.Unlock()
 		return "no quest underway. keep idling — the gods call the worthy when they please."
 	}
+	now := *m.quest // a tick may change it while we describe it; its party never does
+	m.qmu.Unlock()
+	q := &now
 	_, risk := m.rules.QuestRisk(q.Kind)
 	if q.Kind == "hunt" {
 		left := q.Deadline - m.now().Unix()
@@ -690,9 +694,13 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 	ctx := context.Background()
 	switch strings.ToLower(fields[1]) {
 	case "pause":
+		m.pausedAt.CompareAndSwap(0, m.now().Unix())
 		m.paused.Store(true)
 		m.out.Say(msg.Network, msg.Channel, "⏸ the realm freezes — idling is suspended.")
 	case "resume":
+		if at := m.pausedAt.Swap(0); at != 0 && m.rules.Name() == "stream" {
+			m.putOff(ctx, m.now().Unix()-at)
+		}
 		m.paused.Store(false)
 		m.out.Say(msg.Network, msg.Channel, "▶ the realm stirs back to life. idle on.")
 	case "push":
@@ -744,7 +752,9 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 			m.out.Say(msg.Network, msg.Channel, "a world boss already stalks the realm.")
 			return
 		}
-		m.spawnRaidBoss(ctx, msg.Network, msg.Channel, 0, m.answer)
+		if !m.spawnRaidBoss(ctx, msg.Network, msg.Channel, 0, m.answer) {
+			m.out.Say(msg.Network, msg.Channel, "no boss will rise for an empty realm. try again when someone's online.")
+		}
 
 	case "reset":
 		// !rpg reset <name>  — wipe one character.
@@ -806,6 +816,64 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 	}
 }
 
+// putOff moves everything that's on a clock back by secs, the length of a pause.
+func (m *Manager) putOff(ctx context.Context, secs int64) {
+	m.bmu.Lock()
+	boss := m.boss != nil
+	if boss {
+		m.boss.Deadline += secs
+	}
+	m.bmu.Unlock()
+	if boss {
+		m.saveBoss(ctx)
+	}
+
+	m.qmu.Lock()
+	if m.quest != nil {
+		m.quest.Deadline += secs
+	}
+	m.qmu.Unlock()
+	m.saveQuest(ctx)
+
+	m.gmu.Lock()
+	raids := false
+	for _, g := range m.book().Guilds {
+		if g.Raid != nil {
+			g.Raid.Deadline += secs
+			raids = true
+		}
+	}
+	m.gmu.Unlock()
+	if raids {
+		m.saveGuilds(ctx)
+	}
+
+	// These two are read without their locks once somebody has them, so they're
+	// replaced, not changed.
+	m.emu.Lock()
+	var ev *worldEvent
+	if m.wevent != nil {
+		later := *m.wevent
+		later.Deadline += secs
+		ev, m.wevent = &later, &later
+	}
+	m.emu.Unlock()
+	if ev != nil {
+		m.saveWorldEvent(ctx, ev)
+	}
+	m.wmu.Lock()
+	var sky *weatherState
+	if m.weather != nil {
+		later := *m.weather
+		later.Deadline += secs
+		sky, m.weather = &later, &later
+	}
+	m.wmu.Unlock()
+	if sky != nil {
+		m.saveWeather(ctx, sky)
+	}
+}
+
 // setLevel puts a hero at the start of a level.
 func (m *Manager) setLevel(ctx context.Context, key string, level int64) {
 	m.smu.Lock()
@@ -813,7 +881,7 @@ func (m *Manager) setLevel(ctx context.Context, key string, level int64) {
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
 	_, _ = m.store.ZIncr(ctx, boardKey(), key, level-sheet["level"]) // keep the board in sync
 	_ = m.store.HSet(ctx, sheetKey(key), "level", level)
-	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlFor(level))
+	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlForReb(level, sheet["reb"]))
 	if level < sheet["level"] {
 		m.freshen(ctx, key)
 	}
@@ -950,6 +1018,7 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	was := m.online
 	m.online = map[string]player{}
 	m.mu.Unlock()
+	m.pausedAt.Store(0)
 	m.paused.Store(false)
 	gone := map[string]bool{}
 	for _, p := range was { // a hero can be here in more than one chat

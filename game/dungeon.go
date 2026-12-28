@@ -109,10 +109,11 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 			lord.DmgDie += max(lvl-toughest, 0) * 3 / 2
 		}
 		m.drama(p.network, p.channel, "🕯 %s reaches the final chamber of %s — %s awaits!", p, name, lord.Name)
-		m.resolveFight(ctx, p, sheet, class, lord)
+		result := m.resolveFight(ctx, p, sheet, class, lord)
 		after, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 		room := Delve{Dungeon: name, Room: RoomLord, Foe: lord.Name, End: DelveLost}
-		if !isDowned(after, class) {
+		fled := result == FightFled && m.rules.Name() == "stream" // classic pays whoever's still standing
+		if !isDowned(after, class) && !fled {
 			plunder := m.harvestGold(200 + lvl*12)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", plunder)
 			m.bumpStat("gold", plunder)
@@ -121,6 +122,9 @@ func (m *Manager) dungeonTick(ctx context.Context, p player) {
 			m.bumpStat("delves", 1)
 			m.awardFeat(ctx, p, 1<<8) // Delver
 			room.Gold, room.End = plunder, DelveCleared
+		}
+		if fled {
+			m.drama(p.network, p.channel, "🏃 %s runs for daylight, and %s keeps its hoard.", p, name)
 		}
 		m.delved(p.key, class, after, room)
 		m.exitDungeon(ctx, p.key)

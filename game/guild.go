@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/store"
@@ -322,7 +323,7 @@ func (m *Manager) guildCreate(ctx context.Context, nick, key, name string) strin
 	if name == "" {
 		return "name your guild: !rpg guild create <name>"
 	}
-	if len(name) > guildNameMax {
+	if utf8.RuneCountInString(name) > guildNameMax {
 		return fmt.Sprintf("that name is too long — %d characters at most.", guildNameMax)
 	}
 	m.smu.Lock()

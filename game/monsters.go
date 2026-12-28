@@ -198,8 +198,9 @@ func (m *Manager) fightMonster(ctx context.Context, p player) {
 	m.resolveFight(ctx, p, sheet, class, mon)
 }
 
-// resolveFight runs the round-by-round combat and applies the outcome.
-func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]int64, class string, mon monster) {
+// resolveFight runs the round-by-round combat, applies the outcome and returns it:
+// FightWon, FightLost or FightFled.
+func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]int64, class string, mon monster) string {
 	startHP := curHP(sheet, class)
 	pHP := startHP
 	pAC := 10 + abilityMod(sheet["dex"])
@@ -357,7 +358,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			m.bumpStat("kills", 1)
 			m.bumpStat("bosses", 1)
 			m.bumpStat("gold", gold)
-			return
+			return fight.Result
 		}
 		reward := m.pctOfTTL(ctx, p.key, 8, 14)
 		fight.Gold, fight.Closer = gold, reward
@@ -374,13 +375,14 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		m.questKillCredit(ctx, p.key)
 		m.bumpStat("kills", 1)
 		m.bumpStat("gold", gold)
-		return
+		return fight.Result
 	}
 
 	if pHP <= 0 {
 		m.drama(p.network, p.channel,
 			"💀 %s was felled by %s and left for dead — they must recover before pressing on.", p, mon.Name)
-		return
+		return fight.Result
 	}
 	m.aside(p.network, p.channel, "🩸 %s fled %s, bloodied but alive.", p, mon.Name)
+	return fight.Result
 }

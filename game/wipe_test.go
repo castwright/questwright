@@ -90,7 +90,7 @@ func playedWorld(t *testing.T) (*Manager, *miniredis.Miniredis, store.Store) {
 	m.Retire(goneKey)
 	m.startTimeQuest(ctx, m.snapshot())
 	m.spawnWorldBoss(ctx, "tw", "#c")
-	m.saveBoss(ctx, m.boss)
+	m.saveBoss(ctx)
 	m.saveWorldEvent(ctx, &worldEvent{Name: "Blood Moon"})
 	m.saveWeather(ctx, &weatherState{})
 	m.record("something happened")

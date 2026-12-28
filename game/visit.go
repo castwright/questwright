@@ -12,7 +12,7 @@ const (
 // How a delve ended.
 const (
 	DelveCleared = "cleared"
-	DelveLost    = "lost" // felled, and dragged out
+	DelveLost    = "lost" // felled and dragged out, or ran from its lord
 )
 
 // Delve is one room of a dungeon, told once it's settled. A room with a foe in it

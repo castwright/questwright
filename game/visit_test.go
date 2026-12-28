@@ -74,7 +74,7 @@ func TestDelveRooms(t *testing.T) {
 				t.Errorf("room %d is in %s with %d left; want %s with %d", i, r.Dungeon, r.Left, in, left)
 			}
 			if (r.Room == RoomLord) != (left == 0) || (r.Room == RoomChest && r.Gold <= 0) || (r.Room == RoomTrap) != (r.Damage > 0) ||
-				(r.Room == RoomFoe || r.Room == RoomLord) != (r.Foe != "") || (r.End == DelveCleared) != (r.Room == RoomLord && r.Gold > 0) || (r.End == DelveLost) != (r.HP == 0) {
+				(r.Room == RoomFoe || r.Room == RoomLord) != (r.Foe != "") || (r.End == DelveCleared) != (r.Room == RoomLord && r.Gold > 0) || (r.HP == 0 && r.End != DelveLost) || (r.End == DelveLost && r.HP > 0 && r.Room != RoomLord) {
 				t.Errorf("room %d doesn't add up: %+v", i, r)
 			}
 		}

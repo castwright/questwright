@@ -55,7 +55,8 @@ func TestPublishHook(t *testing.T) {
 	if log.count(EventHero, "net|alice") != 1 {
 		t.Fatalf("want one hero event per online hero per tick, got %d", log.count(EventHero, "net|alice"))
 	}
-	m.saveBoss(context.Background(), &worldBoss{Name: "x"})
+	m.boss = &worldBoss{Name: "x"}
+	m.saveBoss(context.Background())
 	m.clearBoss(context.Background())
 	if !log.has(EventBoss, "") {
 		t.Fatal("no boss event")

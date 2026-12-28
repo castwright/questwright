@@ -126,12 +126,13 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 	type active struct {
 		guild *guild
 		raid  *guildRaid
+		late  bool
 	}
 	var running []active
 	m.gmu.Lock()
 	for _, g := range m.book().Guilds {
 		if g.Raid != nil {
-			running = append(running, active{g, g.Raid})
+			running = append(running, active{g, g.Raid, m.now().Unix() >= g.Raid.Deadline})
 		}
 	}
 	m.gmu.Unlock()
@@ -143,7 +144,7 @@ func (m *Manager) guildRaidTick(ctx context.Context) {
 
 	for _, a := range running {
 		r := a.raid
-		if m.now().Unix() >= r.Deadline {
+		if a.late {
 			m.drama(r.Network, r.Channel,
 				"🌑 %s departs unbroken — %s's vault bought only a story.", r.Name, a.guild.Name)
 			m.gmu.Lock()
