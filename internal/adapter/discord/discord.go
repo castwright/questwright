@@ -68,6 +68,7 @@ func dial(token string) (session, error) {
 	dg.Identify.Intents = discordgo.IntentGuildMessages |
 		discordgo.IntentDirectMessages |
 		discordgo.IntentMessageContent
+	dg.SyncEvents = true // else each message gets a goroutine, and two can swap places
 	return gateway{dg}, nil
 }
 
