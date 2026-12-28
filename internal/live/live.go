@@ -83,8 +83,9 @@ type Config struct {
 	GoingLive func() int
 	// Streamer says whose tools a token is for, in a world where each streamer
 	// has their own. StreamToken, Chatters and Tip are for the world's one token;
-	// this is beside them, and nil when there's only that.
-	Streamer func(ctx context.Context, token string) (Streamer, bool)
+	// this is beside them, and nil when there's only that. An error means it can't
+	// tell right now.
+	Streamer func(ctx context.Context, token string) (Streamer, bool, error)
 	Now      func() time.Time // for rate limits; nil is time.Now
 
 	MaxPerSession int           // SSE streams per signed-in session
@@ -531,8 +532,26 @@ func (a *API) meView(r *http.Request, account string) meView {
 	return out
 }
 
+// noHero looks again at a hero that couldn't be read. It's nil if there really
+// isn't one, and an error if the store just didn't answer.
+func (a *API) noHero(ctx context.Context, key string) error {
+	_, has, err := game.ReadHeroLevel(ctx, a.c.Store, key)
+	if has {
+		return errors.New("the hero's there, but couldn't be read a moment ago")
+	}
+	return err
+}
+
 func (a *API) writeMe(w http.ResponseWriter, r *http.Request, account string) {
-	writeJSON(w, http.StatusOK, a.meView(r, account))
+	view := a.meView(r, account)
+	if view.Hero == nil {
+		// Worth being sure of: the page tells you to make one.
+		if err := a.noHero(r.Context(), account); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, "can't read your hero right now; try again in a moment")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 // enlist makes the viewer's hero and answers like /api/me. Doing it twice is
@@ -663,11 +682,16 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 	for _, k := range a.c.Game.Online() {
 		out.Online = append(out.Online, a.online(ctx, k, true))
 	}
-	out.Boss, _ = game.ReadWorldBoss(ctx, a.c.Store)
-	out.Quest, _ = game.ReadQuest(ctx, a.c.Store)
-	out.Feed, _ = game.ReadFeed(ctx, a.c.Store, 30)
-	out.Weather, _ = game.ReadWeather(ctx, a.c.Store)
-	out.Event, _ = game.ReadWorldEvent(ctx, a.c.Store, time.Now().Unix())
+	var errs [5]error
+	out.Boss, errs[0] = game.ReadWorldBoss(ctx, a.c.Store)
+	out.Quest, errs[1] = game.ReadQuest(ctx, a.c.Store)
+	out.Feed, errs[2] = game.ReadFeed(ctx, a.c.Store, 30)
+	out.Weather, errs[3] = game.ReadWeather(ctx, a.c.Store)
+	out.Event, errs[4] = game.ReadWorldEvent(ctx, a.c.Store, time.Now().Unix())
+	if errors.Join(errs[:]...) != nil { // all or nothing: the page asks again
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
 	out.Season = a.c.Game.Season()
 	if a.c.Stream != nil {
 		info := a.c.Stream()

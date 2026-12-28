@@ -11,13 +11,14 @@ the stream, which need a signed-in session (the `qw_session` cookie from
 [`tips`](#tips), which need the world's stream token. With no `login:` configured, nobody is signed in:
 `me` is always 401 and streams carry public events only. Where there is one and the
 server can't check it just then, anything that needs to know who you are answers
-503: try again, you may still be signed in.
+503: try again, you may still be signed in. The same goes for the stream token: 401
+means it's no good, 503 that the server can't tell yet.
 
 ## Snapshots
 
 | Route | What |
 |---|---|
-| `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet). 401 signed out. |
+| `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet). 401 signed out, 503 if the server can't tell just then. |
 | `GET /api/hero/<key>` | One hero's sheet, by the `key` the other routes give. 404 if there's no such hero. |
 | `GET /api/boards` | The top 25 heroes by level. |
 | `GET /api/help` | The command reference `!rpg help` lists, in groups, plus classes, races, alignments, companions and item affixes. `admin` is the admin commands, left out in a world with no admins. |

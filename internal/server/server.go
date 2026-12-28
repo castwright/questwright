@@ -262,7 +262,7 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		NoAdmins:  len(wc.Admins) == 0,
 	}
 	if !fixed {
-		lc.Streamer = func(ctx context.Context, token string) (live.Streamer, bool) { return s.streamer(ctx, w, token) }
+		lc.Streamer = func(ctx context.Context, token string) (live.Streamer, bool, error) { return s.streamer(ctx, w, token) }
 	}
 	if w.watch != nil {
 		lc.Enlist = w.enlist

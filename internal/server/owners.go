@@ -66,25 +66,25 @@ func (s *Server) Holder(ctx context.Context, ident string) (string, error) {
 	return acct, nil
 }
 
-// lookUpOwner brings what b remembers up to date and returns it, or "" if there's
-// no telling right now.
-func (s *Server) lookUpOwner(ctx context.Context, b *binding) string {
+// lookUpOwner brings what b remembers up to date and returns it. It's an error if
+// there's no telling right now.
+func (s *Server) lookUpOwner(ctx context.Context, b *binding) (string, error) {
 	if ident := b.ident(); ident != "" {
 		now, err := s.Holder(ctx, ident)
 		if err != nil {
-			return ""
+			return "", err
 		}
 		if now != b.ownedBy() {
 			b.owner.Store(&now)
 		}
 	}
-	return b.ownedBy()
+	return b.ownedBy(), nil
 }
 
 // RefreshOwners looks up every channel's owner again.
 func (s *Server) RefreshOwners(ctx context.Context) {
 	for _, b := range s.topo.Load().bindings {
-		s.lookUpOwner(ctx, b)
+		_, _ = s.lookUpOwner(ctx, b) // next time, then
 	}
 }
 
@@ -158,7 +158,7 @@ func (s *Server) DeleteStreamToken(ctx context.Context, world, acct string) erro
 func (s *Server) HasStreamToken(ctx context.Context, world, acct string) (made time.Time, ok bool) {
 	if w := s.World(world); w != nil {
 		for _, t := range w.streamTokens() {
-			if s.tokenFor(ctx, t) == acct {
+			if now, _ := s.tokenFor(ctx, t); now == acct {
 				return t.Made, true
 			}
 		}
@@ -166,18 +166,22 @@ func (s *Server) HasStreamToken(ctx context.Context, world, acct string) (made t
 	return time.Time{}, false
 }
 
-// tokenFor is the account a token works for, or "" if it doesn't any more.
-func (s *Server) tokenFor(ctx context.Context, t StreamToken) string {
+// tokenFor is the account a token works for, or "" if it doesn't any more. It's
+// an error if there's no telling right now.
+func (s *Server) tokenFor(ctx context.Context, t StreamToken) (string, error) {
 	if _, gone := s.revoked.Load(t.Hash); gone {
-		return ""
+		return "", nil
 	}
-	acct := s.people.Current(ctx, t.Account)
+	acct, err := s.people.CheckCurrent(ctx, t.Account)
+	if err != nil {
+		return "", err
+	}
 	for _, id := range t.On {
-		if now, ok := s.people.SessionAccount(ctx, "", id); !ok || now != acct {
-			return ""
+		if now, ok, err := s.people.CheckSession(ctx, "", id); err != nil || !ok || now != acct {
+			return "", err
 		}
 	}
-	return acct
+	return acct, nil
 }
 
 // revokeTokens stops acct's tokens in every world, at once. Taking them out of
@@ -250,31 +254,44 @@ func (s *Server) changeTokens(ctx context.Context, world string, change func([]S
 
 // streamer is what a token's tools may see and do in w: everything, in a world
 // of the streamer's own, and otherwise their own channels, the viewers in them
-// and nothing about anyone else.
-func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Streamer, bool) {
+// and nothing about anyone else. It's an error if there's no telling right now
+// whose token it is.
+func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Streamer, bool, error) {
 	hash, acct := hashToken(token), ""
 	for _, t := range w.streamTokens() {
 		if subtle.ConstantTimeCompare([]byte(t.Hash), []byte(hash)) == 1 {
-			acct = s.tokenFor(ctx, t)
+			var err error
+			if acct, err = s.tokenFor(ctx, t); err != nil {
+				return live.Streamer{}, false, err
+			}
 		}
 	}
 	if acct == "" {
-		return live.Streamer{}, false
+		return live.Streamer{}, false, nil
 	}
-	if founder, _ := s.Holder(ctx, w.founder); founder == acct {
+	if founder, err := s.Holder(ctx, w.founder); err != nil {
+		return live.Streamer{}, false, err
+	} else if founder == acct {
 		return live.Streamer{Key: acct, Online: w.Game.Online, Chatters: w.chatters, Tip: w.tip,
-			GoingLive: func() int { return s.goingLive(w.channels()) }}, true
+			GoingLive: func() int { return s.goingLive(w.channels()) }}, true, nil
 	}
 	var mine []worldChannel
 	for _, c := range w.channels() {
 		// Look up the ones we think are theirs. That's also what stops the game
 		// counting one that isn't any more as part of their stream.
-		if c.b.ownedBy() == acct && s.lookUpOwner(ctx, c.b) == acct {
+		if c.b.ownedBy() != acct {
+			continue
+		}
+		now, err := s.lookUpOwner(ctx, c.b)
+		if err != nil {
+			return live.Streamer{}, false, err
+		}
+		if now == acct {
 			mine = append(mine, c)
 		}
 	}
 	if len(mine) == 0 {
-		return live.Streamer{}, false
+		return live.Streamer{}, false, nil
 	}
 	among := func(network, channel string) bool {
 		key := bindingKey(network, channel)
@@ -292,5 +309,5 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 		Tip:      func(cents int64) bool { return w.tipAmong(mine, viewers(), cents) },
 
 		GoingLive: func() int { return s.goingLive(mine) },
-	}, true
+	}, true, nil
 }

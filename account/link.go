@@ -104,6 +104,11 @@ func (m *Manager) Current(ctx context.Context, acct string) string {
 	return acct
 }
 
+// CheckCurrent is Current for callers who need to know when it couldn't tell.
+func (m *Manager) CheckCurrent(ctx context.Context, acct string) (string, error) {
+	return m.current(ctx, acct)
+}
+
 // current is Current, with the error when it couldn't follow a merge. The
 // account is as far as it got.
 func (m *Manager) current(ctx context.Context, acct string) (string, error) {

@@ -72,13 +72,13 @@ func (a *API) toolsOf(key string) *tools {
 }
 
 // whose finds the streamer a token is for.
-func (a *API) whose(ctx context.Context, token string) (Streamer, bool) {
+func (a *API) whose(ctx context.Context, token string) (Streamer, bool, error) {
 	got, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(a.c.StreamToken))
 	if a.c.StreamToken != "" && subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
-		return Streamer{Online: a.c.Game.Online, Chatters: a.c.Chatters, Tip: a.c.Tip, GoingLive: a.c.GoingLive}, true
+		return Streamer{Online: a.c.Game.Online, Chatters: a.c.Chatters, Tip: a.c.Tip, GoingLive: a.c.GoingLive}, true, nil
 	}
 	if token == "" || a.c.Streamer == nil {
-		return Streamer{}, false
+		return Streamer{}, false, nil
 	}
 	return a.c.Streamer(ctx, token)
 }
@@ -90,7 +90,15 @@ func (a *API) streamer(w http.ResponseWriter, r *http.Request, limit func(*tools
 	var who Streamer
 	ok := strings.EqualFold(scheme, "Bearer")
 	if ok {
-		who, ok = a.whose(r.Context(), token)
+		var err error
+		if who, ok, err = a.whose(r.Context(), token); err != nil {
+			// Not a 401: tools take that as a bad token and give up.
+			if r.Context().Err() == nil {
+				a.log.Warn("can't tell whose stream token this is", "err", err)
+			}
+			writeErr(w, http.StatusServiceUnavailable, "can't check the stream token right now; try again in a moment")
+			return who, nil, false
+		}
 	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -114,7 +122,16 @@ func (a *API) overlay(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, err := json.Marshal(overlayView{Heroes: a.overlayHeroes(r.Context(), who)})
+	heroes, err := a.overlayHeroes(r.Context(), who)
+	if err != nil {
+		// Not a shorter list: the overlay would walk everyone off the stream.
+		if r.Context().Err() == nil {
+			a.log.Warn("can't read the heroes for the overlay", "err", err)
+		}
+		writeErr(w, http.StatusServiceUnavailable, "can't read the heroes right now; try again in a moment")
+		return
+	}
+	body, err := json.Marshal(overlayView{Heroes: heroes})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "can't list heroes")
 		return
@@ -131,7 +148,7 @@ func (a *API) overlay(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-func (a *API) overlayHeroes(ctx context.Context, who Streamer) []OverlayHero {
+func (a *API) overlayHeroes(ctx context.Context, who Streamer) ([]OverlayHero, error) {
 	type entry struct {
 		key string
 		game.Brief
@@ -140,6 +157,8 @@ func (a *API) overlayHeroes(ctx context.Context, who Streamer) []OverlayHero {
 	for _, key := range who.Online() {
 		if b, ok := game.ReadBrief(ctx, a.c.Store, key); ok {
 			online = append(online, entry{key, b})
+		} else if err := a.noHero(ctx, key); err != nil {
+			return nil, err
 		}
 	}
 	// Online is sorted by key, so ties keep the same order between polls.
@@ -161,5 +180,5 @@ func (a *API) overlayHeroes(ctx context.Context, who Streamer) []OverlayHero {
 		}
 		out = append(out, h)
 	}
-	return out
+	return out, nil
 }
