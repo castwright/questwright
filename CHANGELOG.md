@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.6](https://github.com/castwright/questwright/compare/v0.50.5...v0.50.6) (2026-12-28)
+
+
+### Bug Fixes
+
+* **game:** keep bosses, quests, pauses and dungeons honest ([bc20f52](https://github.com/castwright/questwright/commit/bc20f52713cea47a926a394e468ee848a12dd763))
+* **game:** pay the small bonuses for playing together ([8a286c9](https://github.com/castwright/questwright/commit/8a286c9f6ae1eb9f9a1b8cc664e3b005d4058183))
+
 ## [0.50.5](https://github.com/castwright/questwright/compare/v0.50.4...v0.50.5) (2026-12-28)
 
 
