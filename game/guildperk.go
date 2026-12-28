@@ -61,6 +61,9 @@ func (m *Manager) guildFortune(key string, gold int64) int64 {
 	if lvl == 0 {
 		return gold
 	}
+	if m.rules.Name() == "stream" {
+		return m.fairly(gold*(100+lvl*5), 100)
+	}
 	return gold * (100 + lvl*5) / 100
 }
 

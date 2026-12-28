@@ -1171,7 +1171,7 @@ func (m *Manager) Tick() {
 	m.worldBossTick(context.Background())  // advance an active raid
 	m.maybeWorldBoss(context.Background()) // or rarely raise one
 	roster := m.snapshot()
-	step = step * fellowshipPct(len(roster)) / 100 // idling together speeds everyone up
+	fellows := fellowshipPct(len(roster)) // idling together speeds everyone up
 	for _, p := range roster {
 		ctx := context.Background()
 		if m.inDungeon(ctx, p.key) {
@@ -1185,7 +1185,7 @@ func (m *Manager) Tick() {
 		if m.tickHP(ctx, p.key) {
 			continue // downed and recovering — no progress this tick
 		}
-		pstep := step * (m.guildPct(p.key, roster) + m.guildSwiftness(p.key)) / 100 // guildmates + vault perks
+		pstep := m.speedUp(step, fellows, m.guildPct(p.key, roster)+m.guildSwiftness(p.key)) // guildmates + vault perks
 		lvl, ok := m.advance(ctx, p.key, pstep)
 		if !ok {
 			continue
@@ -1199,6 +1199,24 @@ func (m *Manager) Tick() {
 		m.publish(Event{Kind: EventHero, Hero: p.key})
 	}
 	m.publish(Event{Kind: EventMoves})
+}
+
+// speedUp is a tick's seconds with both bonuses, each a percentage with 100 for none.
+func (m *Manager) speedUp(step, fellows, guild int64) int64 {
+	if m.rules.Name() != "stream" {
+		return step * fellows / 100 * guild / 100
+	}
+	return m.fairly(step*fellows*guild, 100*100)
+}
+
+// fairly is n/d, rounded up as often as the remainder says: 10.5 is 10 half the time
+// and 11 the rest. Rounding down would lose a small bonus on a small number for good.
+func (m *Manager) fairly(n, d int64) int64 {
+	whole, rest := n/d, n%d
+	if rest > 0 && int64(m.roll(int(d))) < rest {
+		whole++
+	}
+	return whole
 }
 
 // advance takes secs off a hero's time to level. When that runs out they gain a
