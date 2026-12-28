@@ -20,7 +20,6 @@
 package studio
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -100,7 +99,10 @@ type Network interface {
 	// channel: a bot's, or for playing there. It's an error if it can't tell.
 	UsesYouTube(ctx context.Context, channelID string) (bool, error)
 
-	NewStreamToken(ctx context.Context, world, acct string) (string, error) // ErrNobody if there's nobody on acct
+	// NewStreamToken replaces acct's token in a world. It's ErrNobody if there's nobody
+	// on acct. still is asked once it has noted who is, before anything changes: if
+	// whoever wants the token leaves after that, it stops working.
+	NewStreamToken(ctx context.Context, world, acct string, still func(context.Context) error) (string, error)
 	DeleteStreamToken(ctx context.Context, world, acct string) error
 	HasStreamToken(ctx context.Context, world, acct string) (made time.Time, ok bool)
 }
@@ -401,11 +403,20 @@ var ErrNobody = errors.New("nobody's on that account")
 // unlinked from the account since their request came in, or while it waited.
 func (s *Service) inTurnFor(ctx context.Context, sess login.Session, change func(ctx context.Context) error) error {
 	return s.inTurn(ctx, func(ctx context.Context) error {
-		if !s.c.Login.Still(ctx, sess) {
-			return signedInDifferently
+		if err := s.still(ctx, sess); err != nil {
+			return err
 		}
 		return change(ctx)
 	})
+}
+
+// still is an error unless they're signed in the way they were.
+func (s *Service) still(ctx context.Context, sess login.Session) error {
+	ok, err := s.c.Login.Still(ctx, sess)
+	if err == nil && !ok {
+		return signedInDifferently
+	}
+	return err
 }
 
 // wakeRun tells Run if there's a grant to cancel that nobody has seen to. Call it
@@ -690,13 +701,9 @@ func (s *Service) token(w http.ResponseWriter, r *http.Request, sess login.Sessi
 		if !h.in(world) {
 			return notYours
 		}
-		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account)
+		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account, func(ctx context.Context) error { return s.still(ctx, sess) })
 		if errors.Is(err, ErrNobody) {
 			return signedInDifferently
-		}
-		if err == nil && !s.c.Login.Still(ctx, sess) {
-			// Unlinked just now. If that was before the token was made, nothing else revokes it.
-			return cmp.Or(s.c.Net.DeleteStreamToken(ctx, world, sess.Account), error(signedInDifferently))
 		}
 		return err
 	})

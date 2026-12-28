@@ -1955,3 +1955,63 @@ func TestStudioConnectAgainKeepsBothWorlds(t *testing.T) {
 		t.Error("a world went")
 	}
 }
+
+// Whichever read fails while they ask for a new token, they either get it or keep
+// the one their overlay has, and aren't told that they've signed in differently.
+func TestStudioFailedReadKeepsTheOldToken(t *testing.T) {
+	for at := 1; ; at++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+		works := once(t, ann.post("/studio/token", "world", "everyone"))
+		blip := &readBlip{Store: r.st.Store, at: at}
+		r.st.Store = blip
+		p := ann.post("/studio/token", "world", "everyone")
+		blip.mu.Lock()
+		done := blip.n < at
+		blip.at = 0
+		blip.mu.Unlock()
+		if p.code == http.StatusOK {
+			works = once(t, p)
+		} else if p.code < 500 {
+			t.Errorf("read %d failed: %d %s", at, p.code, text(p.body))
+		}
+		if code, _, _ := getOverlay(t, r.web, "everyone", works); code != http.StatusOK || r.tokens() != 1 {
+			t.Errorf("read %d failed: %d %s, and the token they have = %d", at, p.code, text(p.body), code)
+		}
+		if done {
+			if at < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", at-1)
+			}
+			return
+		}
+	}
+}
+
+// Whenever somebody's unlinked while they ask for a token, the one they're shown
+// doesn't work, even if the server never hears that they left.
+func TestStudioNoTokenForWhoeverLeft(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for n := 1; ; n++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "").signIn("youtube", tube+" Mal")
+		mal := r.browser().signIn("youtube", tube+" Mal")
+		quiet := newPeople(r.base, quietLog())
+		waiting := r.st.onRead(n, func() {
+			p, err := quiet.PlanLeave(t.Context(), "twitch|1", "twitch|1", "youtube|"+tube)
+			must(t, err)
+			must(t, quiet.Leave(t.Context(), p))
+		})
+		p := mal.post("/studio/token", "world", "everyone")
+		if waiting() {
+			if n < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", n-1)
+			}
+			return
+		}
+		if p.code == http.StatusOK {
+			if code, _, _ := getOverlay(t, r.web, "everyone", once(t, p)); code == http.StatusOK {
+				t.Errorf("unlinked at read %d, and their token works", n)
+			}
+		}
+	}
+}

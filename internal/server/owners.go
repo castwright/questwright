@@ -129,15 +129,26 @@ func (w *World) streamTokens() []StreamToken {
 // they had. This is the only time anyone sees it. It reaches whatever acct has in
 // the world when it's used, which may by then be nothing.
 func (s *Server) NewStreamToken(ctx context.Context, world, acct string) (string, error) {
+	return s.newStreamToken(ctx, world, acct, func(context.Context) error { return nil })
+}
+
+// newStreamToken is NewStreamToken for whoever still is about; see studio.Network.
+func (s *Server) newStreamToken(ctx context.Context, world, acct string, still func(context.Context) error) (string, error) {
 	if acct == "" {
 		return "", errors.New("a stream token needs an account")
 	}
-	on := s.people.Identities(ctx, acct)
+	on, err := s.people.CheckIdentities(ctx, acct)
+	if err != nil {
+		return "", err
+	}
 	if len(on) == 0 {
 		return "", studio.ErrNobody // it was merged away, or emptied, just now
 	}
+	if err := still(ctx); err != nil {
+		return "", err
+	}
 	token := "qws_" + rand.Text()
-	err := s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken {
+	err = s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken {
 		return append(s.tokensWithout(ctx, ts, acct), StreamToken{Account: acct, Hash: hashToken(token), Made: time.Now().UTC().Truncate(time.Second), On: on})
 	})
 	if err != nil {

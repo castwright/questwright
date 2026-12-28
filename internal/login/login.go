@@ -250,9 +250,9 @@ func (s *Service) unsure(w http.ResponseWriter, r *http.Request, err error) {
 // Still reports whether a session from a while ago is still for its account.
 // Whoever signed in may have been unlinked since, so ask before doing something
 // for them that lasts.
-func (s *Service) Still(ctx context.Context, sess Session) bool {
-	acct, ok := s.accts.SessionAccount(ctx, sess.Account, sess.ident)
-	return ok && acct == sess.Account
+func (s *Service) Still(ctx context.Context, sess Session) (bool, error) {
+	acct, ok, err := s.accts.CheckSession(ctx, sess.Account, sess.ident)
+	return ok && acct == sess.Account, err
 }
 
 func (s *Service) save(ctx context.Context, sess Session) error {
