@@ -104,6 +104,7 @@ type fakeProvider struct {
 	challenge  string
 	refreshes  atomic.Int32
 	rejectNext atomic.Bool
+	busy       atomic.Int32 // answer refreshes with this status
 	rotate     bool
 }
 
@@ -132,6 +133,10 @@ func newFakeProvider(t *testing.T) *fakeProvider {
 				"expires_in": 3600, "scope": []string{"chat:read", "chat:edit"},
 			})
 		case "refresh_token":
+			if code := p.busy.Load(); code != 0 {
+				w.WriteHeader(int(code))
+				return
+			}
 			if p.rejectNext.Load() {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = io.WriteString(w, `{"error":"invalid_grant","error_description":"revoked"}`)
@@ -417,5 +422,24 @@ func TestConnectLimitsGuesses(t *testing.T) {
 		if w := start(f.AdminToken, "1.2.3.4"); w.Code != http.StatusSeeOther {
 			t.Errorf("trust %v: a minute later = %d", trust, w.Code)
 		}
+	}
+}
+
+// A provider that's busy hasn't turned the grant down: the next try can work.
+func TestTokenSourceWaitsOutABusyProvider(t *testing.T) {
+	prov := newFakeProvider(t)
+	v, _ := newVault(t)
+	ctx := context.Background()
+	_ = v.Put(ctx, BotKey("tw"), Token{AccessToken: "a", RefreshToken: "r", Expiry: time.Now().Add(-time.Minute)})
+	ts, _ := v.TokenSource(ctx, prov.oauthConfig(), BotKey("tw"))
+	for _, code := range []int32{http.StatusTooManyRequests, http.StatusRequestTimeout, http.StatusServiceUnavailable} {
+		prov.busy.Store(code)
+		if _, err := ts.Token(); err == nil || errors.Is(err, ErrReconnect) {
+			t.Errorf("a %d on refresh = %v; want an error that isn't ErrReconnect", code, err)
+		}
+	}
+	prov.busy.Store(0)
+	if _, err := ts.Token(); err != nil {
+		t.Errorf("once it's not busy: %v", err)
 	}
 }

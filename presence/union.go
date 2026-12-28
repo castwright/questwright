@@ -13,6 +13,9 @@ import (
 // source losing sight of them, so those get through at once. (With Follow, only
 // a Quit does.)
 //
+// A source can report someone again where it already has them. The sink hears it
+// again too, but it's no news about where they are.
+//
 // The sink is called with Union's lock held, so it sees changes in order. It
 // must not call back in.
 type Union struct {
@@ -169,7 +172,11 @@ func (s unionSource) Present(network, nick, account, channel string) {
 	if account != "" {
 		h.account = account
 	}
-	h.by[s.name], h.last = channel, s.name
+	if was, again := h.by[s.name]; again && strings.EqualFold(was, channel) {
+		channel = h.by[h.last]
+	} else {
+		h.by[s.name], h.last = channel, s.name
+	}
 	s.u.sink.Present(network, nick, account, channel)
 }
 

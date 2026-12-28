@@ -176,3 +176,20 @@ func TestUnionKnowsEveryChannelSomeoneIsIn(t *testing.T) {
 		t.Errorf("after leaving ann, in %v", got)
 	}
 }
+
+// Hearing about someone again from a source that already has them there doesn't
+// move them back to it.
+func TestUnionToldAgainStaysPut(t *testing.T) {
+	sink := &recSink{}
+	u := NewUnion(sink)
+	u.Follow = true
+	u.From("list:#a").Present("net", "bob", "7", "#a")
+	u.From("chat").Present("net", "bob", "7", "#b")
+	sink.take()
+	u.From("list:#a").Present("net", "bob", "7", "#a")
+	eq(t, sink.take(), "present net bob 7 #b")
+	u.From("chat").Absent("net", "bob", "7", Timeout)
+	eq(t, sink.take(), "present net bob 7 #a")
+	u.From("list:#a").Absent("net", "bob", "7", Timeout)
+	eq(t, sink.take(), "absent net bob timeout")
+}

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ergochat/irc-go/ircevent"
 	"github.com/ergochat/irc-go/ircmsg"
@@ -48,11 +49,15 @@ type Rate struct {
 
 const (
 	defaultNick = "questwright"
-	// Kicked from a bound channel, rejoin after a pause, at most once per
-	// cooldown, so a kick loop can't make the adapter hammer the server.
+	outboxSize  = 256
+	maxLines    = 3 // one reply is never more than this
+)
+
+// Kicked from a bound channel, rejoin after a pause, at most once per
+// cooldown, so a kick loop can't make the adapter hammer the server.
+var (
 	rejoinDelay    = 3 * time.Second
 	rejoinCooldown = 20 * time.Second
-	outboxSize     = 256
 )
 
 func (c *Config) defaults() error {
@@ -116,9 +121,16 @@ type Adapter struct {
 	out    chan outMsg
 
 	mu      sync.Mutex
-	members map[string]map[string]string // folded nick → folded channel → channel as seen
-	rejoins map[string]time.Time         // folded channel → last auto-rejoin
-	joined  map[string]bool              // folded channels the server says we're in
+	members map[string]*member   // by folded nick
+	rejoins map[string]time.Time // folded channel → last auto-rejoin, or the one that's coming
+	joined  map[string]bool      // folded channels the server says we're in
+}
+
+// member is someone in a channel with us. The worlds know them by the nick as
+// it's written, so that's what they have to hear when we lose sight of someone.
+type member struct {
+	nick  string
+	chans map[string]string // folded channel → channel as seen
 }
 
 var (
@@ -184,7 +196,7 @@ func (a *Adapter) connection() *ircevent.Connection {
 func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	ic := a.connection()
 	a.mu.Lock()
-	a.members = map[string]map[string]string{}
+	a.members = map[string]*member{}
 	a.rejoins = map[string]time.Time{}
 	a.joined = map[string]bool{}
 	a.mu.Unlock()
@@ -393,21 +405,22 @@ func (a *Adapter) join(hub adapter.Hub, channel, nick, account string) {
 // track records nick as a member of channel.
 func (a *Adapter) track(channel, nick string) {
 	a.mu.Lock()
-	chans := a.members[fold(nick)]
-	if chans == nil {
-		chans = map[string]string{}
-		a.members[fold(nick)] = chans
+	m := a.members[fold(nick)]
+	if m == nil {
+		m = &member{chans: map[string]string{}}
+		a.members[fold(nick)] = m
 	}
-	chans[fold(channel)] = channel
+	m.nick = nick
+	m.chans[fold(channel)] = channel
 	a.mu.Unlock()
 }
 
 // leave records nick leaving channel and tells its world why.
 func (a *Adapter) leave(hub adapter.Hub, channel, nick string, reason presence.AbsentReason) {
 	a.mu.Lock()
-	if chans := a.members[fold(nick)]; chans != nil {
-		delete(chans, fold(channel))
-		if len(chans) == 0 {
+	if m := a.members[fold(nick)]; m != nil {
+		delete(m.chans, fold(channel))
+		if len(m.chans) == 0 {
 			delete(a.members, fold(nick))
 		}
 	}
@@ -419,19 +432,23 @@ func (a *Adapter) leave(hub adapter.Hub, channel, nick string, reason presence.A
 // many of its channels they shared.
 func (a *Adapter) quit(hub adapter.Hub, nick string) {
 	a.mu.Lock()
-	chans := a.members[fold(nick)]
+	m := a.members[fold(nick)]
 	delete(a.members, fold(nick))
 	a.mu.Unlock()
-	for _, sink := range sinksFor(hub, chans) {
+	if m == nil {
+		return
+	}
+	for _, sink := range sinksFor(hub, m.chans) {
 		sink.Absent("", nick, "", presence.Quit)
 	}
 }
 
 func (a *Adapter) rename(hub adapter.Hub, oldNick, newNick string) {
 	a.mu.Lock()
-	if chans, ok := a.members[fold(oldNick)]; ok {
+	if m, ok := a.members[fold(oldNick)]; ok {
 		delete(a.members, fold(oldNick))
-		a.members[fold(newNick)] = chans
+		m.nick = newNick
+		a.members[fold(newNick)] = m
 	}
 	a.mu.Unlock()
 	hub.Rename(oldNick, newNick)
@@ -441,12 +458,12 @@ func (a *Adapter) rename(hub adapter.Hub, oldNick, newNick string) {
 func (a *Adapter) dropChannel(hub adapter.Hub, channel string) {
 	var gone []string
 	a.mu.Lock()
-	for nick, chans := range a.members {
-		if _, ok := chans[fold(channel)]; ok {
-			delete(chans, fold(channel))
-			gone = append(gone, nick)
-			if len(chans) == 0 {
-				delete(a.members, nick)
+	for k, m := range a.members {
+		if _, ok := m.chans[fold(channel)]; ok {
+			delete(m.chans, fold(channel))
+			gone = append(gone, m.nick)
+			if len(m.chans) == 0 {
+				delete(a.members, k)
 			}
 		}
 	}
@@ -461,11 +478,11 @@ func (a *Adapter) dropChannel(hub adapter.Hub, channel string) {
 func (a *Adapter) dropAll(hub adapter.Hub) {
 	a.mu.Lock()
 	members := a.members
-	a.members = map[string]map[string]string{}
+	a.members = map[string]*member{}
 	a.mu.Unlock()
-	for nick, chans := range members {
-		for _, sink := range sinksFor(hub, chans) {
-			sink.Absent("", nick, "", presence.Timeout)
+	for _, m := range members {
+		for _, sink := range sinksFor(hub, m.chans) {
+			sink.Absent("", m.nick, "", presence.Timeout)
 		}
 	}
 }
@@ -474,20 +491,22 @@ func (a *Adapter) maybeRejoin(ic *ircevent.Connection, hub adapter.Hub, channel 
 	if bound(hub, channel) == "" {
 		return
 	}
+	now := time.Now()
+	at := now.Add(rejoinDelay)
 	a.mu.Lock()
 	last, ok := a.rejoins[fold(channel)]
-	allowed := !ok || time.Since(last) >= rejoinCooldown
-	if allowed {
-		a.rejoins[fold(channel)] = time.Now()
+	if ok && last.After(now) {
+		a.mu.Unlock()
+		return // there's one coming already
 	}
+	if ok && last.Add(rejoinCooldown).After(at) {
+		at = last.Add(rejoinCooldown)
+	}
+	a.rejoins[fold(channel)] = at
 	a.mu.Unlock()
-	if !allowed {
-		a.log.Info("kicked, rejoin on cooldown", "channel", channel)
-		return
-	}
-	a.log.Info("kicked, rejoining shortly", "channel", channel, "in", rejoinDelay)
-	time.AfterFunc(rejoinDelay, func() {
-		if bound(hub, channel) == "" {
+	a.log.Info("kicked, rejoining shortly", "channel", channel, "in", at.Sub(now).Round(time.Second))
+	time.AfterFunc(at.Sub(now), func() {
+		if bound(hub, channel) == "" || a.in(channel) {
 			return
 		}
 		if err := ic.Join(channel); err != nil {
@@ -519,23 +538,57 @@ func (a *Adapter) sendLoop(ctx context.Context, ic *ircevent.Connection) {
 		case <-ctx.Done():
 			return
 		case m := <-a.out:
-			if !lim.Wait(ctx) {
-				return
+			room := ic.MaxMessageLength(m.target)
+			if m.action {
+				room -= len("\x01ACTION \x01")
 			}
-			var err error
-			switch {
-			case m.notice:
-				err = ic.Notice(m.target, m.text)
-			case m.action:
-				err = ic.Action(m.target, m.text)
-			default:
-				err = ic.Privmsg(m.target, m.text)
-			}
-			if err != nil {
-				a.log.Warn("send failed", "target", m.target, "err", err)
+			for _, text := range wrap(m.text, room) {
+				if !lim.Wait(ctx) {
+					return
+				}
+				var err error
+				switch {
+				case m.notice:
+					err = ic.Notice(m.target, text)
+				case m.action:
+					err = ic.Action(m.target, text)
+				default:
+					err = ic.Privmsg(m.target, text)
+				}
+				if err != nil {
+					a.log.Warn("send failed", "target", m.target, "err", err)
+				}
 			}
 		}
 	}
+}
+
+// wrap breaks text into lines of up to room bytes, at spaces where it can. IRC
+// refuses anything longer. Past maxLines the rest is cut off.
+func wrap(text string, room int) []string {
+	room = max(room, 50) // a silly nick or host; the server can cut it
+	text = strings.TrimRight(text, " ")
+	var out []string
+	for len(text) > room {
+		last := len(out) == maxLines-1
+		limit := room
+		if last {
+			limit -= len("…")
+		}
+		for !utf8.RuneStart(text[limit]) {
+			limit--
+		}
+		if last {
+			return append(out, text[:limit]+"…")
+		}
+		cut := limit
+		if i := strings.LastIndexByte(text[:limit+1], ' '); i > 0 {
+			cut = i
+		}
+		out = append(out, text[:cut])
+		text = strings.TrimLeft(text[cut:], " ")
+	}
+	return append(out, text)
 }
 
 // fold lower-cases a nick or channel for matching. IRC's rfc1459 casemapping

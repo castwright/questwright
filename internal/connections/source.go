@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -70,10 +71,10 @@ func (r *refresher) Token() (*oauth2.Token, error) {
 	t, err := r.cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: r.refresh}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
-		if errors.As(err, &re) && re.Response != nil && re.Response.StatusCode >= 400 && re.Response.StatusCode < 500 {
+		if errors.As(err, &re) && re.Response != nil && refused(re.Response.StatusCode) {
 			return nil, fmt.Errorf("refresh rejected: %v: %w", err, ErrReconnect)
 		}
-		return nil, fmt.Errorf("refresh: %w", err) // a network blip; try again later
+		return nil, fmt.Errorf("refresh: %w", err) // a blip, or they're busy; try again later
 	}
 	if t.RefreshToken != "" {
 		r.refresh = t.RefreshToken // some providers rotate it
@@ -81,6 +82,13 @@ func (r *refresher) Token() (*oauth2.Token, error) {
 		t.RefreshToken = r.refresh
 	}
 	return t, nil
+}
+
+// refused reports whether a token endpoint's status is a no to this grant, and not
+// just to asking right now.
+func refused(status int) bool {
+	return status >= 400 && status < 500 &&
+		status != http.StatusRequestTimeout && status != http.StatusTooManyRequests
 }
 
 // savingSource writes every new token back to the vault.

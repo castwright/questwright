@@ -83,7 +83,7 @@ func TestActivityExpiresAfterWindowOfSilence(t *testing.T) {
 	a.Observe(say("bob", "still talking")) // resets bob's window
 	clk.advance(4*time.Minute - time.Second)
 	a.Sweep()
-	eq(t, sink.take()) // alice at 9m59s: not yet
+	eq(t, sink.take(), "present net bob acct-bob #chan") // told again; alice at 9m59s: not yet
 
 	clk.advance(time.Second)
 	a.Sweep()
@@ -337,5 +337,27 @@ func TestActivityRemembersEveryChannel(t *testing.T) {
 			leave(a) // too long since #Bob
 			eq(t, sink.take(), "absent net alice timeout")
 		})
+	}
+}
+
+// Someone who goes on talking is reported again now and then, for a sink that
+// missed the first one.
+func TestActivityTellsAgain(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(0, 0)}
+	a := NewActivity(10*time.Minute, clk.now)
+	sink := &recSink{}
+	defer a.Attach(sink)()
+	present := "present net bob acct-bob #chan"
+	a.Observe(say("bob", "hi"))
+	eq(t, sink.take(), present)
+	for range 3 {
+		for range 5 { // 50 seconds of chatter
+			clk.advance(10 * time.Second)
+			a.Observe(say("bob", "still here"))
+		}
+		eq(t, sink.take())
+		clk.advance(10 * time.Second)
+		a.Observe(say("bob", "a minute on"))
+		eq(t, sink.take(), present)
 	}
 }
