@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.2](https://github.com/castwright/questwright/compare/v0.50.1...v0.50.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **youtube:** look for a broadcast at the right times ([e5d0cbb](https://github.com/castwright/questwright/commit/e5d0cbb684538f170b4bb79062fb38d02061059b))
+
 ## [0.50.1](https://github.com/castwright/questwright/compare/v0.50.0...v0.50.1) (2026-12-28)
 
 
