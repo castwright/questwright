@@ -510,22 +510,33 @@ func (m *Manager) setRace(msg chat.Message, fields []string) {
 		m.out.Say(msg.Network, msg.Channel, "no such race. pick one: "+strings.Join(raceNames(), ", "))
 		return
 	}
+	m.out.Say(msg.Network, msg.Channel, m.beBorn(msg.Nick, m.resolve(msg.Network, msg.Account, msg.Nick), r))
+}
+
+func (m *Manager) beBorn(nick, pkey string, r raceDef) string {
+	m.smu.Lock() // two linked chats asking at once would both get the bonus
+	defer m.smu.Unlock()
 	ctx := context.Background()
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
 	if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+		return "you're not playing. !rpg to start the grind."
 	}
-	if cur, _ := m.store.GetStr(ctx, raceKey(pkey)); cur != "" {
-		m.out.Say(msg.Network, msg.Channel, "your heritage is already set — you can't change your blood.")
-		return
+	cur, err := m.store.GetStr(ctx, raceKey(pkey))
+	if err != nil {
+		return notSaved
+	}
+	if cur != "" {
+		return "your heritage is already set — you can't change your blood."
 	}
 	m.ensureAbilities(ctx, pkey) // make sure base scores exist before adding bonuses
+	c := m.change()
 	for field, bonus := range r.Mods {
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), field, bonus)
+		c.add(ctx, pkey, field, bonus)
 	}
-	_ = m.store.SetStr(ctx, raceKey(pkey), r.Name)
-	m.out.Say(msg.Network, msg.Channel, msg.Nick+" is now "+article(r.Name)+" "+r.Name+" — "+r.Blurb+". (stats adjusted)")
+	c.text(ctx, raceKey(pkey), r.Name)
+	if m.undone(ctx, c) {
+		return notSaved
+	}
+	return nick + " is now " + article(r.Name) + " " + r.Name + " — " + r.Blurb + ". (stats adjusted)"
 }
 
 // article returns "an" before a vowel-ish word, else "a".
