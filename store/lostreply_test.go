@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"net"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -138,6 +139,9 @@ func TestLostReplyCountsOnce(t *testing.T) {
 
 // A connection that closed while nobody was using it costs nothing.
 func TestAddsAfterRedisHungUp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("go-redis can't tell there, so the first add is an error: better than adding twice")
+	}
 	for cmd, add := range adds {
 		t.Run(cmd, func(t *testing.T) {
 			ctx := context.Background()
