@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.53.0](https://github.com/castwright/questwright/compare/v0.52.0...v0.53.0) (2026-12-28)
+
+
+### Features
+
+* **play:** act out duels ([01e4729](https://github.com/castwright/questwright/commit/01e4729d318b81d8f1e0ced18c4a596ae9bf9940))
+* **play:** act out duels ([0ab3c49](https://github.com/castwright/questwright/commit/0ab3c49eb2104da750c6ab054b0e79534ce6f2b6))
+
 ## [0.52.0](https://github.com/castwright/questwright/compare/v0.51.0...v0.52.0) (2026-12-28)
 
 
