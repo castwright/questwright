@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.52.0](https://github.com/castwright/questwright/compare/v0.51.0...v0.52.0) (2026-12-28)
+
+
+### Features
+
+* **play:** draw mounts, and put heroes on their sheets ([d0fce93](https://github.com/castwright/questwright/commit/d0fce93e025d6f56c3c0145da4c8c3d9ac472ba1))
+
+
+### Bug Fixes
+
+* **play:** keep the look picker working when it's reopened at once ([2319d45](https://github.com/castwright/questwright/commit/2319d458a758cad1b8f8601ba1efe9698d495034))
+
 ## [0.51.0](https://github.com/castwright/questwright/compare/v0.50.9...v0.51.0) (2026-12-28)
 
 
