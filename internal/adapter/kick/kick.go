@@ -181,6 +181,10 @@ var (
 	liveSettle     = 3 * time.Minute
 )
 
+// subscribedCheckEvery is how often to see that we're still subscribed. Kick drops
+// an event whose webhooks have failed for a day. A var so tests can shorten it.
+var subscribedCheckEvery = time.Hour
+
 // Say queues a line for a channel (by slug).
 func (a *Adapter) Say(_, target, text string) {
 	select {
@@ -245,6 +249,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { a.sendLoop(ctx) })
 	wg.Go(func() { a.checkLive(ctx, hub) })
+	wg.Go(func() { a.checkSubscribed(ctx) })
 	a.loop(ctx, hub, bot, todo)
 	wg.Wait()
 	return nil
@@ -277,6 +282,27 @@ func (a *Adapter) checkLive(ctx context.Context, hub adapter.Hub) {
 				hub.Live(c.slug, live)
 			}
 			c.mu.Unlock()
+		}
+	}
+}
+
+// checkSubscribed asks again now and then for any events Kick has dropped.
+func (a *Adapter) checkSubscribed(ctx context.Context) {
+	t := time.NewTicker(subscribedCheckEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		a.mu.Lock()
+		chans := slices.Collect(maps.Values(a.chans))
+		a.mu.Unlock()
+		for _, c := range chans {
+			if err := c.owner.ensureSubscribed(ctx, subscribedEvents); err != nil && ctx.Err() == nil {
+				a.log.Warn("checking the channel's event subscriptions failed", "channel", c.slug, "err", err)
+			}
 		}
 	}
 }
