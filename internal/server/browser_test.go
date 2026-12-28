@@ -397,6 +397,7 @@ func TestBrowser(t *testing.T) {
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
 		{"a dead connection is noticed", "Bob", browserSilence},
+		{"leaving and coming back works", "Bob", browserComesBack},
 		{"a slow snapshot undoes nothing", "Bob", browserSlowSnapshot},
 		{"old news goes under new", "Bob", browserOldNews},
 		{"a second try clears the notice", "Bob", browserSecondTry},
@@ -1730,4 +1731,21 @@ func browserClockAfterBreak(t *testing.T, pw *playWorld, b *tab) {
 	if s := b.must(`document.querySelector('#hero [data-ttl]').innerText`); s == "0s" {
 		t.Error("back from a break, and the next level is 0s away")
 	}
+}
+
+// Browsers keep pages you've left, for the Back button. Ours lets go of its event
+// stream then, or the next one runs out of connections. Back again, it catches up.
+func browserComesBack(_ *testing.T, pw *playWorld, b *tab) {
+	for range 8 { // a browser makes six connections to a site
+		b.load("#help")
+		b.scenery()
+	}
+	b.must(`window.kept = 'yes', ''`)
+	b.load("")
+	b.scenery()
+	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Bob", Account: "666", Text: "!rpg"})
+	b.sees("presence", "1 hero online")
+	b.must(`setTimeout(() => history.go(-2), 0), ''`) // past about:blank
+	b.until("the page from before", `window.kept === 'yes'`)
+	b.sees("presence", "1 hero online") // it wasn't there to hear about it
 }
