@@ -22,6 +22,10 @@ import (
 // ErrNoKey means no encryption key is configured, so tokens can't be stored.
 var ErrNoKey = errors.New("no secrets key: set secrets_key_env to an environment variable holding a base64 32-byte key")
 
+// ErrUnreadable means there's a grant that this key doesn't open. Trying again
+// won't help.
+var ErrUnreadable = errors.New("can't read the stored grant")
+
 // Token is one stored grant.
 type Token struct {
 	AccessToken  string    `json:"access_token"`
@@ -175,10 +179,10 @@ func (v *Vault) Get(ctx context.Context, key string) (t Token, ok bool, err erro
 	}
 	plain, err := open(v.aead, sealed, []byte(key))
 	if err != nil {
-		return Token{}, false, fmt.Errorf("token at %s: %w", key, err)
+		return Token{}, false, fmt.Errorf("token at %s: %w: %w", key, ErrUnreadable, err)
 	}
 	if err := json.Unmarshal(plain, &t); err != nil {
-		return Token{}, false, fmt.Errorf("token at %s: %w", key, err)
+		return Token{}, false, fmt.Errorf("token at %s: %w: %w", key, ErrUnreadable, err)
 	}
 	return t, true, nil
 }

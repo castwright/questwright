@@ -218,10 +218,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	}
 	join := joinView{
 		CSRF: sess.CSRF, NeedsInvite: s.c.Enrollment == Invite && !v.Member,
-		Room: len(h.worlds) > 0 || s.room() > 0, Shared: s.c.SharedWorld,
-	}
-	if len(h.worlds) > 0 {
-		join.OwnWorld = h.worlds[0].ID
+		Room: len(h.worlds) > 0 || s.room() > 0, Shared: s.c.SharedWorld, OwnWorld: h.ownWorld(""),
 	}
 	for _, p := range s.c.Platforms {
 		pv := platformView{Type: p.Type, Linked: h.linked(p.Type) != "", Join: join}
@@ -233,7 +230,8 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 			}
 			had = true
 			cv := pv
-			cv.Channel, cv.Join.Own, cv.Join.Button = &c, c.World == join.OwnWorld, "Connect again"
+			cv.Channel, cv.Join.OwnWorld, cv.Join.Button = &c, h.ownWorld(c.World), "Connect again"
+			cv.Join.Own = c.World == cv.Join.OwnWorld
 			v.Platforms = append(v.Platforms, cv)
 		}
 		if !had {

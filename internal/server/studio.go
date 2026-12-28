@@ -173,6 +173,10 @@ func unlessGone(err error) error {
 	return err
 }
 
+func (n studioNet) NewStreamToken(ctx context.Context, world, acct string, still func(context.Context) error) (string, error) {
+	return n.newStreamToken(ctx, world, acct, still)
+}
+
 func (n studioNet) PutGrant(ctx context.Context, adapter, name string, t connections.Token) error {
 	if err := n.PutChannelGrant(ctx, adapter, name, t); err != nil {
 		return err

@@ -20,7 +20,6 @@
 package studio
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +27,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/castwright/questwright/internal/connections"
@@ -94,13 +94,18 @@ type Network interface {
 	Unbind(ctx context.Context, c Channel) error // from c.World, and nil if it isn't there
 
 	PutGrant(ctx context.Context, adapter, name string, t connections.Token) error
-	Grant(ctx context.Context, adapter, name string) (connections.Token, error) // as it's stored: it may have run out
+	// Grant is as it's stored, so it may have run out. It's empty if there's none, and
+	// connections.ErrUnreadable if there's no reading it.
+	Grant(ctx context.Context, adapter, name string) (connections.Token, error)
 	DeleteGrant(ctx context.Context, adapter, name string) error
 	// UsesYouTube reports whether the server holds any grant from this YouTube
 	// channel: a bot's, or for playing there. It's an error if it can't tell.
 	UsesYouTube(ctx context.Context, channelID string) (bool, error)
 
-	NewStreamToken(ctx context.Context, world, acct string) (string, error) // ErrNobody if there's nobody on acct
+	// NewStreamToken replaces acct's token in a world. It's ErrNobody if there's nobody
+	// on acct. still is asked once it has noted who is, before anything changes: if
+	// whoever wants the token leaves after that, it stops working.
+	NewStreamToken(ctx context.Context, world, acct string, still func(context.Context) error) (string, error)
 	DeleteStreamToken(ctx context.Context, world, acct string) error
 	HasStreamToken(ctx context.Context, world, acct string) (made time.Time, ok bool)
 }
@@ -135,9 +140,10 @@ type Service struct {
 	c      Config
 	sealer *connections.Sealer
 
+	taken sync.Map // the owed.IDs someone's cancelling right now
+
 	turn  chan struct{}    // held by the one change being made
 	st    state            // only touch these in a turn
-	taken map[string]bool  // owed.ID → someone's cancelling it right now
 	tried map[string]bool  // owed.ID → the platform wouldn't, since we started
 	gone  map[string]goner // identity → the channel it last took out, since we started
 
@@ -174,7 +180,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
 	s := &Service{
 		c: c, sealer: sealer, turn: make(chan struct{}, 1),
-		taken: map[string]bool{}, tried: map[string]bool{}, gone: map[string]goner{}, wake: make(chan struct{}, 1),
+		tried: map[string]bool{}, gone: map[string]goner{}, wake: make(chan struct{}, 1),
 		signups: ratelimit.ByAddress{Max: signupRate}, returns: ratelimit.ByAddress{Max: signupRate}, admins: ratelimit.ByAddress{Max: adminRate},
 	}
 	if err := s.load(ctx); err != nil {
@@ -331,6 +337,18 @@ func (h holdings) world(id string) (World, bool) {
 	return h.worlds[i], true
 }
 
+// ownWorld is the world of their own for a channel that plays in in: that one if
+// it's theirs, since linked accounts can have two. "" if they have none.
+func (h holdings) ownWorld(in string) string {
+	if _, ok := h.world(in); ok {
+		return in
+	}
+	if len(h.worlds) > 0 {
+		return h.worlds[0].ID
+	}
+	return ""
+}
+
 // in reports whether they have anything in a world.
 func (h holdings) in(world string) bool {
 	_, own := h.world(world)
@@ -389,17 +407,26 @@ var ErrNobody = errors.New("nobody's on that account")
 // unlinked from the account since their request came in, or while it waited.
 func (s *Service) inTurnFor(ctx context.Context, sess login.Session, change func(ctx context.Context) error) error {
 	return s.inTurn(ctx, func(ctx context.Context) error {
-		if !s.c.Login.Still(ctx, sess) {
-			return signedInDifferently
+		if err := s.still(ctx, sess); err != nil {
+			return err
 		}
 		return change(ctx)
 	})
 }
 
+// still is an error unless they're signed in the way they were.
+func (s *Service) still(ctx context.Context, sess login.Session) error {
+	ok, err := s.c.Login.Still(ctx, sess)
+	if err == nil && !ok {
+		return signedInDifferently
+	}
+	return err
+}
+
 // wakeRun tells Run if there's a grant to cancel that nobody has seen to. Call it
 // in a turn.
 func (s *Service) wakeRun() {
-	if slices.ContainsFunc(s.st.Owed, func(w owed) bool { return !s.taken[w.ID] && !s.tried[w.ID] }) {
+	if slices.ContainsFunc(s.st.Owed, func(w owed) bool { return !s.isTaken(w) && !s.tried[w.ID] }) {
 		select {
 		case s.wake <- struct{}{}:
 		default:
@@ -629,14 +656,32 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var grants []owed
+	var before []goner // what was out of it before, with nothing left to cancel
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
 		h, err := s.holds(ctx, sess.Account)
 		if err != nil {
 			return err
 		}
-		world, ok := h.world(r.PostFormValue("world"))
+		id := r.PostFormValue("world")
+		world, ok := h.world(id)
 		if !ok {
-			return notYours
+			// It may be gone already, as in leave.
+			if removed, err := s.removed(ctx, h, id); err != nil {
+				return err
+			} else if !removed {
+				return notYours
+			}
+			theirs := func(c Channel) bool {
+				return c.World == id && slices.Contains(h.idents, c.ident()) &&
+					!slices.ContainsFunc(h.channels, func(now Channel) bool { return now.ident() == c.ident() })
+			}
+			grants = s.owing(func(w owed) bool { return theirs(w.Channel) })
+			for _, g := range s.gone {
+				if theirs(g.Channel) && !slices.ContainsFunc(grants, func(w owed) bool { return w.Channel.ident() == g.ident() }) {
+					before = append(before, g)
+				}
+			}
+			return nil
 		}
 		grants, err = s.takeOut(ctx, sess.Account, world.ID, world.Channels, true)
 		return err
@@ -644,8 +689,23 @@ func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login
 	if err != nil {
 		return err
 	}
-	s.left(w, grants, s.cancel(context.WithoutCancel(r.Context()), grants))
+	went := s.cancel(context.WithoutCancel(r.Context()), grants)
+	for _, g := range before {
+		grants = append(grants, owed{ID: g.ident(), Channel: g.Channel})
+		went[g.ident()] = g.went
+	}
+	s.left(w, grants, went)
 	return nil
+}
+
+// removed reports whether id is a world that was made for them and is gone.
+func (s *Service) removed(ctx context.Context, h holdings, id string) (bool, error) {
+	for _, ident := range h.idents {
+		if past, err := s.c.Net.PastWorld(ctx, ident); err != nil || id != "" && past == id {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Session) error {
@@ -678,13 +738,9 @@ func (s *Service) token(w http.ResponseWriter, r *http.Request, sess login.Sessi
 		if !h.in(world) {
 			return notYours
 		}
-		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account)
+		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account, func(ctx context.Context) error { return s.still(ctx, sess) })
 		if errors.Is(err, ErrNobody) {
 			return signedInDifferently
-		}
-		if err == nil && !s.c.Login.Still(ctx, sess) {
-			// Unlinked just now. If that was before the token was made, nothing else revokes it.
-			return cmp.Or(s.c.Net.DeleteStreamToken(ctx, world, sess.Account), error(signedInDifferently))
 		}
 		return err
 	})
