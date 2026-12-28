@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.1](https://github.com/castwright/questwright/compare/v0.53.0...v0.53.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **play:** let go of the event stream when you leave the page ([1f16499](https://github.com/castwright/questwright/commit/1f16499bf5d6ec410e1f59fcb6b15ee6088cdd08))
+
 ## [0.53.0](https://github.com/castwright/questwright/compare/v0.52.0...v0.53.0) (2026-12-28)
 
 
