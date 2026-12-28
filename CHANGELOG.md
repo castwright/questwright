@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.0](https://github.com/castwright/questwright/compare/v0.50.9...v0.51.0) (2026-12-28)
+
+
+### Features
+
+* **play:** let players pick their hero's look ([1cfad9a](https://github.com/castwright/questwright/commit/1cfad9a6edeae4363da59a763b7228e1cecd3626))
+
 ## [0.50.9](https://github.com/castwright/questwright/compare/v0.50.8...v0.50.9) (2026-12-28)
 
 
