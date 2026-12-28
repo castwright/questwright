@@ -88,6 +88,10 @@ var (
 	lookFor   = 10 * time.Minute
 )
 
+// wakeGap is the least time between a look that failed and the next, however
+// often we're told. A var so tests don't wait for it.
+var wakeGap = 5 * time.Second
+
 func (c *Config) defaults() error {
 	if c.DiscoverInterval < 0 || c.MinPollInterval < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
 		return errors.New("durations and rates must not be negative")
@@ -172,6 +176,35 @@ func (a *Adapter) GoingLive(channel string) {
 	select {
 	case w.ch <- struct{}{}:
 	default:
+	}
+}
+
+// ended is a broadcast we were reading coming to its end. It may only have
+// dropped, so its channel is looked at for a while, as if we'd been told.
+func (a *Adapter) ended(channel string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.wakeup(channel).at = time.Now()
+}
+
+// backoff waits d after a look that failed, or less if we're told the channel's
+// going live, which it reports. ok is false once ctx ends.
+func (a *Adapter) backoff(ctx context.Context, channel string, d time.Duration) (told, ok bool) {
+	a.mu.Lock()
+	w := a.wakeup(channel)
+	a.mu.Unlock()
+	if !sleep(ctx, wakeGap) {
+		return false, false
+	}
+	t := time.NewTimer(d - wakeGap)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false, false
+	case <-t.C:
+		return false, true
+	case <-w.ch:
+		return true, true
 	}
 }
 
@@ -406,10 +439,14 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 				hub.Live(channel, false) // tabs only count on air, and we can't tell
 			}
 			log.Warn("looking for a live broadcast failed", "err", err, "hint", hint(err))
-			if !sleep(ctx, retry) {
+			told, ok := a.backoff(ctx, channel, retry)
+			if !ok {
 				return
 			}
 			retry = min(retry*2, maxRetry)
+			if told {
+				retry = errorBackoff
+			}
 			continue
 		case chatID == "":
 			retry = errorBackoff
@@ -420,12 +457,17 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 			continue
 		}
 		retry = errorBackoff
-		log.Info("live: reading chat", "live_chat", chatID)
-		hub.Live(channel, true)
+		log.Info("found a broadcast: reading chat", "live_chat", chatID)
 		a.mu.Lock()
 		a.live[channel] = &liveChat{id: chatID, sender: sender, self: self}
 		a.mu.Unlock()
-		ended := a.read(ctx, hub, channel, chatID, owner, self, log)
+		// Not on air until the chat answers: YouTube can still list a broadcast
+		// whose chat has ended.
+		onAir := false
+		ended := a.read(ctx, hub, channel, chatID, owner, self, log, func() {
+			onAir = true
+			hub.Live(channel, true)
+		})
 		a.mu.Lock()
 		delete(a.live, channel)
 		a.mu.Unlock()
@@ -441,8 +483,11 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 			}
 			continue
 		}
-		// YouTube can still list a broadcast whose chat has ended. Asking again
-		// straight away would burn through the day's quota.
+		if onAir {
+			a.ended(channel)
+		}
+		// Asking again straight away would burn through the day's quota, if it's
+		// still listed.
 		if !a.idle(ctx, channel) {
 			return
 		}
@@ -464,10 +509,11 @@ func hint(err error) string {
 }
 
 // read polls one live chat until it ends, the channel's grant stops working, or
-// ctx ends, and reports whether the chat is over. It carries on from where
+// ctx ends, and reports whether the chat is over. Each time the chat answers it
+// calls live. It carries on from where
 // we last were in it. Without that, the first page is the backlog from before we
 // arrived, and is skipped.
-func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger) (ended bool) {
+func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger, live func()) (ended bool) {
 	from := a.place(channel, chatID)
 	page := from.page
 	if !sleep(ctx, time.Until(from.next)) {
@@ -501,6 +547,9 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 				return false
 			}
 			continue
+		}
+		if resp.OfflineAt == "" {
+			live()
 		}
 		if page != "" {
 			for _, it := range resp.Items {

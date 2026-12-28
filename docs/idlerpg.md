@@ -789,7 +789,8 @@ How it plays:
 - Once live, its chat is read at the pace YouTube asks for, never faster than
   `min_poll_interval` (5s). Messages from before questwright started reading are
   skipped.
-- When the broadcast ends, it goes quiet again.
+- When the broadcast ends, it looks for 10 more minutes in case it only dropped,
+  then goes quiet again.
 - A player's identity is their YouTube channel ID. The display name
   ("@Some Handle") becomes the nick `Some_Handle`.
 - Presence is chat activity: use `ruleset: stream`.
@@ -827,6 +828,7 @@ What finding your stream costs, at one request per check:
 |---|---|
 | Off air, `discover_interval` not set | none |
 | Told you're live | 21 at most, usually a couple |
+| Your stream ended | about 20 |
 | `discover_interval: 5m` | 288 a day per channel |
 | `discover_interval: 1m` | 1,440 a day per channel |
 
