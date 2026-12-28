@@ -626,3 +626,13 @@ func TestStreamPlaces(t *testing.T) {
 		}
 	}
 }
+
+// A quiet stream says it's still there in a way a page can hear: comments never
+// reach its scripts. With no id, it doesn't move where the page resumes from.
+func TestQuietStreamPings(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Ping = 20 * time.Millisecond })
+	_, frames := r.stream(t, nil)
+	if f := waitFor(t, frames, "ping", 2*time.Second); f.data == "" || f.id != 0 {
+		t.Errorf("ping = %+v; want some data, or browsers drop it, and no id", f)
+	}
+}

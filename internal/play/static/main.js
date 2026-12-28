@@ -8,10 +8,11 @@ import { Town } from './town.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
 
-const state = { who: null, hero: null, world: null, boards: [], beat: null, link: true, code: null };
+const state = { who: null, hero: null, world: null, boards: [], beat: null, link: true, code: null, online: false };
 const watch = new Watch($('watch'));
 const town = new Town($('town'), act);
 let scene, heart;
+let lastEvent = () => 0; // the ID of the last thing the stream said
 
 const PLATFORMS = { twitch: 'Twitch', youtube: 'YouTube', kick: 'Kick', discord: 'Discord' };
 const PRESENCE = {
@@ -63,8 +64,10 @@ function drawHero() {
     go.onclick = async () => {
       go.disabled = true;
       try {
-        const me = await post('api/enlist', state.who.csrf);
-        setHero(me.hero);
+        const before = heart, me = await post('api/enlist', state.who.csrf);
+        $('notice').hidden = true; // it may have failed the first time
+        setHero(heard(me.hero));
+        before?.soon(); // this isn't your first hero here: don't wait out the minute
         refreshBoards();
       } catch {
         go.disabled = false;
@@ -129,6 +132,7 @@ const hold = (fn) => { if (scene?.busy) held.push(fn); else fn(); };
 // says how it went. The scene's event can land a moment after the answer does.
 async function act(what, which) {
   const { hero, said } = await post('api/act', state.who.csrf, { do: what, what: which });
+  heard(hero);
   await new Promise((done) => { setTimeout(() => hold(() => { if (hero) setHero(hero); done(); }), 200); });
   return said;
 }
@@ -150,6 +154,7 @@ function fightsChanged() {
 
 // raidButton is there while a world boss is, so you can look in on it.
 function raidButton() {
+  if (!scene) return;
   const b = state.world.boss, old = $('watch-raid');
   if (!b || scene.show) return old?.remove();
   if (old) return;
@@ -209,6 +214,7 @@ function drawWorld() {
   drawMap();
   drawScene();
   drawPresence();
+  raidButton();
 }
 
 function drawMap() {
@@ -216,9 +222,17 @@ function drawMap() {
   panels.map($('map'), $('sky'), state.world.map, state.world.weather, state.hero, state.world.quest);
 }
 
+// heard notes whether a sheet that's just come says you're online. It may be a
+// while before it's shown, and you can come or go in the meantime.
+function heard(h) {
+  if (h) state.online = h.online;
+  return h;
+}
+
 function setHero(h) {
   const before = state.hero;
   state.hero = h;
+  h.online = state.online;
   state.ttlAt = Date.now();
   if (before && h.level > before.level) scene?.float(`Level ${h.level}!`);
   drawHero();
@@ -232,9 +246,25 @@ function setHero(h) {
       state.beat = r;
       drawPresence();
       if (changed) refreshWorld(); // the stream went live, or ended
+      if (r.reason === 'no_hero' && state.hero) checkHero();
     });
     heart.start();
   }
+}
+
+// checkHero looks whether you still have a hero. An admin can take it away.
+async function checkHero() {
+  try {
+    if ((await get('me')).hero || !state.hero) return;
+  } catch { return; /* the next heartbeat asks again */ }
+  hold(() => {
+    state.hero = null;
+    drawHero();
+    town.draw(null);
+    drawScene();
+    drawPresence();
+    drawMap();
+  });
 }
 
 // ---- keeping up ----
@@ -243,8 +273,14 @@ async function refreshWorld() {
   if (scene?.busy) return held.includes(refreshWorld) ? null : held.push(refreshWorld);
   try {
     const was = state.world.stream?.live;
-    state.world = await get('world');
+    let world, late = true;
+    for (let tries = 0; late && tries < 3; tries++) { // events beat it here: it'd undo them
+      world = await get('world');
+      late = lastEvent() > world.last_id;
+    }
+    state.world = world;
     drawWorld();
+    if (late) soonWorld();
     if (!was && state.world.stream?.live) heart?.soon(); // don't wait out the minute
   } catch { /* the next event tries again */ }
 }
@@ -264,6 +300,7 @@ function later(fn, ms) {
 }
 const soonWorld = later(refreshWorld, 5000);
 const soonBoards = later(refreshBoards, 1500);
+const soonHero = later(checkHero, 5000);
 
 async function openHero(key) {
   const d = $('other');
@@ -377,7 +414,7 @@ async function boot() {
   drawSession();
   if (signedIn()) {
     $('irc').append(ircPanel()); // outside the sheet, which redraws every tick
-    if (me.hero) setHero(me.hero);
+    if (me.hero) setHero(heard(me.hero));
   }
   if (!state.hero) drawHero();
   drawWorld();
@@ -387,10 +424,10 @@ async function boot() {
   // The game runs without its pictures, so nothing waits for them.
   setupScene().catch(console.error);
 
-  stream(world.last_id, {
+  lastEvent = stream(world.last_id, {
     up() { if (!state.link) { state.link = true; refreshWorld(); refreshBoards(); } },
     down() { state.link = false; drawPresence(); },
-    hero: (h) => hold(() => setHero(h)),
+    hero(h) { heard(h); hold(() => setHero(h)); },
     fight(f) { scene?.fight(f); },
     delve(e) {
       scene?.delve(e);
@@ -402,7 +439,10 @@ async function boot() {
     feed(line) {
       const show = () => {
         if (state.world.feed.some((l) => l.ts === line.ts && l.text === line.text)) return; // a refresh beat us to it
-        state.world.feed = [line, ...state.world.feed].slice(0, 60);
+        // Newest first. After a gap, old lines can come in behind a refresh.
+        const feed = state.world.feed, at = feed.findIndex((l) => l.ts <= line.ts);
+        const newer = at < 0 ? feed.length : at;
+        state.world.feed = [...feed.slice(0, newer), line, ...feed.slice(newer)].slice(0, 60);
         panels.feed($('feed'), state.world.feed);
       };
       // The line about a fight gets here just before the fight does.
@@ -413,7 +453,11 @@ async function boot() {
     level: soonBoards,
     online(o) {
       state.world.online = state.world.online.filter((p) => p.key !== o.key).concat(o.online ? [o] : []);
-      if (o.key === state.hero?.key) state.hero.online = o.online;
+      if (o.key === state.hero?.key) {
+        if (o.online && !state.hero.online) state.ttlAt = Date.now(); // the clock stood still
+        state.hero.online = state.online = o.online;
+        if (!o.online) soonHero();
+      }
       drawScene();
       drawPresence();
     },

@@ -91,7 +91,7 @@ type Config struct {
 	MaxPerIP      int           // SSE streams per client address
 	Buffer        int           // frames queued per stream before it's dropped as slow
 	Ring          int           // public events kept for Last-Event-ID resume
-	Ping          time.Duration // keep-alive comment interval
+	Ping          time.Duration // how often a quiet stream says it's still there
 }
 
 // StreamInfo is what a client needs to know about a world beyond its state.
@@ -824,7 +824,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-ping.C:
 			_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
+			if _, err := fmt.Fprint(w, "event: ping\ndata: {}\n\n"); err != nil || rc.Flush() != nil {
 				return
 			}
 		}

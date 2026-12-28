@@ -238,7 +238,7 @@ mean anything — for a `LoadBalancer` Service that's usually
 `externalTrafficPolicy: Local`.
 
 To check for buffering, watch the stream through the proxy. The first line should
-show up at once, and a `: ping` every 15 seconds:
+show up at once, and an `event: ping` every 15 seconds:
 
 ```bash
 curl -N https://questwright.example/w/default/api/stream

@@ -233,3 +233,28 @@ func TestWipingAHeroCalledRealmKeepsTheRealmsKills(t *testing.T) {
 		t.Errorf("the realm's kills = %v", kills)
 	}
 }
+
+// Whoever was here hears that they're gone, once each, and that the boards have
+// changed. Pages showing them would go on doing so.
+func TestWipeTellsThePages(t *testing.T) {
+	m, _, _ := playedWorld(t)
+	var got []string
+	m.SetPublisher(func(e Event) {
+		if e.Kind == EventOffline || e.Kind == EventLevel {
+			got = append(got, fmt.Sprint(e.Kind, " ", e.Hero))
+		}
+	})
+	was := m.Online()
+	if len(was) < 2 {
+		t.Fatalf("online = %v; want a few", was)
+	}
+	m.wipeAll(t.Context())
+	for _, key := range was {
+		if n := strings.Count(strings.Join(got, "\n")+"\n", fmt.Sprint(EventOffline, " ", key, "\n")); n != 1 {
+			t.Errorf("%s went offline %d times in %q", key, n, got)
+		}
+	}
+	if len(got) != len(was)+1 || !strings.HasPrefix(got[len(got)-1], fmt.Sprint(EventLevel)) {
+		t.Errorf("told %q; want the boards last", got)
+	}
+}
