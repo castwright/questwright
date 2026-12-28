@@ -144,8 +144,14 @@ func (m *Manager) Display(ctx context.Context, acct string) string {
 
 // Identities lists an account's linked identities, sorted.
 func (m *Manager) Identities(ctx context.Context, acct string) []string {
-	ids, _ := m.members(ctx, acct)
+	ids, _ := m.CheckIdentities(ctx, acct)
 	return ids
+}
+
+// CheckIdentities is Identities for callers who need to tell an account with none
+// from one that couldn't be looked up.
+func (m *Manager) CheckIdentities(ctx context.Context, acct string) ([]string, error) {
+	return m.members(ctx, acct)
 }
 
 // LinkPlan is what linking an identity to an account will do. When both sides

@@ -93,8 +93,8 @@ func (s *Server) ensureShared(ctx context.Context, id string) error {
 // studioNet is the server as the studio sees it.
 type studioNet struct{ *Server }
 
-func (n studioNet) Identities(ctx context.Context, acct string) []string {
-	return n.people.Identities(ctx, acct)
+func (n studioNet) Identities(ctx context.Context, acct string) ([]string, error) {
+	return n.people.CheckIdentities(ctx, acct)
 }
 
 func (n studioNet) channel(c ChannelInfo) studio.Channel {

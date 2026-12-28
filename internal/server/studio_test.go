@@ -1850,3 +1850,80 @@ func TestStudioRetrySparesWhatWasConnectedSince(t *testing.T) {
 		})
 	}
 }
+
+// Someone's old world is theirs whichever of their channels they bring back first.
+func TestStudioFindsTheOldWorldFromAnyPlatform(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").signIn("youtube", tube+" AnnTube")
+	ann.mustConnect("twitch", "1 Ann", "own", "").mustConnect("youtube", tube+" AnnTube", "own", "")
+	ann.post("/studio/world/remove", "world", "ann")
+	if r.World("ann") != nil {
+		t.Fatal("ann's world is still there")
+	}
+	ann.mustConnect("youtube", tube+" AnnTube", "own", "").mustConnect("twitch", "1 Ann", "own", "")
+	if yt, tw := r.worldOf("yt", tube), r.worldOf("tw", "ann"); yt != "ann" || tw != "ann" {
+		t.Errorf("back in %q and %q; want the world with the old heroes", yt, tw)
+	}
+	r.consistent("came back")
+}
+
+// readBlip fails one read, counting from 1.
+type readBlip struct {
+	store.Store
+	mu    sync.Mutex
+	n, at int
+}
+
+func (f *readBlip) read() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.n++; f.n == f.at {
+		return errDisk
+	}
+	return nil
+}
+
+func (f *readBlip) GetStr(ctx context.Context, key string) (string, error) {
+	if err := f.read(); err != nil {
+		return "", err
+	}
+	return f.Store.GetStr(ctx, key)
+}
+
+func (f *readBlip) HGetAll(ctx context.Context, key string) (map[string]int64, error) {
+	if err := f.read(); err != nil {
+		return nil, err
+	}
+	return f.Store.HGetAll(ctx, key)
+}
+
+// Whichever read fails while they leave with one of two channels, they still have
+// a channel in that world, so they keep the token.
+func TestStudioLeavingKeepsANeededToken(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for at := 1; ; at++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		ann := r.browser().signIn("twitch", "1 Ann").signIn("youtube", tube+" AnnTube")
+		ann.mustConnect("twitch", "1 Ann", "shared", "").mustConnect("youtube", tube+" AnnTube", "shared", "")
+		once(t, ann.post("/studio/token", "world", "everyone"))
+		blip := &readBlip{Store: r.st.Store, at: at}
+		r.st.Store = blip
+		ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
+		blip.mu.Lock()
+		done := blip.n < at
+		blip.at = 0
+		blip.mu.Unlock()
+		if r.tokens() != 1 {
+			t.Errorf("read %d failed, and the token's gone", at)
+		}
+		// Trying again gets them out, if it didn't the first time.
+		ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
+		if in := r.worldOf("tw", "ann"); in != "" || r.tokens() != 1 {
+			t.Errorf("read %d failed: after another try they're in %q with %d tokens", at, in, r.tokens())
+		}
+		if done {
+			break
+		}
+	}
+}

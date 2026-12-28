@@ -75,9 +75,9 @@ type World struct {
 // Network is the server, as far as the studio needs it.
 type Network interface {
 	// Holder is the account a platform identity is linked to right now, or "".
-	Holder(ctx context.Context, ident string) string
+	Holder(ctx context.Context, ident string) (string, error)
 	// Identities is every identity linked to an account.
-	Identities(ctx context.Context, acct string) []string
+	Identities(ctx context.Context, acct string) ([]string, error)
 
 	Worlds() []World
 	Channel(adapter, name string) (Channel, bool)
@@ -288,10 +288,18 @@ type holdings struct {
 }
 
 // holds is what acct runs right now.
-func (s *Service) holds(ctx context.Context, acct string) holdings {
+func (s *Service) holds(ctx context.Context, acct string) (holdings, error) {
 	var h holdings
-	for _, id := range s.c.Net.Identities(ctx, acct) {
-		if s.c.Net.Holder(ctx, id) == acct {
+	ids, err := s.c.Net.Identities(ctx, acct)
+	if err != nil {
+		return h, err
+	}
+	for _, id := range ids {
+		on, err := s.c.Net.Holder(ctx, id)
+		if err != nil {
+			return h, err
+		}
+		if on == acct {
 			h.idents = append(h.idents, id)
 		}
 	}
@@ -308,7 +316,7 @@ func (s *Service) holds(ctx context.Context, acct string) holdings {
 			}
 		}
 	}
-	return h
+	return h, nil
 }
 
 // member reports whether they're on the network already, so they don't need
@@ -425,7 +433,10 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, sess login.Ses
 	if !ok {
 		return noPlatform
 	}
-	h := s.holds(r.Context(), sess.Account)
+	h, err := s.holds(r.Context(), sess.Account)
+	if err != nil {
+		return err
+	}
 	if h.linked(p.Type) == "" {
 		return linkFirst(p.Type)
 	}
@@ -578,7 +589,10 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 	var grants []owed
 	var before *goner // if it was out before, with nothing left to cancel
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
-		h := s.holds(ctx, sess.Account)
+		h, err := s.holds(ctx, sess.Account)
+		if err != nil {
+			return err
+		}
 		i := slices.IndexFunc(h.channels, func(c Channel) bool {
 			return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel")
 		})
@@ -599,7 +613,6 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 			}
 			return notYours
 		}
-		var err error
 		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, h.channels[i:i+1], false)
 		return err
 	})
@@ -617,11 +630,14 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var grants []owed
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
-		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
+		h, err := s.holds(ctx, sess.Account)
+		if err != nil {
+			return err
+		}
+		world, ok := h.world(r.PostFormValue("world"))
 		if !ok {
 			return notYours
 		}
-		var err error
 		grants, err = s.takeOut(ctx, sess.Account, world.ID, world.Channels, true)
 		return err
 	})
@@ -634,7 +650,11 @@ func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login
 
 func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
-		world, ok := s.holds(ctx, sess.Account).world(r.PostFormValue("world"))
+		h, err := s.holds(ctx, sess.Account)
+		if err != nil {
+			return err
+		}
+		world, ok := h.world(r.PostFormValue("world"))
 		if !ok {
 			return notYours
 		}
@@ -651,7 +671,11 @@ func (s *Service) token(w http.ResponseWriter, r *http.Request, sess login.Sessi
 	var token string
 	world := r.PostFormValue("world")
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) (err error) {
-		if !s.holds(ctx, sess.Account).in(world) {
+		h, err := s.holds(ctx, sess.Account)
+		if err != nil {
+			return err
+		}
+		if !h.in(world) {
 			return notYours
 		}
 		token, err = s.c.Net.NewStreamToken(ctx, world, sess.Account)
