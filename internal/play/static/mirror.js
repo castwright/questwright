@@ -22,7 +22,7 @@ export class Mirror {
   // save takes the look in words, or '' for the one they were dealt.
   constructor(root, sprites, save) {
     Object.assign(this, { root, sprites, save, looks: sprites.looks });
-    root.addEventListener('close', () => { this.who = null; });
+    root.addEventListener('close', () => { if (!root.open) this.who = null; }); // it can come late, once it's open again
   }
 
   open({ key, name, class: cls, race, look }) {

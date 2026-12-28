@@ -1344,6 +1344,9 @@ func browserMirror(t *testing.T, pw *playWorld, b *tab) {
 	if blank := b.must(`[...document.querySelectorAll('#mirror canvas')].filter((c) => !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean)).length + ' of ' + (document.querySelectorAll('#mirror canvas').length > 40)`); blank != "0 of true" {
 		t.Errorf("blank pictures: %s", blank)
 	}
+	// Shut and opened again in one go: the news that it shut comes after.
+	b.must(`(() => { const m = document.getElementById('mirror'); m.close(); document.getElementById('restyle').click(); return ''; })()`)
+	b.must(`new Promise((done) => setTimeout(done, 50)) && ''`)
 	pick("hat", "straw")
 	pick("hair", "mohawk")
 	b.sees("mirror", "it came off")
