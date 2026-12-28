@@ -337,7 +337,13 @@ func (w *World) pages() http.Handler {
 	mux.Handle(prefix+"/", http.StripPrefix(prefix, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		play.Handler(w.platforms()...).ServeHTTP(rw, r) // which players to allow changes with its channels
 	})))
-	mux.Handle(prefix+"/api/", http.StripPrefix(prefix, w.live.Handler()))
+	api := http.StripPrefix(prefix, w.live.Handler())
+	mux.Handle(prefix+"/api/", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		// Only this touches the heroes, so it's all that removing the world waits for.
+		if !w.calls.do(func() { api.ServeHTTP(rw, r) }) {
+			http.NotFound(rw, r)
+		}
+	}))
 	mux.Handle(prefix+"/pack/", http.StripPrefix(prefix+"/pack", w.sprites.Handler()))
 	return mux
 }
@@ -356,9 +362,11 @@ func heroLooks() []string {
 // because worlds come and go.
 func (s *Server) serveWorld(rw http.ResponseWriter, r *http.Request) {
 	w := s.World(r.PathValue("world"))
-	if w == nil || !w.calls.do(func() { w.handler.ServeHTTP(rw, r) }) {
+	if w == nil {
 		http.NotFound(rw, r)
+		return
 	}
+	w.handler.ServeHTTP(rw, r)
 }
 
 // Handler serves /healthz and each world at /w/<id>/: the play client, and its
@@ -394,7 +402,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/studio", h)
 		mux.Handle("/studio/", h)
 	}
-	return mux
+	return cutStalled(mux)
 }
 
 // Run ticks every world, runs the adapters and presence sources, and serves HTTP until ctx

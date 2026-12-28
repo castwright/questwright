@@ -48,25 +48,33 @@ func newPeople(base store.Store, log *slog.Logger) *account.Manager {
 }
 
 // Holder is the account a platform identity ("twitch|1234") is linked to, or ""
-// if there's none, or no telling. Both sides have to agree: an account can be
+// if there's none. Both sides have to agree: an account can be
 // named after an identity that has since left it.
-func (s *Server) Holder(ctx context.Context, ident string) string {
+func (s *Server) Holder(ctx context.Context, ident string) (string, error) {
 	platform, id, ok := strings.Cut(ident, "|")
 	if !ok || id == "" || !account.IsPlatform(platform) {
-		return ""
+		return "", nil
 	}
 	// Not Resolve: that gives an identity an account to play on, and this only asks.
-	acct, ok := s.people.SessionAccount(ctx, "", ident)
-	if !ok || !slices.Contains(s.people.Identities(ctx, acct), ident) {
-		return ""
+	acct, ok, err := s.people.CheckSession(ctx, "", ident)
+	if err != nil || !ok {
+		return "", err
 	}
-	return acct
+	if on, err := s.people.CheckIdentities(ctx, acct); err != nil || !slices.Contains(on, ident) {
+		return "", err
+	}
+	return acct, nil
 }
 
-// lookUpOwner brings what b remembers up to date and returns it.
+// lookUpOwner brings what b remembers up to date and returns it, or "" if there's
+// no telling right now.
 func (s *Server) lookUpOwner(ctx context.Context, b *binding) string {
 	if ident := b.ident(); ident != "" {
-		if now := s.Holder(ctx, ident); now != b.ownedBy() {
+		now, err := s.Holder(ctx, ident)
+		if err != nil {
+			return ""
+		}
+		if now != b.ownedBy() {
 			b.owner.Store(&now)
 		}
 	}
@@ -253,7 +261,7 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 	if acct == "" {
 		return live.Streamer{}, false
 	}
-	if w.founder != "" && s.Holder(ctx, w.founder) == acct {
+	if founder, _ := s.Holder(ctx, w.founder); founder == acct {
 		return live.Streamer{Key: acct, Online: w.Game.Online, Chatters: w.chatters, Tip: w.tip,
 			GoingLive: func() int { return s.goingLive(w.channels()) }}, true
 	}

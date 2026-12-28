@@ -164,7 +164,7 @@ func TestOwnershipFollowsTheIdentity(t *testing.T) {
 	own := slow("own", theirs("ann3"))
 	own.Founder = "twitch|id-ann3"
 	must(t, n.AddWorld(ctx, own))
-	if got := n.Holder(ctx, "twitch|id-ann2"); got != "" {
+	if got := holder(t, n, "twitch|id-ann2"); got != "" {
 		t.Fatalf("holder of an identity nobody signed in with = %q", got)
 	}
 
@@ -175,7 +175,7 @@ func TestOwnershipFollowsTheIdentity(t *testing.T) {
 		t.Fatalf("survivor = %s", p.Survivor)
 	}
 	link(t, n, other, "twitch|id-ann2")
-	if got := n.Holder(ctx, "twitch|id-ann"); got != other {
+	if got := holder(t, n, "twitch|id-ann"); got != other {
 		t.Fatalf("after a merge, ann's channel belongs to %q; want %q", got, other)
 	}
 	for _, ch := range []string{"ann", "ann2"} {
@@ -194,7 +194,7 @@ func TestOwnershipFollowsTheIdentity(t *testing.T) {
 
 	// Unlinked: nobody on the old account keeps it.
 	unlink(n, "ann")
-	if got := n.Holder(ctx, "twitch|id-ann"); got == other {
+	if got := holder(t, n, "twitch|id-ann"); got == other {
 		t.Fatal("the old account still holds an identity that left it")
 	}
 	if c, _ := n.Channel("tw", "ann"); c.Owner == other {
@@ -227,14 +227,14 @@ func TestUnlinkedFromTheAccountNamedAfterIt(t *testing.T) {
 	defer n.Close()
 	acct := signIn(t, n, "twitch|id-ann")
 	link(t, n, acct, "youtube|UCann")
-	if n.Holder(t.Context(), "twitch|id-ann") != acct {
+	if holder(t, n, "twitch|id-ann") != acct {
 		t.Fatal("not the holder to begin with")
 	}
 	unlink(n, "ann")
-	if got := n.Holder(t.Context(), "twitch|id-ann"); got == acct {
+	if got := holder(t, n, "twitch|id-ann"); got == acct {
 		t.Errorf("the account it left still holds it: %q", got)
 	}
-	if got := n.Holder(t.Context(), "youtube|UCann"); got != acct {
+	if got := holder(t, n, "youtube|UCann"); got != acct {
 		t.Errorf("the identity that stayed is held by %q", got)
 	}
 }
@@ -533,4 +533,11 @@ func TestViewerInTwoChatsIsOnBothOverlays(t *testing.T) {
 	see("left ann", 0, 1)
 	tw.Presence("bob").Absent("", "fan", "id-fan", presence.Part)
 	see("left bob", 0, 0)
+}
+
+func holder(t *testing.T, n *network, ident string) string {
+	t.Helper()
+	acct, err := n.Holder(t.Context(), ident)
+	must(t, err)
+	return acct
 }

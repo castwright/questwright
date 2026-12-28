@@ -207,7 +207,11 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusOK, homePage, v)
 		return
 	}
-	h := s.holds(ctx, sess.Account)
+	h, err := s.holds(ctx, sess.Account)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	v = homeView{
 		SignedIn: true, Display: s.c.Login.Display(ctx, sess), CSRF: sess.CSRF,
 		Notice: notices[r.URL.Query().Get("done")], Member: h.member(),
