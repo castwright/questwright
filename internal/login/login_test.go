@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -610,12 +611,46 @@ func TestLogout(t *testing.T) {
 	}
 }
 
+// agingJar drops the session cookie when the harness's clock says it's run out.
+// cookiejar goes by the real one.
+type agingJar struct {
+	http.CookieJar
+	h    *harness
+	dies time.Time
+}
+
+func (j *agingJar) SetCookies(u *url.URL, cs []*http.Cookie) {
+	for _, c := range cs {
+		if c.Name == sessionCookie {
+			j.dies = j.h.svc.now().Add(time.Duration(c.MaxAge) * time.Second)
+		}
+	}
+	j.CookieJar.SetCookies(u, cs)
+}
+
+func (j *agingJar) Cookies(u *url.URL) []*http.Cookie {
+	return slices.DeleteFunc(j.CookieJar.Cookies(u), func(c *http.Cookie) bool {
+		return c.Name == sessionCookie && j.h.svc.now().After(j.dies)
+	})
+}
+
+// The browser has to keep its cookie for as long as the session lasts.
 func TestSessionSlidesThenExpires(t *testing.T) {
 	h := newHarness(t)
 	h.idp.add("c1", user{"1234", "Bob"})
 	c := browser(t)
+	c.Jar = &agingJar{CookieJar: c.Jar, h: h}
 	h.signIn(c, "twitch", "c1", "").Body.Close()
 	h.advance(20 * 24 * time.Hour)
+	// The first thing a page asks for may be something that can't set a cookie.
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	at, _ := url.Parse(h.srv.URL)
+	for _, ck := range c.Jar.Cookies(at) {
+		r.AddCookie(ck)
+	}
+	if _, ok, err := h.svc.Lookup(r); !ok || err != nil {
+		t.Fatalf("lookup = %v, %v", ok, err)
+	}
 	if !h.me(c).SignedIn {
 		t.Fatal("signed out after 20 days")
 	}

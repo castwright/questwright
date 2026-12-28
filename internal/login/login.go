@@ -270,11 +270,16 @@ func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, acct,
 	if err := s.save(ctx, sess); err != nil {
 		return err
 	}
+	s.setCookie(w, sess)
+	return nil
+}
+
+// setCookie has the browser keep its session for as long as we do.
+func (s *Service) setCookie(w http.ResponseWriter, sess Session) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: sess.id, Path: "/", MaxAge: int(sessionTTL.Seconds()),
+		Name: sessionCookie, Value: sess.id, Path: "/", MaxAge: int(sess.Expires.Sub(s.now()).Seconds()),
 		HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode,
 	})
-	return nil
 }
 
 // Display is the name of whoever is signed in.
@@ -591,12 +596,15 @@ type pendingView struct {
 	Retire   map[string]int64 `json:"retire"`
 }
 
-func (s *Service) view(r *http.Request) (meView, error) {
+// view is who's signed in. It renews their cookie every time, not just when the
+// session slides: that may have been on a request that couldn't set one.
+func (s *Service) view(w http.ResponseWriter, r *http.Request) (meView, error) {
 	v := meView{Platforms: s.providerTypes()}
 	sess, ok, err := s.Lookup(r)
 	if err != nil || !ok {
 		return v, err
 	}
+	s.setCookie(w, sess)
 	ctx := r.Context()
 	v.SignedIn, v.Account, v.CSRF = true, sess.Account, sess.CSRF
 	v.Display = s.accts.Display(ctx, sess.Account)
@@ -608,7 +616,7 @@ func (s *Service) view(r *http.Request) (meView, error) {
 }
 
 func (s *Service) me(w http.ResponseWriter, r *http.Request) {
-	v, err := s.view(r)
+	v, err := s.view(w, r)
 	if err != nil {
 		s.unsure(w, r, err)
 		return
