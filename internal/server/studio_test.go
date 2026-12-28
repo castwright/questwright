@@ -2050,3 +2050,75 @@ func TestStudioFailedReadStillCancels(t *testing.T) {
 		t.Errorf("with a grant nobody can read = %d %s", p.code, text(p.body))
 	}
 }
+
+// The adapter can refresh a channel's token while its streamer is leaving. The new
+// one's cancelled, even if a write fails after that and the server restarts.
+func TestStudioCancelsATokenRefreshedMeanwhile(t *testing.T) {
+	for path, form := range map[string][]string{
+		"/studio/leave":        {"platform", "twitch", "channel", "ann"},
+		"/studio/world/remove": {"world", "ann"},
+	} {
+		t.Run(path, func(t *testing.T) {
+			for at := 0; ; at++ { // the write that fails; 0 is none
+				var mu sync.Mutex
+				var cancelled []string
+				twitch := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, q *http.Request) {
+					mu.Lock()
+					defer mu.Unlock()
+					cancelled = append(cancelled, q.PostFormValue("token"))
+				}))
+				defer twitch.Close()
+				r := newStudio(t, func(c *Config) {
+					c.Network.Enrollment = "open"
+					p := c.Connections.Providers["twitch"]
+					p.RevokeURL = twitch.URL
+					c.Connections.Providers["twitch"] = p
+				})
+				ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", "")
+				key := connections.ChannelKey("tw", "ann")
+				old, _, err := r.vault.Get(t.Context(), key)
+				must(t, err)
+				old.Expiry = time.Now().Add(2 * time.Minute) // due a refresh, but it still works
+				must(t, r.vault.Put(t.Context(), key, old))
+				src, err := r.hub("tw").ChannelGrant(t.Context(), "ann")
+				must(t, err)
+				var fresh string
+				r.st.hold(func() {
+					tok, err := src.Token()
+					must(t, err)
+					fresh = tok.AccessToken
+					r.st.set(at, false) // it's the writes after this that matter
+				})
+				ann.post(path, form...)
+				failed := at > 0 && r.st.count() >= at
+				r.st.set(0, false)
+				if fresh == "" || fresh == old.AccessToken {
+					t.Fatal("it wasn't refreshed")
+				}
+				if failed {
+					r.restart()
+					if r.worldOf("tw", "ann") != "" {
+						continue // it never got going
+					}
+					ctx, stop := context.WithCancel(t.Context())
+					ran := make(chan struct{})
+					go func() { r.studio.Run(ctx); close(ran) }()
+					r.owes(0)
+					stop()
+					<-ran
+				}
+				mu.Lock()
+				if got := slices.Compact(cancelled); !slices.Equal(got, []string{fresh}) {
+					t.Errorf("write %d failed: cancelled %v; want %s", at, got, fresh)
+				}
+				mu.Unlock()
+				if at > 0 && !failed {
+					if at < 5 {
+						t.Fatalf("only %d writes: the test isn't seeing them", at-1)
+					}
+					return
+				}
+			}
+		})
+	}
+}

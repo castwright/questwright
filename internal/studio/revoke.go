@@ -45,6 +45,14 @@ func (s *Service) seal(w *owed, t connections.Token) error {
 	return err
 }
 
+func (s *Service) unseal(w owed) (t connections.Token, err error) {
+	plain, err := s.sealer.Open(w.Grant, owedLabel)
+	if err == nil {
+		err = json.Unmarshal(plain, &t)
+	}
+	return t, err
+}
+
 // goner is a channel that's out, and what came of cancelling its grant.
 type goner struct {
 	Channel
@@ -100,11 +108,7 @@ func (s *Service) cancel(ctx context.Context, ws []owed) map[string]outcome {
 
 func (s *Service) cancelOne(ctx context.Context, w *owed) outcome {
 	log := s.c.Log.With("platform", w.Channel.Platform, "channel", w.Channel.Name)
-	var t connections.Token
-	plain, err := s.sealer.Open(w.Grant, owedLabel)
-	if err == nil {
-		err = json.Unmarshal(plain, &t)
-	}
+	t, err := s.unseal(*w)
 	if err != nil {
 		log.Warn("studio: a grant to cancel can't be read", "err", err)
 		return refused
