@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.1](https://github.com/castwright/questwright/compare/v0.50.0...v0.50.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **irc:** look again at who's in each channel ([bc383c3](https://github.com/castwright/questwright/commit/bc383c3a357054504343c6fa3ecd616a1d06e274))
+* **irc:** look again at who's in each channel ([5b14e75](https://github.com/castwright/questwright/commit/5b14e7542c62c8321632fee116b6fc89150e5370))
+
 ## [0.50.0](https://github.com/castwright/questwright/compare/v0.49.4...v0.50.0) (2026-12-28)
 
 
