@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -38,8 +39,19 @@ func (r *connection) appAPI(ctx context.Context) (*helix, oauth2.TokenSource) {
 	return &helix{http: r.a.http, apiURL: r.a.cfg.APIURL, idURL: r.a.cfg.IDURL, clientID: app.ClientID, tokens: ts}, ts
 }
 
-// sendLoop sends queued lines as the bot, paced under Twitch's chat limits.
-func (a *Adapter) sendLoop(ctx context.Context, app, bot *helix, botID string) {
+// keepApp swaps the app's token for a new one if it stops validating. Without one
+// the bot sends with its own.
+func (r *connection) keepApp(ctx context.Context, app *atomic.Pointer[helix], ts oauth2.TokenSource) {
+	for ts != nil && r.a.revalidate(ctx, ts) != nil {
+		var api *helix
+		api, ts = r.appAPI(ctx)
+		app.Store(api)
+	}
+}
+
+// sendLoop sends queued lines as the bot, paced under Twitch's chat limits. app
+// holds nil when there's no app token.
+func (a *Adapter) sendLoop(ctx context.Context, app *atomic.Pointer[helix], bot *helix, botID string) {
 	lim := pace.New(a.cfg.Rate.Burst, a.cfg.Rate.PerSecond, time.Now)
 	for {
 		select {
@@ -54,7 +66,7 @@ func (a *Adapter) sendLoop(ctx context.Context, app, bot *helix, botID string) {
 			if !lim.Wait(ctx) || !sleep(ctx, time.Until(c.free)) {
 				return
 			}
-			err := a.post(ctx, app, bot, c, botID, clip(m.text))
+			err := a.post(ctx, app.Load(), bot, c, botID, clip(m.text))
 			c.free = time.Now().Add(channelGap)
 			if err != nil && ctx.Err() == nil {
 				a.log.Warn("send failed", "channel", m.channel, "err", err)

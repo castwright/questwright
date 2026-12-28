@@ -752,7 +752,8 @@ A player's identity is their Twitch user ID, so a rename keeps their hero.
 Grants are validated hourly, as Twitch requires, and the log says which to
 reconnect when one stops validating. For the bot account that restarts the
 adapter. For a streamer it only costs their own channel its stream events —
-everyone else's carry on.
+everyone else's carry on. Twitch being too busy to answer costs nothing: the grant
+stays in use and is checked again every minute.
 
 ### YouTube
 

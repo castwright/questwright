@@ -71,6 +71,7 @@ const (
 	maxLen             = 500 // Twitch's chat message limit
 	outboxSize         = 256
 	revalidateEvery    = time.Hour
+	revalidateRetry    = time.Minute // when Twitch didn't say either way
 	liveCheckEvery     = 5 * time.Minute
 	liveSettle         = 3 * time.Minute // Get Streams lags the events by a few minutes
 )
@@ -246,11 +247,11 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		app, ts := r.appAPI(ctx)
-		if app != nil {
-			wg.Go(func() { r.fail(a.revalidate(ctx, ts)) })
-		}
-		a.sendLoop(ctx, app, r.botAPI, bot.UserID)
+		api, ts := r.appAPI(ctx)
+		var app atomic.Pointer[helix]
+		app.Store(api)
+		wg.Go(func() { r.keepApp(ctx, &app, ts) })
+		a.sendLoop(ctx, &app, r.botAPI, bot.UserID)
 	})
 	wg.Go(func() { r.checkLive(ctx) })
 	wg.Go(func() { r.fail(a.revalidate(ctx, botTS)) })
@@ -653,20 +654,27 @@ func refused(err error) bool {
 
 // revalidate checks the grant hourly, as Twitch requires. One that stops
 // validating ends whatever was using it: the adapter for the bot's, a channel's
-// events for a streamer's. Trying again logs what needs reconnecting.
+// events for a streamer's. Trying again logs what needs reconnecting. Twitch
+// failing to answer says nothing about the grant, so that's only asked again.
 func (a *Adapter) revalidate(ctx context.Context, ts oauth2.TokenSource) error {
-	t := time.NewTicker(revalidateEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
+	wait, unsure := revalidateEvery, false
+	for sleep(ctx, wait) {
+		_, err := validate(ctx, a.http, a.cfg.IDURL, ts)
+		switch {
+		case err == nil:
+			wait, unsure = revalidateEvery, false
+		case ctx.Err() != nil:
 			return nil
-		case <-t.C:
-			if _, err := validate(ctx, a.http, a.cfg.IDURL, ts); err != nil && ctx.Err() == nil {
-				return fmt.Errorf("revalidating a grant: %w", err)
+		case errors.Is(err, errInvalid) || errors.Is(err, connections.ErrReconnect):
+			return fmt.Errorf("revalidating a grant: %w", err)
+		default:
+			if !unsure { // said once, not on every try
+				a.log.Warn("can't check a grant with Twitch; still using it, and trying again every minute", "err", err)
 			}
+			wait, unsure = revalidateRetry, true
 		}
 	}
+	return nil
 }
 
 // chatEvent is channel.chat.message.
