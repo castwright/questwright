@@ -34,22 +34,23 @@ type fakeTwitch struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu       sync.Mutex
-	sessions map[string]*websocket.Conn // session ID → conn
-	owner    map[string]string          // session ID → token that subscribed on it
-	subs     []string                   // "type@token"
-	sent     []string                   // "broadcaster sender text"
-	chatters []chatter
-	live     []string // user IDs on air
-	nextID   int
-	deleted  []string // subscription IDs
-	usersOK  bool     // GET /users works
-	revoked  map[string]bool
-	made     map[string]string // session, type and broadcaster → subscription ID
-	noApp    map[string]bool   // broadcaster ID → it won't take the app's token
-	badged   []string          // lines sent with the app's token
-	flaky    string            // event type whose next subscription fails
-	closed   map[string]bool   // broadcaster ID → its chat takes a grant it hasn't given
+	mu           sync.Mutex
+	sessions     map[string]*websocket.Conn // session ID → conn
+	owner        map[string]string          // session ID → token that subscribed on it
+	subs         []string                   // "type@token"
+	sent         []string                   // "broadcaster sender text"
+	chatters     []chatter
+	chattersRead int      // times the list's been read
+	live         []string // user IDs on air
+	nextID       int
+	deleted      []string // subscription IDs
+	usersOK      bool     // GET /users works
+	revoked      map[string]bool
+	made         map[string]string // session, type and broadcaster → subscription ID
+	noApp        map[string]bool   // broadcaster ID → it won't take the app's token
+	badged       []string          // lines sent with the app's token
+	flaky        string            // event type whose next subscription fails
+	closed       map[string]bool   // broadcaster ID → its chat takes a grant it hasn't given
 }
 
 var identities = map[string]identity{
@@ -208,6 +209,7 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 			return
 		}
 		f.mu.Lock()
+		f.chattersRead++
 		list := append([]chatter(nil), f.chatters...)
 		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": list, "pagination": map[string]string{}})
@@ -554,13 +556,17 @@ func TestChattersPresence(t *testing.T) {
 	})
 	f.setChatters(chatter{UserID: "42", UserLogin: "lurker"})
 	waitFor(t, "the leaver timing out", func() bool { _, _, p := hub.snapshot(); return strings.Contains(p, "-streamer:leaver/timeout") })
+	waitFor(t, "the lurker being mentioned again", func() bool { _, _, p := hub.snapshot(); return strings.Count(p, "+streamer:lurker") > 1 })
 	_ = stop()
 	_, _, p := hub.snapshot()
+	f.mu.Lock()
+	polls := f.chattersRead
+	f.mu.Unlock()
 	if strings.Contains(p, "qwbot") {
 		t.Errorf("the bot counted itself present: %s", p)
 	}
-	if strings.Count(p, "+streamer:lurker") != 1 {
-		t.Errorf("a steady chatter was marked present more than once: %s", p)
+	if n := strings.Count(p, "+streamer:lurker"); n > 2+polls/retellEvery {
+		t.Errorf("a steady chatter was marked present %d times in %d polls: %s", n, polls, p)
 	}
 	if !strings.Contains(p, "-streamer:lurker/timeout") {
 		t.Errorf("stopping didn't take the lurker offline: %s", p)

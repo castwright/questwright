@@ -158,9 +158,14 @@ type Activity struct {
 	seen map[string]*speaker
 }
 
+// tellAgain is how often someone who goes on talking is reported again. Whoever
+// hears it may have missed the last one, or had no use for it yet.
+const tellAgain = time.Minute
+
 type speaker struct {
 	network, nick, account, channel string
 	last                            time.Time
+	told                            time.Time        // when they were last reported present
 	heard                           map[string]heard // by lower-cased channel; only with Follow
 }
 
@@ -190,7 +195,7 @@ func NewActivity(window time.Duration, now func() time.Time) *Activity {
 
 // Observe records a channel message. A speaker who wasn't present becomes
 // present; one who was has their window reset, and is reported present again if
-// they go by another nick now. Private and empty messages
+// they go by another nick now, or it's been a minute. Private and empty messages
 // don't count.
 func (a *Activity) Observe(msg chat.Message) {
 	if msg.Private || msg.Text == "" {
@@ -206,7 +211,7 @@ func (a *Activity) Observe(msg chat.Message) {
 		}
 	}
 	moved := ok && a.Follow && !strings.EqualFold(sp.channel, msg.Channel)
-	if ok && !moved && strings.EqualFold(sp.nick, msg.Nick) {
+	if ok && !moved && strings.EqualFold(sp.nick, msg.Nick) && sp.last.Sub(sp.told) < tellAgain {
 		a.mu.Unlock()
 		return
 	}
@@ -216,6 +221,7 @@ func (a *Activity) Observe(msg chat.Message) {
 		return
 	}
 	now := &speaker{network: msg.Network, nick: msg.Nick, account: msg.Account, channel: msg.Channel, last: a.now()}
+	now.told = now.last
 	if ok {
 		now.heard = sp.heard
 	} else if a.Follow {

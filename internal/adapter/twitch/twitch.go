@@ -809,6 +809,10 @@ func (r *connection) checkLive(ctx context.Context) {
 	}
 }
 
+// retellEvery is how many polls apart the world hears about everyone on the
+// chatters list again, in case it missed them or they've made a hero since.
+const retellEvery = 5
+
 // pollChatters reads the channel's chatters list on a timer and tells the
 // world who arrived and who left. Lurkers who never type still count. When it
 // stops, everyone it had goes offline without a penalty: we stopped looking,
@@ -821,6 +825,7 @@ func (a *Adapter) pollChatters(ctx context.Context, api *helix, hub adapter.Hub,
 			sink.Absent("", login, "", presence.Timeout)
 		}
 	}()
+	polls := 0
 	poll := func() {
 		list, err := api.chatters(ctx, c.id, c.id)
 		if err != nil {
@@ -829,13 +834,14 @@ func (a *Adapter) pollChatters(ctx context.Context, api *helix, hub adapter.Hub,
 			}
 			return
 		}
+		polls++
 		now := map[string]string{}
 		for _, ch := range list {
 			if ch.UserID == botID {
 				continue
 			}
 			now[ch.UserID] = ch.UserLogin
-			if _, ok := present[ch.UserID]; !ok {
+			if _, ok := present[ch.UserID]; !ok || polls%retellEvery == 0 {
 				sink.Present("", ch.UserLogin, ch.UserID, c.login)
 			}
 		}
