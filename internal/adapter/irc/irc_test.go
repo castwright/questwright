@@ -492,3 +492,13 @@ func TestKickedTwiceStillComesBack(t *testing.T) {
 		t.Errorf("back %v after the second kick; want it to wait out the cooldown", took)
 	}
 }
+
+// Bytes that aren't letters come back in a reply, and don't take the server down.
+func TestReplyThatIsNotText(t *testing.T) {
+	ircd, _ := startWorld(t, "classic")
+	ircd.forget()
+	ircd.send(":x!x@h PRIVMSG #idle :!rpg status " + strings.Repeat("\x80", 420))
+	ircd.waitSent("PRIVMSG #idle", "\x80")
+	ircd.send(":alice!a@h PRIVMSG #idle :!rpg")
+	ircd.waitSent("PRIVMSG #idle", "alice")
+}

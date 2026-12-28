@@ -100,6 +100,7 @@ func TestWrap(t *testing.T) {
 		{"at a space", long, []string{long[:99], long[100:]}},
 		{"no spaces", strings.Repeat("x", 150), []string{strings.Repeat("x", 100), strings.Repeat("x", 50)}},
 		{"never inside a letter", strings.Repeat("é", 51) + "xé", []string{strings.Repeat("é", 50), "éxé"}},
+		{"not letters at all", strings.Repeat("\x80", 150), []string{strings.Repeat("\x80", 97), strings.Repeat("\x80", 53)}},
 		{"cut off at three", strings.Repeat("x", 400), []string{strings.Repeat("x", 100), strings.Repeat("x", 100), strings.Repeat("x", 97) + "…"}},
 	} {
 		if got := wrap(tc.text, 100); !slices.Equal(got, tc.want) {

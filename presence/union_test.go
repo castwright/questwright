@@ -193,3 +193,16 @@ func TestUnionToldAgainStaysPut(t *testing.T) {
 	u.From("list:#a").Absent("net", "bob", "7", Timeout)
 	eq(t, sink.take(), "absent net bob timeout")
 }
+
+// Chat letting go of someone the chatters list still has leaves them where the
+// list has them, whether or not the sink follows people about.
+func TestUnionToldAgainAfterChatLetsGo(t *testing.T) {
+	sink := &recSink{}
+	u := NewUnion(sink)
+	u.From("list").Present("tw", "bob", "7", "ann")
+	u.From("chat").Present("tw", "bob", "7", "ann")
+	u.From("chat").Absent("tw", "bob", "7", Timeout)
+	sink.take()
+	u.From("list").Present("tw", "bob", "7", "ann")
+	eq(t, sink.take(), "present tw bob 7 ann")
+}
