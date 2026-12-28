@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.9](https://github.com/castwright/questwright/compare/v0.50.8...v0.50.9) (2026-12-28)
+
+
+### Bug Fixes
+
+* keep accounts, heroes and worlds from being mixed up ([b8f2dc9](https://github.com/castwright/questwright/commit/b8f2dc9c7ca73f462d8390b4f5782ce0406ffdcd))
+* **studio:** keep worlds and tokens, and always cancel access ([27d5eec](https://github.com/castwright/questwright/commit/27d5eec87d19d2c02293e4e34843995f41aa4ca7))
+
 ## [0.50.8](https://github.com/castwright/questwright/compare/v0.50.7...v0.50.8) (2026-12-28)
 
 
