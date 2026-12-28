@@ -391,6 +391,7 @@ func TestBrowser(t *testing.T) {
 		{"captions fit a phone", "Bob", browserCaptions},
 		{"raids are acted out", "Bob", browserRaid},
 		{"heroes have their own looks", "Bob", browserLooks},
+		{"heroes ride what they own", "Bob", browserMounts},
 		{"you can pick your look", phoneViewer, browserMirror},
 		{"towns have buttons", phoneViewer, browserTown},
 		{"a wiped hero is gone", "Bob", browserWiped},
@@ -763,6 +764,10 @@ func browserHallHero(t *testing.T, pw *playWorld, b *tab) {
 	b.click("page-body", "Alice")
 	b.sees("other", "Alice")
 	b.sees("other", "Level 0")
+	b.scenery()
+	b.click("other", "Close")
+	b.click("page-body", "Alice")
+	b.until("their portrait", fmt.Sprintf(portrait, "other"))
 	if s := b.must(`(() => {
 		const r = document.querySelector('#other .close').getBoundingClientRect();
 		return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('dialog')?.id ?? 'nothing';
@@ -1253,6 +1258,55 @@ func browserLooks(t *testing.T, _ *playWorld, b *tab) {
 	}
 }
 
+// portrait is whether there's a picture of the hero in the element with this id.
+const portrait = `(() => {
+	const c = document.querySelector('#%s canvas.portrait');
+	return !!c && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean);
+})()`
+
+// A hero with a mount rides it on the map, every way it goes. In a boat, or knocked
+// out, they don't.
+func browserMounts(t *testing.T, _ *playWorld, b *tab) {
+	b.scenery()
+	b.must(`(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js'), { map } = await (await fetch('api/world')).json();
+		const sprites = await loadSprites(), c = document.createElement('canvas'), bad = [], drawn = [];
+		c.style.cssText = 'width:300px;height:300px';
+		document.body.append(c);
+		const v = new TopDown(c, sprites, map), figure = v.figure, town = map.towns[0];
+		v.stop();
+		v.resize();
+		v.figure = (name, ...rest) => { drawn.push(name); figure.call(v, name, ...rest); };
+		const at = (mount, x, y, hp = 5) => {
+			v.people.clear();
+			v.set({ weather: 'clear', party: [], lead: { key: 'k', name: 'Ann', class: 'bard', race: 'elf', mount, level: 3, x, y, hp, online: true } });
+			for (const dir of ['left', 'right', 'up', 'down']) {
+				v.people.get('k').dir = dir;
+				drawn.length = 0;
+				v.draw();
+				const own = drawn.filter((n) => n.startsWith('mount/')), want = 'mount/' + mount + '/' + (dir === 'right' ? 'left' : dir);
+				const rides = own.length === 2 && own.every((n) => n === want) && drawn.some((n) => n.startsWith('walk/bard/'));
+				const should = mount.startsWith('a ') && hp > 0 && !v.land.depth(x, y);
+				if (rides !== should || (!should && own.length)) bad.push([mount, x, y, hp, dir, own].join());
+			}
+		};
+		const { sprites: all } = await (await fetch('./static/topdown/manifest.json')).json();
+		const mounts = [...new Set(Object.keys(all).filter((n) => n.startsWith('mount/')).map((n) => n.split('/')[1]))];
+		if (mounts.length < 5) bad.push('only ' + mounts);
+		for (const m of [...mounts, '', 'one from a later version']) at(m, town.x, town.y);
+		at(mounts[0], town.x, town.y, 0);
+		let sea = null;
+		for (let y = 5; y < 500 && !sea; y += 7) for (let x = 5; x < 500 && !sea; x += 7) if (v.land.depth(x, y) >= 4) sea = [x, y];
+		if (!sea) bad.push('no sea'); else at(mounts[0], ...sea);
+		c.remove();
+		window.rode = bad.join(' | ') || 'fine';
+	})().catch((e) => { window.rode = String(e.stack || e); }), ''`)
+	b.until("the rides", `!!window.rode`)
+	if got := b.must(`window.rode`); got != "fine" {
+		t.Error(got)
+	}
+}
+
 // The mirror changes how your hero looks, for you and everyone else, and nothing
 // but looks.
 func browserMirror(t *testing.T, pw *playWorld, b *tab) {
@@ -1290,6 +1344,9 @@ func browserMirror(t *testing.T, pw *playWorld, b *tab) {
 	if blank := b.must(`[...document.querySelectorAll('#mirror canvas')].filter((c) => !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean)).length + ' of ' + (document.querySelectorAll('#mirror canvas').length > 40)`); blank != "0 of true" {
 		t.Errorf("blank pictures: %s", blank)
 	}
+	// Shut and opened again in one go: the news that it shut comes after.
+	b.must(`(() => { const m = document.getElementById('mirror'); m.close(); document.getElementById('restyle').click(); return ''; })()`)
+	b.must(`new Promise((done) => setTimeout(done, 50)) && ''`)
 	pick("hat", "straw")
 	pick("hair", "mohawk")
 	b.sees("mirror", "it came off")
@@ -1315,6 +1372,9 @@ func browserMirror(t *testing.T, pw *playWorld, b *tab) {
 		if (window.seen === undefined) { window.seen = ''; fetch('api/world').then((r) => r.json()).then((w) => { window.seen = w.online[0].look; }); }
 		return window.seen === %q;
 	})()`, want))
+
+	b.until("their portrait", fmt.Sprintf(portrait, "hero"))
+	b.fits("a portrait beside a long name")
 
 	// What's picked is there next time, and the dealt one is a click away.
 	b.load("")

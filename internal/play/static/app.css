@@ -153,6 +153,9 @@ dialog .close { float: right; }
 .tiles label:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
 .tiles input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .tiles canvas { width: 60px; height: 60px; }
+canvas.portrait { float: right; width: 96px; margin: 0 0 .5rem .8rem; padding: 6px 4px; border-radius: 6px; background: #4d7a45; image-rendering: pixelated; }
+dialog canvas.portrait { clear: right; margin-top: .6rem; }
+.meter, .bar, .stats { clear: both; }
 #restyle { margin-top: 1rem; }
 
 /* Twitch refuses to play in less than 400 by 300. */

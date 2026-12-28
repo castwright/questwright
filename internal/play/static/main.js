@@ -45,10 +45,19 @@ function drawSession() {
 const signInButtons = () => el('div', { class: 'row' }, state.who.platforms.map((p, i) =>
   el('a', { class: i ? 'btn' : 'btn go', href: `/login/${p}?next=${encodeURIComponent(location.pathname)}` }, `Sign in with ${PLATFORMS[p] || p}`)));
 
+// portrait is a hero's picture for their sheet, once the pictures are in.
+function portrait({ key, name, class: cls, race, look }) {
+  if (!scene) return null;
+  const { sprites } = scene, s = sprites.get(sprites.hero({ key, cls, race, look }, 'battle'));
+  const c = el('canvas', { class: 'portrait', role: 'img', 'aria-label': `${name}'s portrait`, width: s.w, height: s.h });
+  c.getContext('2d').drawImage(s.image, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+  return c;
+}
+
 function drawHero() {
   const root = $('hero');
   $('restyle').hidden = !state.hero || !scene; // it's all pictures: no use before they're in
-  if (state.hero) return root.replaceChildren(...panels.sheet(state.hero));
+  if (state.hero) return root.replaceChildren(...panels.sheet(state.hero, portrait(state.hero)));
   const chat = isStream() ? 'Or type !rpg in the stream chat.' : 'Join the channel and type !rpg to make one.';
   if (!state.who) {
     return root.replaceChildren(el('h2', {}, 'Watch the realm'), el('p', { class: 'pitch' }, `Heroes here level up while their players hang around. ${isStream() ? 'Type !rpg in the stream chat to make yours.' : chat}`));
@@ -145,13 +154,14 @@ async function restyle(what) {
   const { hero, said } = await post('api/act', state.who.csrf, { do: 'look', what });
   if (!hero || hero.look !== what) throw new Error(said);
   if (state.hero) state.hero.look = hero.look;
+  drawHero();
   drawScene();
 }
 
 function setupMirror(sprites) {
   const mirror = new Mirror($('mirror'), sprites, restyle), open = $('restyle');
   open.onclick = () => { if (state.hero) mirror.open(state.hero); };
-  open.hidden = !state.hero;
+  drawHero(); // with its picture, now there is one
 }
 
 // fightsChanged keeps the button for watching someone else's fight in step. The
@@ -326,7 +336,8 @@ async function openHero(key) {
   close.onclick = () => d.close();
   let body;
   try {
-    body = panels.sheet(await get(`hero/${encodeURIComponent(key)}`));
+    const h = await get(`hero/${encodeURIComponent(key)}`);
+    body = panels.sheet(h, portrait(h));
   } catch {
     body = [el('p', {}, "Couldn't open that hero. Try again in a moment.")];
   }

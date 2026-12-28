@@ -183,6 +183,11 @@ func TestManifestCoversTheGame(t *testing.T) {
 	for _, p := range game.Pets() {
 		need["pet/"+p.Name], need["battlepet/"+p.Name] = 2, 2
 	}
+	for _, k := range game.Mounts() {
+		for _, d := range []string{"up", "down", "left"} {
+			need["mount/"+k+"/"+d] = 6
+		}
+	}
 	for _, b := range append(game.Biomes(), "dungeon") {
 		if b != "dungeon" {
 			need["ground/"+b] = 3

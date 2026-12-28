@@ -274,7 +274,7 @@ you are. While standing at a town you can use its service:
   It's always plain: it replaces what you wore, name and affixes included.
   Also home to **`!rpg enchant <slot>`** and **`!rpg buy potion`**.
   And **`!rpg buy mount`**: a mount doubles how fast you travel to a town.
-  `!rpg mount` shows yours.
+  `!rpg mount` shows yours, and the play page has you riding it.
 - **Temple** (`!rpg revive`, `!rpg bless`) — if you're downed, get back up at full
   HP, or buy a temporary combat blessing.
 

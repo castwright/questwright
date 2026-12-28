@@ -9,6 +9,7 @@ import { Terrain, TILE, CHUNK_PX, DEEP, hash } from './terrain.js';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const JUMP = 60; // tiles: further than this in a tick isn't walking
+const SEAT = 16, LEGS = 5; // how far up a rider sits, and how much of a hero is legs
 const STEP = [0, 1, 0, 2]; // the walk cycle, as sprite frames
 const SHADOW = '#0c161455';
 const STALE = 20; // seconds after which a fight is old news
@@ -194,8 +195,8 @@ export class TopDown {
       here.add(p.key);
       const known = this.people.get(p.key);
       const delve = p.dungeon ? { name: p.dungeon, left: p.rooms, total: Math.max(p.rooms_total || 0, p.rooms, known?.delve?.name === p.dungeon ? known.delve.total : 0) } : null;
-      if (known) Object.assign(known, { name: p.name, cls: p.class, race: p.race, look: p.look, pet: p.pet, level: p.level, delve });
-      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, race: p.race, look: p.look, pet: p.pet, level: p.level, delve, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
+      if (known) Object.assign(known, { name: p.name, cls: p.class, race: p.race, look: p.look, mount: p.mount, pet: p.pet, level: p.level, delve });
+      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, race: p.race, look: p.look, mount: p.mount, pet: p.pet, level: p.level, delve, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
     }
     for (const k of this.people.keys()) if (!here.has(k)) this.people.delete(k);
     this.pick();
@@ -377,6 +378,18 @@ export class TopDown {
     this.figure(name, x, bottom, p.dir === 'right', oars * 2 + 1, 0);
   }
 
+  // ride draws a hero on their mount: its far side, them from the waist up, then
+  // the near side.
+  ride(p, x, y, step, wet) {
+    const { g } = this, dir = p.dir === 'right' ? 'left' : p.dir, name = `mount/${p.mount}/${dir}`, flip = p.dir === 'right', up = y - SEAT - (step ? 1 : 0) + wet;
+    this.figure(name, x, y, flip, step * 2, wet);
+    g.save();
+    g.beginPath(); g.rect(x - 40, up - 60, 80, 60); g.clip();
+    this.figure(this.walker(p, p.dir), x, up + LEGS, flip, 0, 0);
+    g.restore();
+    this.figure(name, x, y, flip, step * 2 + 1, wet);
+  }
+
   person(p, cx, cy, things) {
     const { g, w, h, sprites, t } = this, { lead } = this.state;
     const [mx, my] = this.where(p), x = Math.round(mx * TILE + 8 - cx), y = Math.round(my * TILE + 12 - cy);
@@ -389,6 +402,7 @@ export class TopDown {
       return;
     }
     const deep = this.land.depth(Math.round(mx), Math.round(my)), wet = deep > 0, rows = deep >= ROW, walk = this.walking(p);
+    const rides = !down && !rows && this.sprites.get(`mount/${p.mount}/down`), high = rides ? 13 : 0; // how much further up their head is
     if (p.pet && !down) {
       const back = { left: [18, 0], right: [-18, 0], up: [-13, 6], down: [13, -6] }[p.dir].map((v) => (rows ? v * 2 : v));
       const goal = [mx * TILE + back[0], my * TILE + back[1]], k = still.matches || !p.dog ? 1 : Math.min(1, (this.dt || 0) * 5);
@@ -398,19 +412,20 @@ export class TopDown {
     }
     things.push({ y: y + 0.5, draw: () => {
       g.globalAlpha = away ? 0.6 : 1;
-      if (!wet) this.shadow(x, y, 20);
+      if (!wet) this.shadow(x, y, rides ? 38 : 20);
       if (rows && !down) this.boat(p, x, y, walk);
+      else if (rides) this.ride(p, x, y, walk ? STEP[Math.floor(t * 7) % 4] : 0, wet ? 9 : 0);
       else if (down) this.figure('grave', x, y, false, 0, 0);
       else this.figure(this.walker(p, p.dir), x, y, p.dir === 'right', walk ? STEP[Math.floor(t * 6) % 4] : 0, wet ? 9 : 0);
       g.globalAlpha = 1;
     } });
-    this.label(p.name, x, y - 32, mine ? '#ffd98a' : '#ffffff', 80, mine ? 15 : 12, mine ? 0 : 1);
+    this.label(p.name, x, y - 32 - high, mine ? '#ffd98a' : '#ffffff', 80, mine ? 15 : 12, mine ? 0 : 1);
     if (p.mark && this.clock() - p.mark.at < STALE) {
-      const my2 = y - 50 - (still.matches ? 0 : Math.round(Math.abs(Math.sin(t * 4)) * 3));
+      const my2 = y - 50 - high - (still.matches ? 0 : Math.round(Math.abs(Math.sin(t * 4)) * 3));
       this.marks.push({ x, y: y - 24, f: p.mark.f });
       things.push({ y: 1e6, draw: () => sprites.draw(g, 'fight', x - 8, my2 + 8) });
     }
-    if (away) this.label('z', x + 12 + Math.sin(t * 2), y - 24 - (t * 3) % 6, '#ffffff', 20, 14);
+    if (away) this.label('z', x + 12 + Math.sin(t * 2), y - 24 - high - (t * 3) % 6, '#ffffff', 20, 14);
   }
 
   walker(who, dir) { return this.sprites.hero(who, dir === 'right' ? 'left' : dir); }
