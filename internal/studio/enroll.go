@@ -405,6 +405,9 @@ func (s *Service) takeOut(ctx context.Context, acct, world string, cs []Channel,
 	for _, c := range cs {
 		c.World = world
 		t, err := s.c.Net.Grant(ctx, c.Adapter, c.Name)
+		if err != nil && !errors.Is(err, connections.ErrUnreadable) {
+			return nil, err // going on would delete it, and then nobody could cancel it
+		}
 		if err != nil {
 			s.c.Log.Info("studio: no readable grant to revoke", "platform", c.Platform, "channel", c.Name, "err", err)
 		}

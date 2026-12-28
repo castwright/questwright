@@ -2015,3 +2015,38 @@ func TestStudioNoTokenForWhoeverLeft(t *testing.T) {
 		}
 	}
 }
+
+// Whichever read fails while they leave, the platform is asked to cancel the grant,
+// if not on that try then on the next. One that can't be read at all doesn't keep them.
+func TestStudioFailedReadStillCancels(t *testing.T) {
+	leave := func(ann *browser) reply {
+		return ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
+	}
+	for at := 1; ; at++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+		blip := &readBlip{Store: r.st.Store, at: at}
+		r.st.Store = blip
+		leave(ann)
+		blip.mu.Lock()
+		done := blip.n < at
+		blip.at = 0
+		blip.mu.Unlock()
+		if p := leave(ann); p.code != http.StatusOK || r.worldOf("tw", "ann") != "" {
+			t.Errorf("read %d failed: trying again = %d %s", at, p.code, text(p.body))
+		}
+		if got := slices.Compact(r.at.revocations()); !slices.Equal(got, []string{"twitch 1"}) {
+			t.Errorf("read %d failed: the platform was asked to cancel %v", at, got)
+		}
+		if done {
+			break
+		}
+	}
+
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	must(t, r.base.SetStr(t.Context(), connections.ChannelKey("tw", "ann"), "garbage"))
+	if p := leave(ann); p.code != http.StatusOK || !strings.Contains(p.body, "do that yourself") || r.worldOf("tw", "ann") != "" {
+		t.Errorf("with a grant nobody can read = %d %s", p.code, text(p.body))
+	}
+}

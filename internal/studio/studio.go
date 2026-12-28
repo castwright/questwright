@@ -93,7 +93,9 @@ type Network interface {
 	Unbind(ctx context.Context, c Channel) error // from c.World, and nil if it isn't there
 
 	PutGrant(ctx context.Context, adapter, name string, t connections.Token) error
-	Grant(ctx context.Context, adapter, name string) (connections.Token, error) // as it's stored: it may have run out
+	// Grant is as it's stored, so it may have run out. It's empty if there's none, and
+	// connections.ErrUnreadable if there's no reading it.
+	Grant(ctx context.Context, adapter, name string) (connections.Token, error)
 	DeleteGrant(ctx context.Context, adapter, name string) error
 	// UsesYouTube reports whether the server holds any grant from this YouTube
 	// channel: a bot's, or for playing there. It's an error if it can't tell.
