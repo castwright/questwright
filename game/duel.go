@@ -15,6 +15,15 @@ import (
 // rights only — no clock changes, no HP, no rewards — so they can't be farmed,
 // just enjoyed. A vanity win counter keeps score.
 
+// Duel is how a spar went, for a client to act out.
+type Duel struct {
+	Rival      string `json:"-"` // the other hero's character key
+	Power      int64  `json:"power"`
+	RivalPower int64  `json:"-"`
+	Rounds     []bool `json:"rounds"` // whether the challenger took each one
+	Won        bool   `json:"won"`    // the challenger did
+}
+
 func duelWinsField() string { return "duelw" }
 
 // duelPower is a character's standing combat strength for a spar: item power,
@@ -86,8 +95,10 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 
 	chPow, oppPow := m.duelPower(ctx, chKey), m.duelPower(ctx, opp.key)
 	chWins, oppWins := 0, 0
-	for r := 0; r < 3; r++ {
-		if m.roll(int(chPow)+1) >= m.roll(int(oppPow)+1) {
+	rounds := make([]bool, 3)
+	for r := range rounds {
+		rounds[r] = m.roll(int(chPow)+1) >= m.roll(int(oppPow)+1)
+		if rounds[r] {
 			chWins++
 		} else {
 			oppWins++
@@ -100,6 +111,7 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 		winner, ws, ls = opp, oppWins, chWins
 	}
 	wins, _ := m.store.HIncr(ctx, sheetKey(winner.key), duelWinsField(), 1)
+	m.publish(Event{Kind: EventDuel, Hero: chKey, Duel: &Duel{Rival: opp.key, Power: chPow, RivalPower: oppPow, Rounds: rounds, Won: chWins > oppWins}})
 	m.answer(msg.Network, msg.Channel,
 		"⚔️ %s [%d] and %s [%d] spar — %s takes it %d–%d! (friendly; %s's %s career win.)",
 		ch, chPow, opp, oppPow, winner, ws, ls, winner, ordinal(wins))
