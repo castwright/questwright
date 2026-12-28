@@ -471,7 +471,34 @@ func (s *Server) idle(t *topology) []string {
 			out = append(out, id)
 		}
 	}
+	for _, id := range s.configured {
+		if t.byID[id] == nil && !slices.Contains(out, id) && store.ValidWorld(id) {
+			out = append(out, id)
+		}
+	}
 	return out
+}
+
+// configuredKey holds the ID of every world the config has ever had, as fields. One
+// that's been taken out of the file still has its heroes.
+const configuredKey = "server:configured"
+
+func (s *Server) rememberConfigured(ctx context.Context, t *topology) error {
+	had, err := s.base.HGetAll(ctx, configuredKey)
+	if err != nil {
+		return fmt.Errorf("can't read which worlds the config has had: %w", err)
+	}
+	for _, w := range t.worlds {
+		if had[w.ID] != 0 {
+			continue
+		}
+		had[w.ID] = 1
+		if err := s.base.HSet(ctx, configuredKey, w.ID, 1); err != nil {
+			s.log.Warn("couldn't note a world from the config: if it's taken out, links won't count its heroes", "world", w.ID, "err", err)
+		}
+	}
+	s.configured = slices.Sorted(maps.Keys(had))
+	return nil
 }
 
 // stopWorld ends a world that's no longer in the topology.
@@ -592,6 +619,9 @@ func (s *Server) bind(w *World, cs []ChannelSpec) []*binding {
 // the store for when it doesn't. A list we can't read is an error, though:
 // running without it would look like a network nobody had joined.
 func (s *Server) loadWorlds(ctx context.Context, t *topology) (*topology, error) {
+	if err := s.rememberConfigured(ctx, t); err != nil {
+		return nil, err
+	}
 	blob, err := s.base.GetStr(ctx, worldsKey)
 	if err != nil {
 		return nil, fmt.Errorf("can't read the stored worlds: %w", err)
