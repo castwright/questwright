@@ -1447,14 +1447,19 @@ func (m *Manager) calamity(ctx context.Context, p player) {
 }
 
 // dullItem takes a tenth off the level of one of key's items, and returns which
-// and what's left. It's false when they have none.
+// and what's left. It's false when they have none. On stream a level 1 item is
+// left alone: a tenth off is all of it.
 func (m *Manager) dullItem(ctx context.Context, key string) (slot string, level int64, ok bool) {
 	m.smu.Lock()
 	defer m.smu.Unlock()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	least := int64(1)
+	if m.rules.Name() == "stream" {
+		least = 2
+	}
 	var owned []string
 	for _, s := range itemSlots {
-		if sheet[itemField(s)] > 0 {
+		if sheet[itemField(s)] >= least {
 			owned = append(owned, s)
 		}
 	}

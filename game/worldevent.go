@@ -123,6 +123,9 @@ func (m *Manager) worldEventTick(ctx context.Context) {
 		Deadline: m.now().Unix() + worldEventDuration,
 		Network:  p.network, Channel: p.channel,
 	}
+	if ev.Kind == "harvest" && m.rules.Name() == "stream" {
+		ev.Desc = "monsters and dungeons pay half again as much gold"
+	}
 	m.emu.Lock()
 	m.wevent = ev
 	m.emu.Unlock()
@@ -130,7 +133,7 @@ func (m *Manager) worldEventTick(ctx context.Context) {
 	m.big(ev.Network, ev.Channel, "🌕 %s falls over the realm — %s! (for the next %s)", ev.Name, ev.Desc, dur(worldEventDuration))
 }
 
-// harvestGold applies the Harvest Festival bonus to a gold reward.
+// harvestGold applies the Harvest Festival bonus to gold from a monster or a dungeon.
 func (m *Manager) harvestGold(g int64) int64 {
 	if m.eventKind() == "harvest" {
 		return g * 3 / 2
