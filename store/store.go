@@ -61,7 +61,8 @@ type redisStore struct {
 // prefix namespaces all keys (e.g. "questwright:").
 func NewRedis(addr, password, prefix string) Store {
 	return &redisStore{
-		c:      redis.NewClient(&redis.Options{Addr: addr, Password: password}),
+		// Or opTimeout wouldn't cover waiting for a reply.
+		c:      redis.NewClient(&redis.Options{Addr: addr, Password: password, ContextTimeoutEnabled: true}),
 		prefix: prefix,
 	}
 }
@@ -72,10 +73,22 @@ func (s *redisStore) ctx(ctx context.Context) (context.Context, context.CancelFu
 	return context.WithTimeout(ctx, opTimeout)
 }
 
+// onceInt and onceFloat are commands the client mustn't send again by itself.
+// If only the reply got lost, that would add the same thing twice.
+type (
+	onceInt   struct{ *redis.IntCmd }
+	onceFloat struct{ *redis.FloatCmd }
+)
+
+func (onceInt) NoRetry() bool   { return true }
+func (onceFloat) NoRetry() bool { return true }
+
 func (s *redisStore) Incr(ctx context.Context, key string, delta int64) (int64, error) {
 	ctx, cancel := s.ctx(ctx)
 	defer cancel()
-	return s.c.IncrBy(ctx, s.k(key), delta).Result()
+	cmd := redis.NewIntCmd(ctx, "incrby", s.k(key), delta)
+	_ = s.c.Process(ctx, onceInt{cmd})
+	return cmd.Result()
 }
 
 func (s *redisStore) Get(ctx context.Context, key string) (int64, error) {
@@ -91,7 +104,9 @@ func (s *redisStore) Get(ctx context.Context, key string) (int64, error) {
 func (s *redisStore) ZIncr(ctx context.Context, key, member string, delta int64) (int64, error) {
 	ctx, cancel := s.ctx(ctx)
 	defer cancel()
-	f, err := s.c.ZIncrBy(ctx, s.k(key), float64(delta), member).Result()
+	cmd := redis.NewFloatCmd(ctx, "zincrby", s.k(key), float64(delta), member)
+	_ = s.c.Process(ctx, onceFloat{cmd})
+	f, err := cmd.Result()
 	return int64(f), err
 }
 
@@ -132,7 +147,9 @@ func (s *redisStore) ZRem(ctx context.Context, key, member string) error {
 func (s *redisStore) HIncr(ctx context.Context, key, field string, delta int64) (int64, error) {
 	ctx, cancel := s.ctx(ctx)
 	defer cancel()
-	return s.c.HIncrBy(ctx, s.k(key), field, delta).Result()
+	cmd := redis.NewIntCmd(ctx, "hincrby", s.k(key), field, delta)
+	_ = s.c.Process(ctx, onceInt{cmd})
+	return cmd.Result()
 }
 
 func (s *redisStore) HSet(ctx context.Context, key, field string, value int64) error {
