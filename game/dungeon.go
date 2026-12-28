@@ -67,6 +67,9 @@ func (m *Manager) maybeDiscoverDungeon(ctx context.Context, p player) {
 	if sheet["dgn"] > 0 || sheet["dest"] > 0 {
 		return // already delving, or marching to a town
 	}
+	if x, y, _ := playerPos(sheet); atTown(x, y) != nil && m.rules.Name() == "stream" {
+		return // in a town, whose inn they could use from down there
+	}
 	class, _ := m.store.GetStr(ctx, classKey(p.key))
 	if isDowned(sheet, class) {
 		return

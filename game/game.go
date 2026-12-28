@@ -171,7 +171,7 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 // read.
 func (m *Manager) load(ctx context.Context) error {
 	for _, f := range []func(context.Context) error{
-		m.loadHeroIDs, m.loadGuilds, m.loadQuest, m.loadBoss, m.loadWorldEvent, m.loadWeather,
+		m.loadHeroIDs, m.loadGuilds, m.loadQuest, m.loadBoss, m.loadWorldEvent, m.loadWeather, m.loadPause,
 	} {
 		if err := f(ctx); err != nil {
 			return err
@@ -510,22 +510,33 @@ func (m *Manager) setRace(msg chat.Message, fields []string) {
 		m.out.Say(msg.Network, msg.Channel, "no such race. pick one: "+strings.Join(raceNames(), ", "))
 		return
 	}
+	m.out.Say(msg.Network, msg.Channel, m.beBorn(msg.Nick, m.resolve(msg.Network, msg.Account, msg.Nick), r))
+}
+
+func (m *Manager) beBorn(nick, pkey string, r raceDef) string {
+	m.smu.Lock() // two linked chats asking at once would both get the bonus
+	defer m.smu.Unlock()
 	ctx := context.Background()
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
 	if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+		return "you're not playing. !rpg to start the grind."
 	}
-	if cur, _ := m.store.GetStr(ctx, raceKey(pkey)); cur != "" {
-		m.out.Say(msg.Network, msg.Channel, "your heritage is already set — you can't change your blood.")
-		return
+	cur, err := m.store.GetStr(ctx, raceKey(pkey))
+	if err != nil {
+		return notSaved
+	}
+	if cur != "" {
+		return "your heritage is already set — you can't change your blood."
 	}
 	m.ensureAbilities(ctx, pkey) // make sure base scores exist before adding bonuses
+	c := m.change()
 	for field, bonus := range r.Mods {
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), field, bonus)
+		c.add(ctx, pkey, field, bonus)
 	}
-	_ = m.store.SetStr(ctx, raceKey(pkey), r.Name)
-	m.out.Say(msg.Network, msg.Channel, msg.Nick+" is now "+article(r.Name)+" "+r.Name+" — "+r.Blurb+". (stats adjusted)")
+	c.text(ctx, raceKey(pkey), r.Name)
+	if m.undone(ctx, c) {
+		return notSaved
+	}
+	return nick + " is now " + article(r.Name) + " " + r.Name + " — " + r.Blurb + ". (stats adjusted)"
 }
 
 // article returns "an" before a vowel-ish word, else "a".
@@ -696,12 +707,14 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 	case "pause":
 		m.pausedAt.CompareAndSwap(0, m.now().Unix())
 		m.paused.Store(true)
+		m.savePause(ctx)
 		m.out.Say(msg.Network, msg.Channel, "⏸ the realm freezes — idling is suspended.")
 	case "resume":
 		if at := m.pausedAt.Swap(0); at != 0 && m.rules.Name() == "stream" {
 			m.putOff(ctx, m.now().Unix()-at)
 		}
 		m.paused.Store(false)
+		m.savePause(ctx)
 		m.out.Say(msg.Network, msg.Channel, "▶ the realm stirs back to life. idle on.")
 	case "push":
 		// !rpg push <name> <seconds> — move a player's clock (negative = forward).
@@ -816,6 +829,35 @@ func (m *Manager) adminVerb(msg chat.Message, fields []string) {
 	}
 }
 
+func pauseKey() string { return "rpg:paused" }
+
+// savePause keeps a pause through a restart. classic forgets it, as it always has.
+func (m *Manager) savePause(ctx context.Context) {
+	var err error
+	if at := m.pausedAt.Load(); at != 0 && m.rules.Name() == "stream" {
+		err = m.store.SetStr(ctx, pauseKey(), strconv.FormatInt(at, 10))
+	} else {
+		err = m.store.Del(ctx, pauseKey())
+	}
+	if err != nil {
+		m.log.Warn("couldn't save whether the game is paused; a restart may change it", "err", err)
+	}
+}
+
+// loadPause picks a pause up where the last run left it.
+func (m *Manager) loadPause(ctx context.Context) error {
+	blob, err := m.store.GetStr(ctx, pauseKey())
+	if err != nil || blob == "" {
+		return err
+	}
+	if at, err := strconv.ParseInt(blob, 10, 64); err == nil && at > 0 {
+		m.pausedAt.Store(at)
+		m.paused.Store(true)
+		m.log.Info("the game is still paused; !rpg resume starts it again")
+	}
+	return nil
+}
+
 // putOff moves everything that's on a clock back by secs, the length of a pause.
 func (m *Manager) putOff(ctx context.Context, secs int64) {
 	m.bmu.Lock()
@@ -917,7 +959,12 @@ func (m *Manager) wipeChar(ctx context.Context, key string) {
 // still be in play: call it again.
 func (m *Manager) Retire(key string) error {
 	ctx := context.Background()
-	m.dropFromGuild(ctx, key)
+	if left := m.dropFromGuild(ctx, key); left > 0 && m.rules.Name() == "stream" {
+		// theirs again if they come back
+		if _, err := m.store.HIncr(ctx, sheetKey(key), "gold", left); err != nil {
+			m.log.Error("a retired hero didn't get what was left in their guild's vault", "hero", key, "gold", left, "err", err)
+		}
+	}
 	err := errors.Join(m.store.ZRem(ctx, boardKey(), key), m.markRetired(ctx, key))
 	m.dropHero(key)
 	return err
@@ -1020,6 +1067,7 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	m.mu.Unlock()
 	m.pausedAt.Store(0)
 	m.paused.Store(false)
+	m.savePause(ctx)
 	gone := map[string]bool{}
 	for _, p := range was { // a hero can be here in more than one chat
 		if !gone[p.key] {
@@ -1436,14 +1484,19 @@ func (m *Manager) calamity(ctx context.Context, p player) {
 }
 
 // dullItem takes a tenth off the level of one of key's items, and returns which
-// and what's left. It's false when they have none.
+// and what's left. It's false when they have none. On stream a level 1 item is
+// left alone: a tenth off is all of it.
 func (m *Manager) dullItem(ctx context.Context, key string) (slot string, level int64, ok bool) {
 	m.smu.Lock()
 	defer m.smu.Unlock()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(key))
+	least := int64(1)
+	if m.rules.Name() == "stream" {
+		least = 2
+	}
 	var owned []string
 	for _, s := range itemSlots {
-		if sheet[itemField(s)] > 0 {
+		if sheet[itemField(s)] >= least {
 			owned = append(owned, s)
 		}
 	}

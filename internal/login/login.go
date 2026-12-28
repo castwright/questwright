@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -114,6 +115,8 @@ type Service struct {
 	log       *slog.Logger
 	now       func() time.Time
 	client    *http.Client
+
+	saving sync.Mutex // so a session that's just been signed out isn't saved again
 }
 
 // New builds the service.
@@ -250,12 +253,22 @@ func (s *Service) unsure(w http.ResponseWriter, r *http.Request, err error) {
 // Still reports whether a session from a while ago is still for its account.
 // Whoever signed in may have been unlinked since, so ask before doing something
 // for them that lasts.
-func (s *Service) Still(ctx context.Context, sess Session) bool {
-	acct, ok := s.accts.SessionAccount(ctx, sess.Account, sess.ident)
-	return ok && acct == sess.Account
+func (s *Service) Still(ctx context.Context, sess Session) (bool, error) {
+	acct, ok, err := s.accts.CheckSession(ctx, sess.Account, sess.ident)
+	return ok && acct == sess.Account, err
 }
 
+// save updates a session. One that was signed out meanwhile stays that way.
 func (s *Service) save(ctx context.Context, sess Session) error {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	if cur, err := s.store.GetStr(ctx, sessionKey(sess.id)); err != nil || cur == "" {
+		return err
+	}
+	return s.put(ctx, sess)
+}
+
+func (s *Service) put(ctx context.Context, sess Session) error {
 	blob, err := json.Marshal(sessionRecord{Account: sess.Account, Ident: sess.ident, CSRF: sess.CSRF, Expires: sess.Expires, Pending: sess.Pending})
 	if err != nil {
 		return err
@@ -267,14 +280,19 @@ func (s *Service) secure() bool { return strings.HasPrefix(s.publicURL, "https:/
 
 func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, acct, ident string) error {
 	sess := Session{id: randomToken(), ident: ident, Account: acct, CSRF: randomToken(), Expires: s.now().Add(sessionTTL)}
-	if err := s.save(ctx, sess); err != nil {
+	if err := s.put(ctx, sess); err != nil {
 		return err
 	}
+	s.setCookie(w, sess)
+	return nil
+}
+
+// setCookie has the browser keep its session for as long as we do.
+func (s *Service) setCookie(w http.ResponseWriter, sess Session) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: sess.id, Path: "/", MaxAge: int(sessionTTL.Seconds()),
+		Name: sessionCookie, Value: sess.id, Path: "/", MaxAge: int(sess.Expires.Sub(s.now()).Seconds()),
 		HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode,
 	})
-	return nil
 }
 
 // Display is the name of whoever is signed in.
@@ -569,7 +587,13 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad CSRF token", http.StatusForbidden)
 		return
 	}
-	_ = s.store.Del(r.Context(), sessionKey(sess.id))
+	s.saving.Lock()
+	err = s.store.Del(r.Context(), sessionKey(sess.id))
+	s.saving.Unlock()
+	if err != nil { // they're still signed in, so don't say otherwise
+		s.unsure(w, r, err)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
@@ -591,12 +615,15 @@ type pendingView struct {
 	Retire   map[string]int64 `json:"retire"`
 }
 
-func (s *Service) view(r *http.Request) (meView, error) {
+// view is who's signed in. It renews their cookie every time, not just when the
+// session slides: that may have been on a request that couldn't set one.
+func (s *Service) view(w http.ResponseWriter, r *http.Request) (meView, error) {
 	v := meView{Platforms: s.providerTypes()}
 	sess, ok, err := s.Lookup(r)
 	if err != nil || !ok {
 		return v, err
 	}
+	s.setCookie(w, sess)
 	ctx := r.Context()
 	v.SignedIn, v.Account, v.CSRF = true, sess.Account, sess.CSRF
 	v.Display = s.accts.Display(ctx, sess.Account)
@@ -608,7 +635,7 @@ func (s *Service) view(r *http.Request) (meView, error) {
 }
 
 func (s *Service) me(w http.ResponseWriter, r *http.Request) {
-	v, err := s.view(r)
+	v, err := s.view(w, r)
 	if err != nil {
 		s.unsure(w, r, err)
 		return

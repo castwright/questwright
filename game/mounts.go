@@ -47,8 +47,12 @@ func (m *Manager) buyMount(p player) string {
 			return fmt.Sprintf("a mount costs %dg at the %s stables (you have %dg).", price, t.Name, sheet["gold"])
 		}
 		mount := mountKinds[m.roll(len(mountKinds))]
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
-		_ = m.store.SetStr(ctx, mountKey(pkey), mount)
+		c := m.change()
+		c.add(ctx, pkey, "gold", -price)
+		c.text(ctx, mountKey(pkey), mount)
+		if m.undone(ctx, c) {
+			return notSaved
+		}
 		m.visited(pkey, t, DidBuy, "mount", price)
 		return fmt.Sprintf("🐎 %s buys %s for %dg — travel to towns is now twice as swift.", p.nick, mount, price)
 	})

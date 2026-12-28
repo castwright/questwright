@@ -81,11 +81,12 @@ type Server struct {
 
 	topo atomic.Pointer[topology]
 
-	turn     chan struct{}              // held by the one change being made
-	stored   []WorldSpec                // the worlds under worldsKey; only touch it in a turn
-	past     []string                   // the IDs under worldsKey of worlds that were removed; likewise
-	founders map[string]string          // removed world → who it was made for; likewise
-	leaving  map[string]<-chan struct{} // removed worlds still finishing, by ID; likewise
+	turn       chan struct{}              // held by the one change being made
+	stored     []WorldSpec                // the worlds under worldsKey; only touch it in a turn
+	past       []string                   // the IDs under worldsKey of worlds that were removed; likewise
+	configured []string                   // the IDs of every world the config has ever had; set at start
+	founders   map[string]string          // removed world → who it was made for; likewise
+	leaving    map[string]<-chan struct{} // removed worlds still finishing, by ID; likewise
 
 	mu     sync.Mutex
 	runCtx context.Context // set while Run is; new worlds start under it
@@ -100,7 +101,7 @@ type Server struct {
 	providers map[string]connections.Provider // adapter name → its OAuth app
 	flow      *connections.Flow
 
-	revoked sync.Map // hashes of stream tokens that are being taken out of the store
+	revoked sync.Map // hash of a stream token that's being taken out of the store → revocation
 
 	people   *account.Manager   // knows whose platform identities are whose; see owners.go
 	accounts []*account.Manager // every account front end, all over the one global store

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,14 +48,13 @@ func (m *Manager) readStash(ctx context.Context, key string) ([]stashItem, error
 	return items, nil
 }
 
-func (m *Manager) writeStash(ctx context.Context, key string, items []stashItem) {
+// packStash is a stash as it's stored: "" when there's nothing in it.
+func packStash(items []stashItem) (string, error) {
 	if len(items) == 0 {
-		_ = m.store.Del(ctx, stashKey(key))
-		return
+		return "", nil
 	}
-	if blob, err := json.Marshal(items); err == nil {
-		_ = m.store.SetStr(ctx, stashKey(key), string(blob))
-	}
+	blob, err := json.Marshal(items)
+	return string(blob), err
 }
 
 func stashLabel(it stashItem) string {
@@ -107,13 +107,17 @@ func (m *Manager) bank(nick, pkey string, fields []string) string {
 	if len(items) >= stashCap {
 		return fmt.Sprintf("%s's stash is full (%d). equip something first.", nick, stashCap)
 	}
-	name, _ := m.store.GetStr(ctx, nameKey(pkey, slot))
+	name, err := m.store.GetStr(ctx, nameKey(pkey, slot))
+	if err != nil {
+		return notSaved // it'd go in without its name
+	}
 	items = append(items, stashItem{Slot: slot, Level: sheet[itemField(slot)], Rarity: sheet[rarityField(slot)], Affix: sheet[affixField(slot)], Name: name})
-	m.writeStash(ctx, pkey, items)
-	_ = m.store.HSet(ctx, sheetKey(pkey), itemField(slot), 0)
-	_ = m.store.HSet(ctx, sheetKey(pkey), rarityField(slot), 0)
-	_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), 0)
-	_ = m.store.Del(ctx, nameKey(pkey, slot))
+	c := m.change()
+	c.stash(ctx, pkey, items)
+	c.wear(ctx, pkey, sheet, stashItem{Slot: slot})
+	if m.undone(ctx, c) {
+		return notSaved
+	}
 	return fmt.Sprintf("🎒 %s banks their %s (%d/%d stashed).", nick, slot, len(items), stashCap)
 }
 
@@ -145,22 +149,23 @@ func (m *Manager) wear(nick, pkey string, fields []string) string {
 		return "no such stash item. !rpg stash to see yours."
 	}
 	it := items[n-1]
-	items = append(items[:n-1], items[n:]...) // remove the chosen item
+	c := m.change()
 
 	// swap the currently-equipped item in that slot back into the stash
 	if sheet[itemField(it.Slot)] > 0 {
-		curName, _ := m.store.GetStr(ctx, nameKey(pkey, it.Slot))
+		curName, err := m.store.GetStr(ctx, nameKey(pkey, it.Slot))
+		if err != nil {
+			return notSaved // it'd go in without its name
+		}
 		items = append(items, stashItem{Slot: it.Slot, Level: sheet[itemField(it.Slot)], Rarity: sheet[rarityField(it.Slot)], Affix: sheet[affixField(it.Slot)], Name: curName})
 	}
-	m.writeStash(ctx, pkey, items)
-
-	_ = m.store.HSet(ctx, sheetKey(pkey), itemField(it.Slot), it.Level)
-	_ = m.store.HSet(ctx, sheetKey(pkey), rarityField(it.Slot), it.Rarity)
-	_ = m.store.HSet(ctx, sheetKey(pkey), affixField(it.Slot), it.Affix)
-	if it.Name != "" {
-		_ = m.store.SetStr(ctx, nameKey(pkey, it.Slot), it.Name)
-	} else {
-		_ = m.store.Del(ctx, nameKey(pkey, it.Slot))
+	// The chosen item leaves the stash last, so stopping dead at any point here loses
+	// neither of them.
+	c.stash(ctx, pkey, items)
+	c.wear(ctx, pkey, sheet, it)
+	c.stash(ctx, pkey, slices.Delete(items, n-1, n))
+	if m.undone(ctx, c) {
+		return notSaved
 	}
 	return fmt.Sprintf("🎒 %s equips the %s from the stash.", nick, stashLabel(it))
 }

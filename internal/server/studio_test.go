@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -896,6 +897,103 @@ func TestStudioTokensStopWhenSomeoneLeaves(t *testing.T) {
 	}
 }
 
+// Whichever read fails while somebody's unlinked, the account's token stops and
+// nobody else's does. The account it was made on has since become part of another.
+func TestStudioFailedReadStillStopsTokens(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for at := 1; ; at++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		tokens := map[string]string{}
+		for _, who := range []string{"1 Ann", "2 Bob"} {
+			tokens[who] = once(t, r.browser().signIn("twitch", who).mustConnect("twitch", who, "shared", "").post("/studio/token", "world", "everyone"))
+		}
+		r.browser().signIn("youtube", tube+" Mal")
+		must(t, r.World("default").Store.HSet(t.Context(), "rpg:p:youtube|"+tube, "level", 9)) // so theirs is the account that's kept
+		if p := link(t, r.network, "youtube|"+tube, "twitch|1"); p.Survivor != "youtube|"+tube {
+			t.Fatalf("survivor = %s", p.Survivor)
+		}
+		blip := &readBlip{Store: r.st.Store, at: at}
+		r.st.Store = blip
+		r.World("default").accounts.Handle(chat.Message{Network: "yt", Channel: tube, Nick: "Mal", Account: tube, Text: "!unlink", Private: true})
+		blip.mu.Lock()
+		done := blip.n < at
+		blip.at = 0
+		blip.mu.Unlock()
+		if holder(t, r.network, "youtube|"+tube) != holder(t, r.network, "twitch|1") {
+			for i := 0; r.tokens() != 1; i++ {
+				if i > 200 {
+					t.Fatalf("read %d failed: %d tokens in the store; want bob's", at, r.tokens())
+				}
+				if code, _, _ := getOverlay(t, r.web, "everyone", tokens["2 Bob"]); code == http.StatusUnauthorized {
+					t.Fatalf("read %d failed: bob's token was called a bad one", at)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			for who, want := range map[string]int{"1 Ann": http.StatusUnauthorized, "2 Bob": http.StatusOK} {
+				for i := 0; ; i++ { // bob's may be in doubt for a moment
+					code, _, _ := getOverlay(t, r.web, "everyone", tokens[who])
+					if code == want {
+						break
+					}
+					if code != http.StatusServiceUnavailable || i > 200 {
+						t.Fatalf("read %d failed: %s's token = %d; want %d", at, who, code, want)
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+		}
+		if done {
+			if at < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", at-1)
+			}
+			return
+		}
+	}
+}
+
+// saveFails can't save the worlds while down is set.
+type saveFails struct {
+	store.Store
+	down   atomic.Bool
+	failed atomic.Int32
+}
+
+func (s *saveFails) SetStr(ctx context.Context, key, value string) error {
+	if key == worldsKey && s.down.Load() {
+		s.failed.Add(1)
+		return errDisk
+	}
+	return s.Store.SetStr(ctx, key, value)
+}
+
+// A stopped token that couldn't be taken out of the store is taken out later, so a
+// restart doesn't bring it back.
+func TestStudioStoppedTokenLeavesTheStore(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	defer func(d time.Duration) { ownersEvery = d }(ownersEvery)
+	ownersEvery = 10 * time.Millisecond
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	token := once(t, ann.post("/studio/token", "world", "everyone"))
+	ann.signIn("youtube", tube+" Mal") // after it was made, so nothing in it says they were there
+	st := &saveFails{Store: r.st.Store}
+	r.st.Store = st
+	st.down.Store(true)
+	r.World("default").accounts.Handle(chat.Message{Network: "yt", Channel: tube, Nick: "Mal", Account: tube, Text: "!unlink", Private: true})
+	waitFor(t, "a save to fail", func() bool { return st.failed.Load() >= 2 }) // the change, and putting it back
+	ctx, stop := context.WithCancel(t.Context())
+	ran := make(chan struct{})
+	go func() { r.followOwners(ctx); close(ran) }()
+	st.down.Store(false)
+	waitFor(t, "the token to leave the store", func() bool { return r.tokens() == 0 })
+	stop()
+	<-ran
+	r.restart()
+	if code, _, _ := getOverlay(t, r.web, "everyone", token); code != http.StatusUnauthorized {
+		t.Errorf("after a restart the token = %d", code)
+	}
+}
+
 // The server can stop between the unlink and taking the token out of the store.
 func TestStudioTokenKnowsWhoWasThere(t *testing.T) {
 	const tube = "UCannieannieannieanniean"
@@ -1512,7 +1610,7 @@ func TestStudioStillRevokesAfterAFailure(t *testing.T) {
 					switch then {
 					case "they try again":
 						p := ann.post(path, form...)
-						if path == "/studio/leave" && (p.code != http.StatusOK || !strings.Contains(p.body, "Ann is out")) {
+						if p.code != http.StatusOK || !strings.Contains(p.body, "Ann is out") {
 							t.Errorf("write %d failed, then trying again = %d %s", at, p.code, text(p.body))
 						}
 					case "somebody else changes something":
@@ -1925,5 +2023,222 @@ func TestStudioLeavingKeepsANeededToken(t *testing.T) {
 		if done {
 			break
 		}
+	}
+}
+
+var ticked = regexp.MustCompile(`name="world" value="(\w+)" checked`)
+
+// Linking two streamers' accounts leaves one with two worlds. Connecting a channel
+// again, with the form as it comes, keeps it in the one it's in.
+func TestStudioConnectAgainKeepsBothWorlds(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	r.browser().signIn("youtube", tube+" AnnTube").mustConnect("youtube", tube+" AnnTube", "own", "")
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", "").signIn("youtube", tube+" AnnTube")
+	for _, c := range []struct{ platform, who, adapter, name, world string }{
+		{"twitch", "1 Ann", "tw", "ann", "ann"},
+		{"youtube", tube + " AnnTube", "yt", tube, "anntube"},
+	} {
+		_, form, _ := strings.Cut(ann.get("/studio").body, `name="platform" value="`+c.platform+`"`)
+		pick := ticked.FindStringSubmatch(form)
+		if pick == nil || pick[1] != "own" || !strings.Contains(form[:strings.Index(form, "</form>")], "<code>"+c.world+"</code>") {
+			t.Fatalf("%s: the form has %v ticked", c.platform, pick)
+		}
+		ann.mustConnect(c.platform, c.who, pick[1], "")
+		if in := r.worldOf(c.adapter, c.name); in != c.world {
+			t.Errorf("%s is in %q now; want %q", c.platform, in, c.world)
+		}
+	}
+	if r.World("ann") == nil || r.World("anntube") == nil {
+		t.Error("a world went")
+	}
+}
+
+// Whichever read fails while they ask for a new token, they either get it or keep
+// the one their overlay has, and aren't told that they've signed in differently.
+func TestStudioFailedReadKeepsTheOldToken(t *testing.T) {
+	for at := 1; ; at++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+		works := once(t, ann.post("/studio/token", "world", "everyone"))
+		blip := &readBlip{Store: r.st.Store, at: at}
+		r.st.Store = blip
+		p := ann.post("/studio/token", "world", "everyone")
+		blip.mu.Lock()
+		done := blip.n < at
+		blip.at = 0
+		blip.mu.Unlock()
+		if p.code == http.StatusOK {
+			works = once(t, p)
+		} else if p.code < 500 {
+			t.Errorf("read %d failed: %d %s", at, p.code, text(p.body))
+		}
+		if code, _, _ := getOverlay(t, r.web, "everyone", works); code != http.StatusOK || r.tokens() != 1 {
+			t.Errorf("read %d failed: %d %s, and the token they have = %d", at, p.code, text(p.body), code)
+		}
+		if done {
+			if at < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", at-1)
+			}
+			return
+		}
+	}
+}
+
+// Whenever somebody's unlinked while they ask for a token, the one they're shown
+// doesn't work, even if the server never hears that they left.
+func TestStudioNoTokenForWhoeverLeft(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for n := 1; ; n++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "").signIn("youtube", tube+" Mal")
+		mal := r.browser().signIn("youtube", tube+" Mal")
+		quiet := newPeople(r.base, quietLog())
+		waiting := r.st.onRead(n, func() {
+			p, err := quiet.PlanLeave(t.Context(), "twitch|1", "twitch|1", "youtube|"+tube)
+			must(t, err)
+			must(t, quiet.Leave(t.Context(), p))
+		})
+		p := mal.post("/studio/token", "world", "everyone")
+		if waiting() {
+			if n < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", n-1)
+			}
+			return
+		}
+		if p.code == http.StatusOK {
+			if code, _, _ := getOverlay(t, r.web, "everyone", once(t, p)); code == http.StatusOK {
+				t.Errorf("unlinked at read %d, and their token works", n)
+			}
+		}
+	}
+}
+
+// Whichever read fails while they leave, the platform is asked to cancel the grant,
+// if not on that try then on the next. One that can't be read at all doesn't keep them.
+func TestStudioFailedReadStillCancels(t *testing.T) {
+	leave := func(ann *browser) reply {
+		return ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
+	}
+	for at := 1; ; at++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+		blip := &readBlip{Store: r.st.Store, at: at}
+		r.st.Store = blip
+		leave(ann)
+		blip.mu.Lock()
+		done := blip.n < at
+		blip.at = 0
+		blip.mu.Unlock()
+		if p := leave(ann); p.code != http.StatusOK || r.worldOf("tw", "ann") != "" {
+			t.Errorf("read %d failed: trying again = %d %s", at, p.code, text(p.body))
+		}
+		if got := slices.Compact(r.at.revocations()); !slices.Equal(got, []string{"twitch 1"}) {
+			t.Errorf("read %d failed: the platform was asked to cancel %v", at, got)
+		}
+		if done {
+			break
+		}
+	}
+
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	must(t, r.base.SetStr(t.Context(), connections.ChannelKey("tw", "ann"), "garbage"))
+	if p := leave(ann); p.code != http.StatusOK || !strings.Contains(p.body, "do that yourself") || r.worldOf("tw", "ann") != "" {
+		t.Errorf("with a grant nobody can read = %d %s", p.code, text(p.body))
+	}
+}
+
+// The adapter can refresh a channel's token while its streamer is leaving. The new
+// one's cancelled, even if a write fails after that and the server restarts.
+func TestStudioCancelsATokenRefreshedMeanwhile(t *testing.T) {
+	for path, form := range map[string][]string{
+		"/studio/leave":        {"platform", "twitch", "channel", "ann"},
+		"/studio/world/remove": {"world", "ann"},
+	} {
+		t.Run(path, func(t *testing.T) {
+			for at := 0; ; at++ { // the write that fails; 0 is none
+				var mu sync.Mutex
+				var cancelled []string
+				twitch := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, q *http.Request) {
+					mu.Lock()
+					defer mu.Unlock()
+					cancelled = append(cancelled, q.PostFormValue("token"))
+				}))
+				defer twitch.Close()
+				r := newStudio(t, func(c *Config) {
+					c.Network.Enrollment = "open"
+					p := c.Connections.Providers["twitch"]
+					p.RevokeURL = twitch.URL
+					c.Connections.Providers["twitch"] = p
+				})
+				ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", "")
+				key := connections.ChannelKey("tw", "ann")
+				old, _, err := r.vault.Get(t.Context(), key)
+				must(t, err)
+				old.Expiry = time.Now().Add(2 * time.Minute) // due a refresh, but it still works
+				must(t, r.vault.Put(t.Context(), key, old))
+				src, err := r.hub("tw").ChannelGrant(t.Context(), "ann")
+				must(t, err)
+				var fresh string
+				r.st.hold(func() {
+					tok, err := src.Token()
+					must(t, err)
+					fresh = tok.AccessToken
+					r.st.set(at, false) // it's the writes after this that matter
+				})
+				ann.post(path, form...)
+				failed := at > 0 && r.st.count() >= at
+				r.st.set(0, false)
+				if fresh == "" || fresh == old.AccessToken {
+					t.Fatal("it wasn't refreshed")
+				}
+				if failed {
+					r.restart()
+					if r.worldOf("tw", "ann") != "" {
+						continue // it never got going
+					}
+					ctx, stop := context.WithCancel(t.Context())
+					ran := make(chan struct{})
+					go func() { r.studio.Run(ctx); close(ran) }()
+					r.owes(0)
+					stop()
+					<-ran
+				}
+				mu.Lock()
+				if got := slices.Compact(cancelled); !slices.Equal(got, []string{fresh}) {
+					t.Errorf("write %d failed: cancelled %v; want %s", at, got, fresh)
+				}
+				mu.Unlock()
+				if at > 0 && !failed {
+					if at < 5 {
+						t.Fatalf("only %d writes: the test isn't seeing them", at-1)
+					}
+					return
+				}
+			}
+		})
+	}
+}
+
+// Asking again for a world that's gone says what came of it, but only to whoever
+// it was made for, and not that a channel is out when it's back.
+func TestStudioRemovingAWorldAgain(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", "")
+	bob := r.browser().signIn("twitch", "2 Bob")
+	remove := func(b *browser) reply { return b.post("/studio/world/remove", "world", "ann") }
+	remove(ann)
+	if p := remove(ann); p.code != http.StatusOK || !strings.Contains(p.body, "Ann is out") || !strings.Contains(p.body, "We've told Twitch") {
+		t.Errorf("again = %d %s", p.code, text(p.body))
+	}
+	for _, world := range []string{"ann", "everyone", "default", ""} {
+		if p := bob.post("/studio/world/remove", "world", world); p.code != http.StatusNotFound {
+			t.Errorf("bob asking for %q = %d %s", world, p.code, text(p.body))
+		}
+	}
+	ann.mustConnect("twitch", "1 Ann", "shared", "")
+	if p := remove(ann); p.code != http.StatusOK || strings.Contains(p.body, "is out") || r.worldOf("tw", "ann") != "everyone" {
+		t.Errorf("once she's in the shared world = %d %s", p.code, text(p.body))
 	}
 }

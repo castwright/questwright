@@ -81,12 +81,18 @@ func PlatformIdentity(typ, id string) string { return strings.ToLower(typ) + "|"
 // global user IDs it's the platform and the ID (case kept: YouTube IDs are
 // case-sensitive). Elsewhere it's the network and the verified account (an IRC
 // services account) or else the nick, lowercased.
+//
+// A nick on a platform isn't an ID, though it can look like one: a login can be all
+// digits. It gets a key nobody has, since an adapter's name may be its platform's.
 func (m *Manager) identity(network, account, nick string) string {
 	m.mu.RLock()
 	typ := m.types[strings.ToLower(network)]
 	m.mu.RUnlock()
-	if platforms[typ] && account != "" {
-		return PlatformIdentity(typ, account)
+	if platforms[typ] {
+		if account != "" {
+			return PlatformIdentity(typ, account)
+		}
+		return strings.ToLower(network) + "|@" + strings.ToLower(nick)
 	}
 	id := account
 	if id == "" {
@@ -174,8 +180,12 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		return
 	}
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
-	if existing, _ := m.store.GetStr(ctx, linkKey(id)); existing != "" {
-		m.reply(msg, "this identity is already linked to '"+existing+"'. !unlink first.")
+	if on, err := m.store.GetStr(ctx, linkKey(id)); err != nil {
+		m.log.Error("can't tell whether an identity is linked", "identity", id, "err", err)
+		m.reply(msg, unsure)
+		return
+	} else if on != "" { // open checks again; this saves the slow hash
+		m.reply(msg, linkedAlready(on))
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(fields[2]), bcrypt.DefaultCost)
@@ -189,6 +199,10 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 		m.reply(msg, taken)
 		return
 	}
+	if linked := (errLinked{}); errors.As(err, &linked) {
+		m.reply(msg, linkedAlready(linked.to))
+		return
+	}
 	if err != nil {
 		m.log.Error("register failed part way", "identity", id, "account", name, "err", err)
 		m.reply(msg, "couldn't finish making the account. Try !link "+name+" <password>, or !register again if there's no such account.")
@@ -198,6 +212,17 @@ func (m *Manager) register(msg chat.Message, fields []string) {
 }
 
 var errTaken = errors.New("that account name is taken")
+
+// errLinked is that an identity is on an account already.
+type errLinked struct{ to string }
+
+func (e errLinked) Error() string { return "already linked to " + e.to }
+
+func linkedAlready(to string) string {
+	return "this identity is already linked to '" + to + "'. !unlink first."
+}
+
+const unsure = "couldn't check that just now, try again."
 
 // nameTaken reports whether there is, or ever was, an account with this name. One
 // that's lost its password still has whoever's on it.
@@ -220,6 +245,11 @@ func (m *Manager) open(ctx context.Context, ident, name, hash string) error {
 		return err
 	} else if is {
 		return errTaken
+	}
+	if on, err := m.store.GetStr(ctx, linkKey(ident)); err != nil {
+		return err
+	} else if on != "" {
+		return errLinked{on}
 	}
 	if err := m.store.SetStr(ctx, pwKey(name), hash); err != nil {
 		return err
@@ -330,7 +360,12 @@ func (m *Manager) joinLocked(ctx context.Context, ident, acct, hash string) (fro
 func (m *Manager) whoami(msg chat.Message) {
 	ctx := context.Background()
 	id := m.identity(msg.Network, msg.Account, msg.Nick)
-	name, _ := m.store.GetStr(ctx, linkKey(id))
+	name, err := m.store.GetStr(ctx, linkKey(id))
+	if err != nil {
+		m.log.Error("can't tell whether an identity is linked", "identity", id, "err", err)
+		m.reply(msg, unsure)
+		return
+	}
 	if name == "" {
 		m.reply(msg, "this identity isn't linked. !register <name> <password> to start, or !link <name> <password>.")
 		return

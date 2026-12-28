@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.50.9](https://github.com/castwright/questwright/compare/v0.50.8...v0.50.9) (2026-12-28)
+
+
+### Bug Fixes
+
+* keep accounts, heroes and worlds from being mixed up ([b8f2dc9](https://github.com/castwright/questwright/commit/b8f2dc9c7ca73f462d8390b4f5782ce0406ffdcd))
+* **studio:** keep worlds and tokens, and always cancel access ([27d5eec](https://github.com/castwright/questwright/commit/27d5eec87d19d2c02293e4e34843995f41aa4ca7))
+
+## [0.50.8](https://github.com/castwright/questwright/compare/v0.50.7...v0.50.8) (2026-12-28)
+
+
+### Bug Fixes
+
+* **game:** no dungeons under a town, and no calamity that destroys an item ([e9f2f92](https://github.com/castwright/questwright/commit/e9f2f92e5b79ef11e2009812300322758169cf5b))
+* **twitch:** send a line again when Twitch was too busy ([c8831fe](https://github.com/castwright/questwright/commit/c8831feb908cb3c75847146dfe078106c3d140f8))
+
+## [0.50.7](https://github.com/castwright/questwright/compare/v0.50.6...v0.50.7) (2026-12-28)
+
+
+### Bug Fixes
+
+* **game:** keep gold and items safe when a save fails ([e07b803](https://github.com/castwright/questwright/commit/e07b8031d262a25fcc66f18b6c480ac6e89768d4))
+* **twitch:** lose nothing when Twitch hiccups ([75e60f6](https://github.com/castwright/questwright/commit/75e60f6d7f38f0659af8a2b11c8b39540c5c21d8))
+
+## [0.50.6](https://github.com/castwright/questwright/compare/v0.50.5...v0.50.6) (2026-12-28)
+
+
+### Bug Fixes
+
+* **game:** keep bosses, quests, pauses and dungeons honest ([bc20f52](https://github.com/castwright/questwright/commit/bc20f52713cea47a926a394e468ee848a12dd763))
+* **game:** pay the small bonuses for playing together ([8a286c9](https://github.com/castwright/questwright/commit/8a286c9f6ae1eb9f9a1b8cc664e3b005d4058183))
+
 ## [0.50.5](https://github.com/castwright/questwright/compare/v0.50.4...v0.50.5) (2026-12-28)
 
 

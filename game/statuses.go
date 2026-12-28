@@ -65,8 +65,12 @@ func (m *Manager) bless(p player) string {
 		if sheet["gold"] < price {
 			return fmt.Sprintf("the priests of %s ask %dg for a blessing (you have %dg).", t.Name, price, sheet["gold"])
 		}
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
-		_ = m.store.HSet(ctx, sheetKey(pkey), "bless", blessTicks)
+		c := m.change()
+		c.add(ctx, pkey, "gold", -price)
+		c.set(ctx, pkey, "bless", blessTicks, sheet["bless"])
+		if m.undone(ctx, c) {
+			return notSaved
+		}
 		m.visited(pkey, t, DidBless, "", price)
 		return fmt.Sprintf("🕊️ the temple of %s blesses %s — +%d attack, +%d damage in the wilds for a while. -%dg.",
 			t.Name, p.nick, blessAtk, blessDmg, price)

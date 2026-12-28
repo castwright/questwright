@@ -159,11 +159,12 @@ func (m *Manager) buy(p player, what string) string {
 		if !improves(sheet, slot, newLvl) {
 			return fmt.Sprintf("your %s is already better than what's on the shelf.", slot)
 		}
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
-		_ = m.store.HSet(ctx, sheetKey(pkey), itemField(slot), newLvl)
-		_ = m.store.HSet(ctx, sheetKey(pkey), rarityField(slot), 0) // common
-		_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), 0)
-		_ = m.store.Del(ctx, nameKey(pkey, slot))
+		c := m.change()
+		c.add(ctx, pkey, "gold", -price)
+		c.wear(ctx, pkey, sheet, stashItem{Slot: slot, Level: newLvl}) // common
+		if m.undone(ctx, c) {
+			return notSaved
+		}
 		m.visited(pkey, t, DidBuy, slot, price)
 		return fmt.Sprintf("%s buys a level-%d %s for %dg.", p.nick, newLvl, slot, price)
 	})
@@ -180,8 +181,12 @@ func (m *Manager) revive(p player) string {
 		if sheet["gold"] < price {
 			return fmt.Sprintf("the priests of %s want %dg to revive you (you have %dg).", t.Name, price, sheet["gold"])
 		}
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -price)
-		_ = m.store.HSet(ctx, sheetKey(pkey), "dmg", 0)
+		c := m.change()
+		c.add(ctx, pkey, "gold", -price)
+		c.set(ctx, pkey, "dmg", 0, sheet["dmg"])
+		if m.undone(ctx, c) {
+			return notSaved
+		}
 		m.curePoison(ctx, pkey)
 		m.visited(pkey, t, DidRevive, "", price)
 		return fmt.Sprintf("the temple of %s revives %s — full HP, -%dg.", t.Name, p.nick, price)

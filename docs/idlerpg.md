@@ -199,8 +199,8 @@ one-line summary (and your title).
   You stop wandering while underground. `!rpg dungeon` shows your progress, and it
   appears on your hero sheet.
 - **World events.** Now and then the whole realm shifts for a while: a **Blood
-  Moon** (monsters prowl far more often), the **Harvest Festival** (every coin is
-  worth half again), or a **Storm of Fate** (the gods meddle far more often).
+  Moon** (monsters prowl far more often), the **Harvest Festival** (monsters and
+  dungeons pay half again as much gold), or a **Storm of Fate** (the gods meddle far more often).
   Announced when it falls and when it passes; `!rpg info` and the play page show
   the active one and its time left.
 - **Midwinter.** From 18 December to 5 January (UTC), worlds on the `stream` ruleset
@@ -437,7 +437,8 @@ ID on each platform you've linked, after the `|` in `twitch|12345678`. Otherwise
 On IRC the network has to say who's logged in on every line (the IRCv3 `account-tag`
 capability). On one that doesn't, nobody's verified, so nobody's an admin.
 
-- `!rpg pause` / `!rpg resume` — freeze or resume the whole game.
+- `!rpg pause` / `!rpg resume` — freeze or resume the whole game. On `stream` a pause
+  lasts through a restart.
 - `!rpg push <name> <secs>` — move a player's clock (negative = toward the next level).
 - `!rpg hog [name]` — invoke the Hand of God on a named or random player.
 - `!rpg raid` — summon a world boss.
@@ -737,6 +738,8 @@ What each grant does:
   or where the bot is a moderator. Nothing to set up. It never shows when the bot
   and the streamer are the same account. In a shared chat, those lines stay in the
   channel they're for.
+- **A shared chat** puts every line in every channel that's in it. Each still counts
+  once, and is answered in the channel it was typed in if the game plays there.
 - A channel with no streamer grant still plays chat if the streamer made the
   bot a moderator, but gets no stream events and no lurker presence.
 
@@ -757,7 +760,8 @@ A player's identity is their Twitch user ID, so a rename keeps their hero.
 Grants are validated hourly, as Twitch requires, and the log says which to
 reconnect when one stops validating. For the bot account that restarts the
 adapter. For a streamer it only costs their own channel its stream events —
-everyone else's carry on.
+everyone else's carry on. Twitch being too busy to answer costs nothing: the grant
+stays in use and is checked again every minute.
 
 ### YouTube
 

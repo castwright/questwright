@@ -174,6 +174,11 @@ func (s *Server) retireMerged(w *World) {
 	}
 	var errs []error
 	for key := range notes {
+		// They may have unlinked since, and be playing as this hero again.
+		if now, err := s.people.CheckCurrent(ctx, key); err != nil || now == key {
+			errs = append(errs, err)
+			continue
+		}
 		errs = append(errs, w.Game.Retire(key))
 	}
 	if err := errors.Join(errs...); err != nil { // keep the notes

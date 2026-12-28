@@ -118,7 +118,7 @@ func (s *Service) finish(ctx context.Context, o op) (done bool, err error) {
 	next := s.st.clone()
 	next.Open = next.Open[1:]
 	if o.Kind == leaving {
-		if err := s.finishLeaving(ctx, o); err != nil {
+		if o, err = s.finishLeaving(ctx, o); err != nil {
 			return false, err
 		}
 		next.Owed = append(next.Owed, o.Owed...)
@@ -155,22 +155,52 @@ func (s *Service) finish(ctx context.Context, o op) (done bool, err error) {
 	return false, s.save(ctx, next)
 }
 
-func (s *Service) finishLeaving(ctx context.Context, o op) error {
+// finishLeaving returns o with what it owes brought up to date.
+func (s *Service) finishLeaving(ctx context.Context, o op) (op, error) {
 	if o.Drop {
 		if err := s.c.Net.RemoveWorld(ctx, o.World); err != nil {
-			return err
+			return o, err
 		}
 	}
-	for _, c := range o.Gone {
+	for i, c := range o.Gone {
 		c.World = o.World
 		if err := s.c.Net.Unbind(ctx, c); err != nil {
-			return err
+			return o, err
+		}
+		if i < len(o.Owed) {
+			var err error
+			if o, err = s.owesLatest(ctx, o, i); err != nil {
+				return o, err
+			}
 		}
 		if err := s.dropGrant(ctx, c); err != nil {
-			return err
+			return o, err
 		}
 	}
-	return s.tidy(ctx, o.World, o.Account)
+	return o, s.tidy(ctx, o.World, o.Account)
+}
+
+// owesLatest swaps the i'th grant o owes for the stored one, if the adapter has
+// refreshed it since o began. Cancelling the old one might not end the new one.
+// It's written down first: the caller is about to delete the only other copy.
+func (s *Service) owesLatest(ctx context.Context, o op, i int) (op, error) {
+	now, err := s.c.Net.Grant(ctx, o.Gone[i].Adapter, o.Gone[i].Name)
+	if err != nil && !errors.Is(err, connections.ErrUnreadable) {
+		return o, err
+	}
+	if now.AccessToken == "" { // unreadable, or deleted by an earlier try
+		return o, nil
+	}
+	if had, err := s.unseal(o.Owed[i]); err == nil && had.AccessToken == now.AccessToken {
+		return o, nil
+	}
+	o.Owed = slices.Clone(o.Owed)
+	if err := s.seal(&o.Owed[i], now); err != nil {
+		return o, err
+	}
+	next := s.st.clone()
+	next.Open[0] = o // finish only does the first
+	return o, s.save(ctx, next)
 }
 
 // dropGrant forgets a channel's grant unless the channel is playing for a
@@ -288,8 +318,14 @@ func (s *Service) pickWorld(ctx context.Context, why purpose, h holdings, c Chan
 	if !why.Own {
 		return s.c.SharedWorld, "", nil
 	}
-	if len(h.worlds) > 0 {
-		return h.worlds[0].ID, "", nil
+	in := ""
+	for _, had := range h.channels {
+		if had.Adapter == c.Adapter && had.ID == c.ID {
+			in = had.World
+		}
+	}
+	if own := h.ownWorld(in); own != "" {
+		return own, "", nil
 	}
 	if s.room() <= 0 {
 		return "", "", full
@@ -399,6 +435,9 @@ func (s *Service) takeOut(ctx context.Context, acct, world string, cs []Channel,
 	for _, c := range cs {
 		c.World = world
 		t, err := s.c.Net.Grant(ctx, c.Adapter, c.Name)
+		if err != nil && !errors.Is(err, connections.ErrUnreadable) {
+			return nil, err // going on would delete it, and then nobody could cancel it
+		}
 		if err != nil {
 			s.c.Log.Info("studio: no readable grant to revoke", "platform", c.Platform, "channel", c.Name, "err", err)
 		}
@@ -414,6 +453,8 @@ func (s *Service) takeOut(ctx context.Context, acct, world string, cs []Channel,
 	if _, err := s.finish(ctx, o); err != nil {
 		return nil, err
 	}
-	s.take(o.Owed)
-	return o.Owed, nil
+	// Not o.Owed: a grant may have been refreshed since.
+	return s.owing(func(w owed) bool {
+		return slices.ContainsFunc(o.Owed, func(ours owed) bool { return ours.ID == w.ID })
+	}), nil
 }

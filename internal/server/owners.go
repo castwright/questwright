@@ -34,8 +34,9 @@ import (
 // identity leaves an account or two are merged, followOwners does every so often
 // in case one was missed, and anything that decides what someone may see or do looks it up itself.
 
-// ownersEvery is how often remembered owners are looked up again.
-const ownersEvery = time.Minute
+// ownersEvery is how often remembered owners are looked up again, and stream tokens
+// that couldn't be taken out of the store are tried again.
+var ownersEvery = time.Minute
 
 // newPeople is an account front end that only looks people up. It takes a
 // platform for a network, so it knows identities whatever the adapters are called.
@@ -97,6 +98,7 @@ func (s *Server) followOwners(ctx context.Context) {
 			return
 		case <-t.C:
 			s.RefreshOwners(ctx)
+			s.dropRevoked(ctx)
 		}
 	}
 }
@@ -129,15 +131,26 @@ func (w *World) streamTokens() []StreamToken {
 // they had. This is the only time anyone sees it. It reaches whatever acct has in
 // the world when it's used, which may by then be nothing.
 func (s *Server) NewStreamToken(ctx context.Context, world, acct string) (string, error) {
+	return s.newStreamToken(ctx, world, acct, func(context.Context) error { return nil })
+}
+
+// newStreamToken is NewStreamToken for whoever still is about; see studio.Network.
+func (s *Server) newStreamToken(ctx context.Context, world, acct string, still func(context.Context) error) (string, error) {
 	if acct == "" {
 		return "", errors.New("a stream token needs an account")
 	}
-	on := s.people.Identities(ctx, acct)
+	on, err := s.people.CheckIdentities(ctx, acct)
+	if err != nil {
+		return "", err
+	}
 	if len(on) == 0 {
 		return "", studio.ErrNobody // it was merged away, or emptied, just now
 	}
+	if err := still(ctx); err != nil {
+		return "", err
+	}
 	token := "qws_" + rand.Text()
-	err := s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken {
+	err = s.changeTokens(ctx, world, func(ts []StreamToken) []StreamToken {
 		return append(s.tokensWithout(ctx, ts, acct), StreamToken{Account: acct, Hash: hashToken(token), Made: time.Now().UTC().Truncate(time.Second), On: on})
 	})
 	if err != nil {
@@ -169,7 +182,10 @@ func (s *Server) HasStreamToken(ctx context.Context, world, acct string) (made t
 // tokenFor is the account a token works for, or "" if it doesn't any more. It's
 // an error if there's no telling right now.
 func (s *Server) tokenFor(ctx context.Context, t StreamToken) (string, error) {
-	if _, gone := s.revoked.Load(t.Hash); gone {
+	if r, ok := s.revoked.Load(t.Hash); ok {
+		if r.(revocation).unsure {
+			return "", errUnsureToken
+		}
 		return "", nil
 	}
 	acct, err := s.people.CheckCurrent(ctx, t.Account)
@@ -184,29 +200,74 @@ func (s *Server) tokenFor(ctx context.Context, t StreamToken) (string, error) {
 	return acct, nil
 }
 
+// revocation is a stream token that was stopped because someone left acct. unsure
+// is when we couldn't tell if it was acct's: it's stopped until we can.
+type revocation struct {
+	acct   string
+	unsure bool
+}
+
+var errUnsureToken = errors.New("can't tell yet if that stream token was stopped")
+
 // revokeTokens stops acct's tokens in every world, at once. Taking them out of
 // the store waits its turn in the background: this can be called from a world
 // that the change being made is waiting for.
 func (s *Server) revokeTokens(acct string) {
-	var gone []string
+	some := false
 	for _, w := range s.topo.Load().worlds {
 		for _, t := range w.streamTokens() {
-			if s.people.Current(context.Background(), t.Account) == acct {
-				s.revoked.Store(t.Hash, true)
-				gone = append(gone, t.Hash)
+			now, err := s.people.CheckCurrent(context.Background(), t.Account)
+			if err == nil && now != acct {
+				continue
 			}
+			some = true
+			r := revocation{acct: acct, unsure: err != nil}
+			if was, ok := s.revoked.Load(t.Hash); ok && was != r {
+				r.unsure = false // stopped already, or in doubt twice over
+			}
+			s.revoked.Store(t.Hash, r)
 		}
 	}
-	if len(gone) == 0 {
+	if !some {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if err := s.dropTokens(ctx, gone); err != nil {
-			s.log.Error("couldn't take revoked stream tokens out of the store", "account", acct, "err", err)
-		}
+		s.dropRevoked(ctx)
 	}()
+}
+
+// dropRevoked takes stopped tokens out of the store, and lets go of the ones that
+// turn out to be someone else's. followOwners tries again what fails.
+func (s *Server) dropRevoked(ctx context.Context) {
+	var gone []string
+	for _, w := range s.topo.Load().worlds {
+		for _, t := range w.streamTokens() {
+			v, ok := s.revoked.Load(t.Hash)
+			if !ok {
+				continue
+			}
+			if r := v.(revocation); r.unsure {
+				now, err := s.people.CheckCurrent(ctx, t.Account)
+				if err != nil {
+					continue
+				}
+				if now != r.acct {
+					s.revoked.CompareAndDelete(t.Hash, r)
+					continue
+				}
+				s.revoked.Store(t.Hash, revocation{acct: r.acct})
+			}
+			gone = append(gone, t.Hash)
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	if err := s.dropTokens(ctx, gone); err != nil && ctx.Err() == nil {
+		s.log.Error("couldn't take stopped stream tokens out of the store; trying again in a while", "err", err)
+	}
 }
 
 func (s *Server) dropTokens(ctx context.Context, hashes []string) error {

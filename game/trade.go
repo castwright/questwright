@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -63,8 +64,12 @@ func (m *Manager) giveGold(ctx context.Context, nick, fromKey, toKey, target str
 	if _, ok := m.HeroLevel(toKey); !ok { // wiped since we looked them up
 		return target + " isn't playing."
 	}
-	_, _ = m.store.HIncr(ctx, sheetKey(fromKey), "gold", -amt)
-	_, _ = m.store.HIncr(ctx, sheetKey(toKey), "gold", amt)
+	c := m.change()
+	c.add(ctx, fromKey, "gold", -amt)
+	c.add(ctx, toKey, "gold", amt)
+	if m.undone(ctx, c) {
+		return notSaved
+	}
 	return fmt.Sprintf("💸 %s gives %dg to %s.", nick, amt, target)
 }
 
@@ -96,9 +101,11 @@ func (m *Manager) giveItem(ctx context.Context, nick, fromKey, toKey, target str
 		return target + "'s stash is full — they can't accept it."
 	}
 	it := mine[n-1]
-	mine = append(mine[:n-1], mine[n:]...)
-	theirs = append(theirs, it)
-	m.writeStash(ctx, fromKey, mine)
-	m.writeStash(ctx, toKey, theirs)
+	c := m.change()
+	c.stash(ctx, toKey, append(theirs, it))
+	c.stash(ctx, fromKey, slices.Delete(mine, n-1, n))
+	if m.undone(ctx, c) {
+		return notSaved
+	}
 	return fmt.Sprintf("🎁 %s gives %s a %s.", nick, target, stashLabel(it))
 }

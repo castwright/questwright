@@ -49,10 +49,59 @@ type session struct {
 // connection counts as dead. A var so tests can shorten it.
 var keepaliveSlack = 5 * time.Second
 
+// moveRetry is how long to wait before trying a reconnect URL again. It doubles up
+// to maxMoveRetry. A var so tests can shorten it.
+var moveRetry = 250 * time.Millisecond
+
+const (
+	maxMoveRetry = 5 * time.Second
+
+	// drainFor is how long the old connection is still read once the new one is up,
+	// for what was already on its way.
+	drainFor = 250 * time.Millisecond
+)
+
+// link is one connection, read on its own goroutine until it's closed.
+type link struct {
+	frames <-chan frame // the last one has err set
+	close  func()
+}
+
+type frame struct {
+	data []byte
+	err  error
+}
+
+func newLink(conn *websocket.Conn, silence time.Duration) *link {
+	frames, done := make(chan frame), make(chan struct{})
+	go func() {
+		for {
+			_ = conn.SetReadDeadline(time.Now().Add(silence))
+			_, data, err := conn.ReadMessage()
+			select {
+			case frames <- frame{data, err}:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return &link{frames: frames, close: func() { close(done); _ = conn.Close() }}
+}
+
+// dialed is how a move to a new URL went.
+type dialed struct {
+	link *link
+	id   string // the session's new ID
+	err  error
+}
+
 // run connects and reads until ctx ends or the connection dies. It returns
 // nil only when ctx ends.
 func (s *session) run(ctx context.Context) error {
-	conn, keepalive, id, err := s.dial(ctx, s.url)
+	conn, silence, id, err := s.dial(ctx, s.url)
 	if err != nil {
 		return err
 	}
@@ -60,19 +109,77 @@ func (s *session) run(ctx context.Context) error {
 		_ = conn.Close()
 		return fmt.Errorf("subscribe: %w", err)
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer func() { stop(); _ = conn.Close() }()
+	cur := newLink(conn, silence)
+
+	// While Twitch moves us, cur is the old connection. It's read until the new one
+	// is up and then drained, and only then does the new one take over: lines stay
+	// in order.
+	var (
+		moving  chan dialed      // where the new connection will turn up
+		gone    chan struct{}    // closed when cur dies before that
+		next    *link            // the new connection, once it's up
+		drained <-chan time.Time // cur has had long enough
+	)
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() {
+		cancel()
+		if moving != nil {
+			next = (<-moving).link
+		}
+		if next != nil {
+			next.close()
+		}
+		cur.close()
+	}()
+	take := func() {
+		cur.close()
+		cur, next, drained = next, nil, nil
+		s.log.Info("eventsub moved to a new connection")
+	}
+	frames := cur.frames // nil once cur is dead
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(keepalive + keepaliveSlack))
-		_, data, err := conn.ReadMessage()
+		var f frame
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-drained:
+			take()
+			frames = cur.frames
+			continue
+		case d := <-moving:
+			moving = nil
+			if d.err != nil {
+				return fmt.Errorf("eventsub reconnect: %w", d.err)
+			}
+			next, drained = d.link, time.After(drainFor)
+			if s.moved != nil {
+				s.moved(d.id)
+			}
+			if frames == nil {
+				take()
+				frames = cur.frames
+			}
+			continue
+		case f = <-frames:
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err != nil {
-			return fmt.Errorf("eventsub read: %w", err)
+		if f.err != nil {
+			switch {
+			case next != nil:
+				take()
+				frames = cur.frames
+			case moving != nil: // the try that's under way may still work
+				close(gone)
+				frames = nil
+			default:
+				return fmt.Errorf("eventsub read: %w", f.err)
+			}
+			continue
 		}
 		var env envelope
-		if err := json.Unmarshal(data, &env); err != nil {
+		if err := json.Unmarshal(f.data, &env); err != nil {
 			s.log.Warn("eventsub: bad message", "err", err)
 			continue
 		}
@@ -83,23 +190,14 @@ func (s *session) run(ctx context.Context) error {
 				s.notify(env.Metadata.SubscriptionType, env.Payload.Event)
 			}
 		case "session_reconnect":
+			if moving != nil || next != nil {
+				continue
+			}
 			if env.Payload.Session == nil || env.Payload.Session.ReconnectURL == "" {
 				return errors.New("eventsub: reconnect without a URL")
 			}
-			// Connect to the new URL, wait for its welcome, then drop the old
-			// connection. Subscriptions carry over.
-			next, ka, id, err := s.dial(ctx, env.Payload.Session.ReconnectURL)
-			if err != nil {
-				return fmt.Errorf("eventsub reconnect: %w", err)
-			}
-			stop()
-			_ = conn.Close()
-			conn, keepalive = next, ka
-			if s.moved != nil {
-				s.moved(id)
-			}
-			stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
-			s.log.Info("eventsub moved to a new connection")
+			moving, gone = make(chan dialed, 1), make(chan struct{})
+			go s.move(ctx, env.Payload.Session.ReconnectURL, gone, moving)
 		case "revocation":
 			typ := ""
 			if env.Payload.Subscription != nil {
@@ -113,7 +211,29 @@ func (s *session) run(ctx context.Context) error {
 	}
 }
 
-// dial connects and reads the welcome.
+// move connects to a reconnect URL. Subscriptions carry over. It keeps trying
+// until the old connection is gone: Twitch leaves that up for 30 seconds.
+func (s *session) move(ctx context.Context, url string, gone <-chan struct{}, out chan<- dialed) {
+	for wait := moveRetry; ; wait = min(wait*2, maxMoveRetry) {
+		conn, silence, id, err := s.dial(ctx, url)
+		if err == nil {
+			out <- dialed{link: newLink(conn, silence), id: id}
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-gone:
+		case <-time.After(wait):
+			s.log.Debug("eventsub: can't move yet; trying again", "err", err)
+			continue
+		}
+		out <- dialed{err: err}
+		return
+	}
+}
+
+// dial connects and reads the welcome. It also returns how long the connection can
+// be silent before it counts as dead, and the session's ID.
 func (s *session) dial(ctx context.Context, url string) (*websocket.Conn, time.Duration, string, error) {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -121,6 +241,7 @@ func (s *session) dial(ctx context.Context, url string) (*websocket.Conn, time.D
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("eventsub dial: %w", err)
 	}
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })() // unblocks the read below
 	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
 	_, data, err := conn.ReadMessage()
 	if err != nil {
@@ -136,7 +257,7 @@ func (s *session) dial(ctx context.Context, url string) (*websocket.Conn, time.D
 	if ka <= 0 {
 		ka = 10 * time.Second
 	}
-	return conn, ka, env.Payload.Session.ID, nil
+	return conn, ka + keepaliveSlack, env.Payload.Session.ID, nil
 }
 
 // recent remembers the last n message IDs; Twitch may deliver one twice.
