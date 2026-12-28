@@ -40,18 +40,22 @@ func (m *Manager) enchant(p player, what string) string {
 			return fmt.Sprintf("the artificers of %s want %dg to raise your %s to %s (you have %dg).",
 				t.Name, cost, slot, rarityName(cur+1), sheet["gold"])
 		}
-		_, _ = m.store.HIncr(ctx, sheetKey(pkey), "gold", -cost)
-		_ = m.store.HSet(ctx, sheetKey(pkey), rarityField(slot), cur+1)
+		c := m.change()
+		c.add(ctx, pkey, "gold", -cost)
+		c.set(ctx, pkey, rarityField(slot), cur+1, cur)
 		// Ascending doesn't just scale what's there — it can awaken a new property.
 		afx := m.awakenAffix(sheet[affixField(slot)])
-		_ = m.store.HSet(ctx, sheetKey(pkey), affixField(slot), afx)
+		c.set(ctx, pkey, affixField(slot), afx, sheet[affixField(slot)])
 
 		newName := ""
 		if rarities[cur+1].named {
-			legendary = rarities[cur+1].name == "legendary"
-			newName = m.magicName(slot, legendary)
-			_ = m.store.SetStr(ctx, nameKey(pkey, slot), newName)
+			newName = m.magicName(slot, rarities[cur+1].name == "legendary")
+			c.text(ctx, nameKey(pkey, slot), newName)
 		}
+		if m.undone(ctx, c) {
+			return notSaved
+		}
+		legendary = rarities[cur+1].name == "legendary"
 
 		line = fmt.Sprintf(" enchants their %s to %s", slot, rarityName(cur+1))
 		if newName != "" {

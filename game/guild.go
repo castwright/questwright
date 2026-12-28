@@ -346,8 +346,15 @@ func (m *Manager) guildCreate(ctx context.Context, nick, key, name string) strin
 	}
 	m.book().Guilds[slug] = &guild{Name: name, Founder: key, Members: []string{key}}
 	m.gmu.Unlock()
+	c := m.change()
+	c.add(ctx, key, "gold", -guildFoundCost)
+	if m.undone(ctx, c) {
+		m.gmu.Lock()
+		delete(m.book().Guilds, slug)
+		m.gmu.Unlock()
+		return notSaved
+	}
 	m.saveGuilds(ctx)
-	_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", -guildFoundCost)
 	return fmt.Sprintf("🛡 %s founds %s for %dg. !rpg guild join %s to stand with them.", nick, name, guildFoundCost, name)
 }
 
@@ -408,16 +415,21 @@ func (m *Manager) guildDeposit(ctx context.Context, nick, key string, fields []s
 	if sheet["gold"] < amt {
 		return fmt.Sprintf("%s has only %dg.", nick, sheet["gold"])
 	}
+	c := m.change()
+	c.add(ctx, key, "gold", -amt)
+	if m.undone(ctx, c) {
+		return notSaved
+	}
 	m.gmu.Lock()
 	g := m.guildWith(key)
-	if g == nil {
+	if g == nil { // it broke up while they were paying
 		m.gmu.Unlock()
+		_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", amt)
 		return nick + " belongs to no guild."
 	}
 	g.Vault += amt
 	name, vault := g.Name, g.Vault
 	m.gmu.Unlock()
-	_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", -amt)
 	m.saveGuilds(ctx)
 	return fmt.Sprintf("🛡 %s gives %dg to %s — the vault holds %dg.", nick, amt, name, vault)
 }
