@@ -199,8 +199,8 @@ one-line summary (and your title).
   You stop wandering while underground. `!rpg dungeon` shows your progress, and it
   appears on your hero sheet.
 - **World events.** Now and then the whole realm shifts for a while: a **Blood
-  Moon** (monsters prowl far more often), the **Harvest Festival** (every coin is
-  worth half again), or a **Storm of Fate** (the gods meddle far more often).
+  Moon** (monsters prowl far more often), the **Harvest Festival** (monsters and
+  dungeons pay half again as much gold), or a **Storm of Fate** (the gods meddle far more often).
   Announced when it falls and when it passes; `!rpg info` and the play page show
   the active one and its time left.
 - **Midwinter.** From 18 December to 5 January (UTC), worlds on the `stream` ruleset
