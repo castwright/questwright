@@ -436,7 +436,8 @@ ID on each platform you've linked, after the `|` in `twitch|12345678`. Otherwise
 On IRC the network has to say who's logged in on every line (the IRCv3 `account-tag`
 capability). On one that doesn't, nobody's verified, so nobody's an admin.
 
-- `!rpg pause` / `!rpg resume` — freeze or resume the whole game.
+- `!rpg pause` / `!rpg resume` — freeze or resume the whole game. On `stream` a pause
+  lasts through a restart.
 - `!rpg push <name> <secs>` — move a player's clock (negative = toward the next level).
 - `!rpg hog [name]` — invoke the Hand of God on a named or random player.
 - `!rpg raid` — summon a world boss.
