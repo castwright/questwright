@@ -1512,7 +1512,7 @@ func TestStudioStillRevokesAfterAFailure(t *testing.T) {
 					switch then {
 					case "they try again":
 						p := ann.post(path, form...)
-						if path == "/studio/leave" && (p.code != http.StatusOK || !strings.Contains(p.body, "Ann is out")) {
+						if p.code != http.StatusOK || !strings.Contains(p.body, "Ann is out") {
 							t.Errorf("write %d failed, then trying again = %d %s", at, p.code, text(p.body))
 						}
 					case "somebody else changes something":
@@ -2120,5 +2120,27 @@ func TestStudioCancelsATokenRefreshedMeanwhile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Asking again for a world that's gone says what came of it, but only to whoever
+// it was made for, and not that a channel is out when it's back.
+func TestStudioRemovingAWorldAgain(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", "")
+	bob := r.browser().signIn("twitch", "2 Bob")
+	remove := func(b *browser) reply { return b.post("/studio/world/remove", "world", "ann") }
+	remove(ann)
+	if p := remove(ann); p.code != http.StatusOK || !strings.Contains(p.body, "Ann is out") || !strings.Contains(p.body, "We've told Twitch") {
+		t.Errorf("again = %d %s", p.code, text(p.body))
+	}
+	for _, world := range []string{"ann", "everyone", "default", ""} {
+		if p := bob.post("/studio/world/remove", "world", world); p.code != http.StatusNotFound {
+			t.Errorf("bob asking for %q = %d %s", world, p.code, text(p.body))
+		}
+	}
+	ann.mustConnect("twitch", "1 Ann", "shared", "")
+	if p := remove(ann); p.code != http.StatusOK || strings.Contains(p.body, "is out") || r.worldOf("tw", "ann") != "everyone" {
+		t.Errorf("once she's in the shared world = %d %s", p.code, text(p.body))
 	}
 }

@@ -654,14 +654,32 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 
 func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login.Session) error {
 	var grants []owed
+	var before []goner // what was out of it before, with nothing left to cancel
 	err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
 		h, err := s.holds(ctx, sess.Account)
 		if err != nil {
 			return err
 		}
-		world, ok := h.world(r.PostFormValue("world"))
+		id := r.PostFormValue("world")
+		world, ok := h.world(id)
 		if !ok {
-			return notYours
+			// It may be gone already, as in leave.
+			if removed, err := s.removed(ctx, h, id); err != nil {
+				return err
+			} else if !removed {
+				return notYours
+			}
+			theirs := func(c Channel) bool {
+				return c.World == id && slices.Contains(h.idents, c.ident()) &&
+					!slices.ContainsFunc(h.channels, func(now Channel) bool { return now.ident() == c.ident() })
+			}
+			grants = s.owing(func(w owed) bool { return theirs(w.Channel) })
+			for _, g := range s.gone {
+				if theirs(g.Channel) && !slices.ContainsFunc(grants, func(w owed) bool { return w.Channel.ident() == g.ident() }) {
+					before = append(before, g)
+				}
+			}
+			return nil
 		}
 		grants, err = s.takeOut(ctx, sess.Account, world.ID, world.Channels, true)
 		return err
@@ -669,8 +687,23 @@ func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login
 	if err != nil {
 		return err
 	}
-	s.left(w, grants, s.cancel(context.WithoutCancel(r.Context()), grants))
+	went := s.cancel(context.WithoutCancel(r.Context()), grants)
+	for _, g := range before {
+		grants = append(grants, owed{ID: g.ident(), Channel: g.Channel})
+		went[g.ident()] = g.went
+	}
+	s.left(w, grants, went)
 	return nil
+}
+
+// removed reports whether id is a world that was made for them and is gone.
+func (s *Service) removed(ctx context.Context, h holdings, id string) (bool, error) {
+	for _, ident := range h.idents {
+		if past, err := s.c.Net.PastWorld(ctx, ident); err != nil || id != "" && past == id {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Session) error {
