@@ -29,7 +29,7 @@ export const post = (url, csrf, body) => call(url, {
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
-const EVENTS = ['feed', 'level', 'online', 'boss', 'raid', 'moves', 'fight', 'delve', 'town', 'hero', 'reset'];
+const EVENTS = ['feed', 'level', 'online', 'boss', 'raid', 'moves', 'fight', 'delve', 'town', 'duel', 'hero', 'reset'];
 
 // The server says something every 15s, if only a ping. A connection this quiet is
 // dead, even if nobody's told the browser: a router forgot it, or we were asleep.
@@ -40,7 +40,7 @@ const QUIET = 45000;
 // that case is retried here from the last event seen. It returns what gives the
 // ID of the last event.
 export function stream(lastID, on) {
-  let last = lastID, wait = 2000, es, quiet;
+  let last = lastID, wait = 2000, es, quiet, again;
   const alive = () => {
     clearTimeout(quiet);
     quiet = setTimeout(() => {
@@ -58,7 +58,7 @@ export function stream(lastID, on) {
       on.down?.();
       if (es.readyState !== EventSource.CLOSED) return;
       clearTimeout(quiet);
-      setTimeout(open, wait);
+      again = setTimeout(open, wait);
       wait = Math.min(wait * 2, 60000);
     };
     for (const name of EVENTS) {
@@ -69,6 +69,10 @@ export function stream(lastID, on) {
       });
     }
   };
+  // Browsers keep a page you've left, for the Back button, and its stream with it.
+  // A few of those use up every connection it will make to one site.
+  addEventListener('pagehide', () => { clearTimeout(quiet); clearTimeout(again); es.close(); });
+  addEventListener('pageshow', (e) => { if (e.persisted) open(); });
   open();
   return () => Number(last);
 }

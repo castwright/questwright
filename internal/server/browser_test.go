@@ -388,6 +388,7 @@ func TestBrowser(t *testing.T) {
 		{"a replay adds up", "Bob", browserReplay},
 		{"towns have scenes", "Bob", browserScenes},
 		{"world events show on the map", "", browserOmens},
+		{"duels are acted out", "Bob", browserDuel},
 		{"a delve stays underground", "Bob", browserDelve},
 		{"captions fit a phone", "Bob", browserCaptions},
 		{"raids are acted out", "Bob", browserRaid},
@@ -398,6 +399,7 @@ func TestBrowser(t *testing.T) {
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
 		{"a dead connection is noticed", "Bob", browserSilence},
+		{"leaving and coming back works", "Bob", browserComesBack},
 		{"a slow snapshot undoes nothing", "Bob", browserSlowSnapshot},
 		{"old news goes under new", "Bob", browserOldNews},
 		{"a second try clears the notice", "Bob", browserSecondTry},
@@ -1033,6 +1035,67 @@ func browserFights(t *testing.T, pw *playWorld, b *tab) {
 	b.click("shows", "Watch <b>rival</b> fight the lord of the Test Cellar")
 	b.until("the rival's battle", fmt.Sprintf(fighting, "<b>rival</b> is fighting"))
 	b.until("the way back", "!"+fmt.Sprintf(fighting, "is fighting"))
+}
+
+// A duel plays on the page of whoever's in it, with them on the left even if they
+// were the one challenged. Anyone else's can be watched.
+func browserDuel(t *testing.T, pw *playWorld, b *tab) {
+	pw.live(true)
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.scenery()
+	g := pw.srv.World("default").Game
+	say := func(nick, account, text string) {
+		pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: nick, Account: account, Text: text})
+	}
+	say("<b>rival</b>", "666", "!rpg")
+	b.eventually("the rival to come online", func() bool { return g.IsOnline("twitch|666") })
+	g.Tick() // onto the map
+	b.until("the hero on the map", `!document.getElementById('where').innerText.startsWith('Not on')`)
+	say("<b>rival</b>", "666", "!rpg duel Bob")
+	const scene = `document.getElementById('scene').getAttribute('aria-label')`
+	b.until("the duel", scene+` === 'Bob is dueling <b>rival</b>'`)
+	b.until("the end of it", scene+`.startsWith('Bob, level')`)
+
+	b.must(`(async () => {
+		const { TopDown } = await import('./static/topdown.js'), { loadSprites } = await import('./static/sprites.js');
+		const sprites = await loadSprites(), c = document.createElement('canvas'), bad = [];
+		c.style.cssText = 'width:300px;height:400px';
+		document.body.append(c);
+		const v = new TopDown(c, sprites, { towns: [], size: 500 });
+		v.stop();
+		v.resize();
+		const at = (key, name, cls) => ({ key, name, class: cls, level: 3, online: true, hp: 5, x: 9, y: 9 });
+		v.set({ weather: 'clear', lead: at('me', 'Me', 'bard'), party: [at('you', 'M'.padEnd(25, 'aplewick'), 'wizard'), at('her', 'Her', 'rogue')] });
+		const duel = (key, rival, rounds) => ({ key, name: key, power: 5, rival: { key: rival, name: rival, power: 7 }, rounds, won: rounds.filter(Boolean).length > 1 });
+		const play = () => {
+			const s = v.show, said = [];
+			let secs = 0;
+			while (!s.over && secs < 20) { v.labels = []; s.draw(v); said.push(v.labels.map((l) => l.text).join(' ')); s.step(0.1); secs += 0.1; }
+			if (secs > 9) bad.push('takes ' + secs);
+			if (/undefined|null|NaN/.test(said.join())) bad.push('says ' + said.join('; '));
+			v.show = null;
+			return said[said.length - 1];
+		};
+		v.duel(duel('you', 'me', [true, false, true]));
+		if (v.show?.label !== 'me is dueling you') bad.push('challenged: ' + v.show?.label);
+		else if (!play().includes('you wins, 2 to 1!')) bad.push('the wrong winner when challenged');
+		v.duel(duel('me', 'you', [true, true, true]));
+		if (!play().includes('me wins, 3 to 0!')) bad.push('the wrong winner when challenging');
+		v.duel(duel('you', 'her', [false, false, true]));
+		if (v.show) bad.push('someone else\'s took over');
+		const f = v.watchable()[0];
+		if (f?.rival?.key !== 'her') bad.push('nothing to watch');
+		else { v.watch(f); if (!play().includes('her wins, 2 to 1!')) bad.push('the wrong winner when watching'); }
+		v.duel(duel('gone', 'her', [false, true, true]));
+		if (v.watchable()[0]?.key !== 'her') bad.push('lost a duel with someone who just left');
+		c.remove();
+		window.dueled = bad.join('; ') || 'fine';
+	})().catch((e) => { window.dueled = String(e.stack || e); }), ''`)
+	b.until("every kind of duel", `!!window.dueled`)
+	if got := b.must(`window.dueled`); got != "fine" {
+		t.Error(got)
+	}
 }
 
 // However long the fight, its replay is short and ends where the fight did; and
@@ -1767,4 +1830,21 @@ func browserClockAfterBreak(t *testing.T, pw *playWorld, b *tab) {
 	if s := b.must(`document.querySelector('#hero [data-ttl]').innerText`); s == "0s" {
 		t.Error("back from a break, and the next level is 0s away")
 	}
+}
+
+// Browsers keep pages you've left, for the Back button. Ours lets go of its event
+// stream then, or the next one runs out of connections. Back again, it catches up.
+func browserComesBack(_ *testing.T, pw *playWorld, b *tab) {
+	for range 8 { // a browser makes six connections to a site
+		b.load("#help")
+		b.scenery()
+	}
+	b.must(`window.kept = 'yes', ''`)
+	b.load("")
+	b.scenery()
+	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Bob", Account: "666", Text: "!rpg"})
+	b.sees("presence", "1 hero online")
+	b.must(`setTimeout(() => history.go(-2), 0), ''`) // past about:blank
+	b.until("the page from before", `window.kept === 'yes'`)
+	b.sees("presence", "1 hero online") // it wasn't there to hear about it
 }

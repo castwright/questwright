@@ -49,6 +49,7 @@ show on your own hero.
 | `fight` | everyone | a hero just fought: see [Fights](#fights) |
 | `delve` | everyone | a hero found a dungeon or settled a room of one: see [Dungeons and towns](#dungeons-and-towns) |
 | `town` | everyone | a hero got something done in a town: same place |
+| `duel` | everyone | two heroes sparred: see [Duels](#duels) |
 | `reset` | one stream | you resumed from too far back, or from before a restart: refetch the snapshots |
 
 ### Fights
@@ -99,6 +100,20 @@ Neither is kept for resume. Anyone who's underground also has `dungeon`, `rooms`
 (still ahead) and `rooms_total` wherever online heroes are listed, so a page that
 loads halfway through a delve can pick it up. A delve already under way when you
 update from a version without `rooms_total` counts from the rooms it had left.
+
+### Duels
+
+`!rpg duel` is three rounds, settled in one go like a fight:
+
+```json
+{"key": "9f2c…", "name": "maplewick", "power": 80, "rounds": [true, false, true], "won": true,
+ "rival": {"key": "41ab…", "name": "tidepool", "power": 74}}
+```
+
+- `key` and `name` are whoever did the challenging. `rounds` and `won` are from their side.
+- All three rounds are always fought, even when the first two settle it.
+
+A duel isn't kept for resume. The feed line about it is.
 
 **Resume.** Public events carry an `id`. A browser's `EventSource` sends
 `Last-Event-ID` on reconnect and gets what it missed from the last 256 public
