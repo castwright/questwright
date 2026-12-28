@@ -24,7 +24,7 @@ func TestWorldEventStartsAndExpires(t *testing.T) {
 	if !r.has("falls over the realm") {
 		t.Fatalf("world event should announce, got %v", r.lines)
 	}
-	if wv, _ := ReadWorldEvent(ctx, st, base.Unix()); wv == nil || wv.Name == "" {
+	if wv, _ := ReadWorldEvent(ctx, st, base.Unix()); wv == nil || wv.Name == "" || wv.Kind != m.eventKind() {
 		t.Fatal("the dashboard should see the active world event")
 	}
 	// expire it

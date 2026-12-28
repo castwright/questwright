@@ -205,7 +205,7 @@ one-line summary (and your title).
   Moon** (monsters prowl far more often), the **Harvest Festival** (monsters and
   dungeons pay half again as much gold), or a **Storm of Fate** (the gods meddle far more often).
   Announced when it falls and when it passes; `!rpg info` and the play page show
-  the active one and its time left.
+  the active one and its time left, and the light on the map turns with it.
 - **Midwinter.** From 18 December to 5 January (UTC), worlds on the `stream` ruleset
   get a holiday. Snow lies over most of the map and falls on about two days in
   three — it doesn't slow the road, unlike the rest of the year's. About half the
