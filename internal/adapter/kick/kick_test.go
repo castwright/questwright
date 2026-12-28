@@ -67,6 +67,7 @@ type fakeKick struct {
 	hold       map[string]chan struct{} // token → GET /users waits for this
 	down       map[string]bool          // token → GET /users fails
 	offAir     bool
+	dropped    bool // Kick has unsubscribed us from everything
 }
 
 var userIDs = map[string]int64{"streamer-token": 100, "bot-token": 900, "other-token": 555, "second-token": 200}
@@ -105,6 +106,13 @@ func newFakeKick(t *testing.T) *fakeKick {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
 	mux.HandleFunc("GET /events/subscriptions", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		dropped := f.dropped
+		f.mu.Unlock()
+		if dropped {
+			_, _ = io.WriteString(w, `{"data":[]}`)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"event": "chat.message.sent", "version": 1}}})
 	})
 	mux.HandleFunc("POST /events/subscriptions", func(w http.ResponseWriter, r *http.Request) {

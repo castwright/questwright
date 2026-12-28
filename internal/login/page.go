@@ -68,7 +68,7 @@ type pageView struct {
 }
 
 func (s *Service) page(w http.ResponseWriter, r *http.Request) {
-	me, err := s.view(r)
+	me, err := s.view(w, r)
 	if err != nil {
 		s.unsure(w, r, err)
 		return

@@ -25,6 +25,13 @@ const (
 // RefreshEarly is how long before expiry a token is refreshed.
 const RefreshEarly = 5 * time.Minute
 
+// source is a grant's live access tokens.
+type source struct {
+	ctx context.Context
+	cfg *oauth2.Config
+	g   *grant
+}
+
 // TokenSource returns live access tokens for the grant at key, refreshing
 // them RefreshEarly before expiry through cfg and saving every new token back
 // to the vault. Errors wrap ErrReconnect when only a new sign-in will help.
@@ -33,55 +40,96 @@ const RefreshEarly = 5 * time.Minute
 // provider may already have swapped the refresh token, and losing the new one
 // would mean signing in again.
 func (v *Vault) TokenSource(ctx context.Context, cfg *oauth2.Config, key string) (oauth2.TokenSource, error) {
-	t, ok, err := v.Get(ctx, key)
-	if err != nil {
-		return nil, err
+	v.writes.Lock()
+	defer v.writes.Unlock()
+	g := v.live[key]
+	if g == nil {
+		t, ok, err := v.Get(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("%s: no grant stored: %w", key, ErrReconnect)
+		}
+		g = &grant{vault: v, key: key, tok: t, saved: t.AccessToken}
+		v.live[key] = g
 	}
-	if !ok {
-		return nil, fmt.Errorf("%s: no grant stored: %w", key, ErrReconnect)
-	}
-	ref := &refresher{ctx: ctx, cfg: cfg, refresh: t.RefreshToken}
-	s := &savingSource{
-		base:  oauth2.ReuseTokenSourceWithExpiry(t.OAuth2(), ref, RefreshEarly),
-		vault: v, ctx: ctx, key: key, last: t.AccessToken, scopes: t.Scopes,
-	}
-	return s, nil
+	return &source{ctx: ctx, cfg: cfg, g: g}, nil
 }
 
-// refresher trades the refresh token for a new access token every time it's
-// asked; ReuseTokenSourceWithExpiry decides when to ask.
-type refresher struct {
-	ctx     context.Context
-	cfg     *oauth2.Config
-	mu      sync.Mutex
-	refresh string
+// Token is the current token, or a new one if that's about to run out.
+func (s *source) Token() (*oauth2.Token, error) {
+	return s.g.token(s.ctx, s.cfg, func(t Token) bool {
+		return t.AccessToken == "" || !t.Expiry.IsZero() && time.Until(t.Expiry) <= RefreshEarly
+	})
 }
 
-func (r *refresher) Token() (*oauth2.Token, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.refresh == "" {
-		return nil, fmt.Errorf("token expired and there's no refresh token: %w", ErrReconnect)
+// Renew is a new token in place of bad, which the platform has stopped taking
+// before its time. If bad has been replaced already, it's what replaced it.
+func (s *source) Renew(bad string) (*oauth2.Token, error) {
+	return s.g.token(s.ctx, s.cfg, func(t Token) bool { return t.AccessToken == bad })
+}
+
+// grant is what everyone using one stored grant shares. A refresh token may work
+// only once, so they take turns, and a new one that couldn't be saved is kept
+// here until it is.
+type grant struct {
+	vault *Vault
+	key   string
+
+	mu    sync.Mutex
+	tok   Token
+	saved string // the access token that's in the vault
+}
+
+// token is the grant's token, refreshed first if it's stale.
+func (g *grant) token(ctx context.Context, cfg *oauth2.Config, stale func(Token) bool) (*oauth2.Token, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if stale(g.tok) {
+		t, err := refresh(ctx, cfg, g.tok)
+		if err != nil {
+			return nil, err
+		}
+		g.tok = t
 	}
-	if err := r.ctx.Err(); err != nil {
-		return nil, fmt.Errorf("refresh: %w", err)
+	if g.tok.AccessToken != g.saved {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+		defer cancel()
+		if err := g.vault.refreshed(ctx, g.key, g.saved, g.tok); err != nil {
+			return nil, fmt.Errorf("saving refreshed token: %w", err)
+		}
+		g.saved = g.tok.AccessToken
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), refreshTimeout)
+	return g.tok.OAuth2(), nil
+}
+
+// refresh trades old's refresh token for a new token.
+func refresh(ctx context.Context, cfg *oauth2.Config, old Token) (Token, error) {
+	if old.RefreshToken == "" {
+		return Token{}, fmt.Errorf("token expired and there's no refresh token: %w", ErrReconnect)
+	}
+	if err := ctx.Err(); err != nil {
+		return Token{}, fmt.Errorf("refresh: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
 	defer cancel()
-	t, err := r.cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: r.refresh}).Token()
+	t, err := cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: old.RefreshToken}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) && re.Response != nil && refused(re.Response.StatusCode) {
-			return nil, fmt.Errorf("refresh rejected: %v: %w", err, ErrReconnect)
+			return Token{}, fmt.Errorf("refresh rejected: %v: %w", err, ErrReconnect)
 		}
-		return nil, fmt.Errorf("refresh: %w", err) // a blip, or they're busy; try again later
+		return Token{}, fmt.Errorf("refresh: %w", err) // a blip, or they're busy; try again later
 	}
-	if t.RefreshToken != "" {
-		r.refresh = t.RefreshToken // some providers rotate it
-	} else {
-		t.RefreshToken = r.refresh
+	if t.RefreshToken == "" { // only some providers rotate it
+		t.RefreshToken = old.RefreshToken
 	}
-	return t, nil
+	scopes := scopesOf(t)
+	if scopes == nil {
+		scopes = old.Scopes
+	}
+	return fromOAuth2(t, scopes), nil
 }
 
 // refused reports whether a token endpoint's status is a no to this grant, and not
@@ -89,40 +137,6 @@ func (r *refresher) Token() (*oauth2.Token, error) {
 func refused(status int) bool {
 	return status >= 400 && status < 500 &&
 		status != http.StatusRequestTimeout && status != http.StatusTooManyRequests
-}
-
-// savingSource writes every new token back to the vault.
-type savingSource struct {
-	base   oauth2.TokenSource
-	vault  *Vault
-	ctx    context.Context
-	key    string
-	scopes []string
-
-	mu   sync.Mutex
-	last string
-}
-
-func (s *savingSource) Token() (*oauth2.Token, error) {
-	t, err := s.base.Token()
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if t.AccessToken != s.last {
-		scopes := scopesOf(t)
-		if scopes == nil {
-			scopes = s.scopes
-		}
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), saveTimeout)
-		defer cancel()
-		if err := s.vault.refreshed(ctx, s.key, s.last, fromOAuth2(t, scopes)); err != nil {
-			return nil, fmt.Errorf("saving refreshed token: %w", err)
-		}
-		s.last = t.AccessToken
-	}
-	return t, nil
 }
 
 // OAuth2 is t as the oauth2 package has it.

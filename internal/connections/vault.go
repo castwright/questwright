@@ -65,6 +65,7 @@ type Vault struct {
 	// that was just deleted or replaced. It's held over the store calls that
 	// takes. Only grant writes wait for it: nothing that plays the game does.
 	writes sync.Mutex
+	live   map[string]*grant // by key: the grants in use. Needs writes
 }
 
 // NewVault seals tokens with key (32 bytes) into st.
@@ -76,7 +77,7 @@ func NewVault(st store.Store, key []byte) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Vault{st: st, aead: aead}, nil
+	return &Vault{st: st, aead: aead, live: map[string]*grant{}}, nil
 }
 
 func newAEAD(key []byte) (cipher.AEAD, error) {
@@ -108,7 +109,16 @@ func ChannelKey(adapter, channel string) string {
 func (v *Vault) Put(ctx context.Context, key string, t Token) error {
 	v.writes.Lock()
 	defer v.writes.Unlock()
-	return v.put(ctx, key, t)
+	return v.replaced(key, v.put(ctx, key, t))
+}
+
+// replaced has whoever asks for the grant at key next read it again. If err says
+// the store still has the old one, that's still in use. The caller holds writes.
+func (v *Vault) replaced(key string, err error) error {
+	if err == nil {
+		delete(v.live, key)
+	}
+	return err
 }
 
 // refreshed saves t over the grant whose access token was old. A grant that's
@@ -148,7 +158,7 @@ const withdrawn = "withdrawn"
 func (v *Vault) Withdraw(ctx context.Context, key string) error {
 	v.writes.Lock()
 	defer v.writes.Unlock()
-	return v.st.SetStr(ctx, key, withdrawn)
+	return v.replaced(key, v.st.SetStr(ctx, key, withdrawn))
 }
 
 // Withdrawn reports whether the grant at key was withdrawn and not replaced.
@@ -177,7 +187,7 @@ func (v *Vault) Get(ctx context.Context, key string) (t Token, ok bool, err erro
 func (v *Vault) Delete(ctx context.Context, key string) error {
 	v.writes.Lock()
 	defer v.writes.Unlock()
-	return v.st.Del(ctx, key)
+	return v.replaced(key, v.st.Del(ctx, key))
 }
 
 // seal returns base64(nonce ‖ ciphertext) with ad as additional data.
