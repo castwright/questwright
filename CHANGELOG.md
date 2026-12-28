@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.49.3](https://github.com/castwright/questwright/compare/v0.49.2...v0.49.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **connections:** wait out a busy sign-in server instead of giving up ([c3ad7e1](https://github.com/castwright/questwright/commit/c3ad7e1398fb697162b41aaf9c655c644c00fa1f))
+* **irc:** take bracketed nicks offline, send long replies and come back from a second kick ([6aa14e0](https://github.com/castwright/questwright/commit/6aa14e091aed96b34192124b189e8eb824bd8eb1))
+* **presence:** mention people who are still here again now and then ([4e66f1a](https://github.com/castwright/questwright/commit/4e66f1a19bd615e3b48d5dbdb23770bec76eeefb))
+* stop losing track of people and channels ([46b66ee](https://github.com/castwright/questwright/commit/46b66ee9c1ddcdb686c991f360bf892f9aedc423))
+
 ## [0.49.2](https://github.com/castwright/questwright/compare/v0.49.1...v0.49.2) (2026-12-26)
 
 
