@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -893,6 +894,103 @@ func TestStudioTokensStopWhenSomeoneLeaves(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Whichever read fails while somebody's unlinked, the account's token stops and
+// nobody else's does. The account it was made on has since become part of another.
+func TestStudioFailedReadStillStopsTokens(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	for at := 1; ; at++ {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+		tokens := map[string]string{}
+		for _, who := range []string{"1 Ann", "2 Bob"} {
+			tokens[who] = once(t, r.browser().signIn("twitch", who).mustConnect("twitch", who, "shared", "").post("/studio/token", "world", "everyone"))
+		}
+		r.browser().signIn("youtube", tube+" Mal")
+		must(t, r.World("default").Store.HSet(t.Context(), "rpg:p:youtube|"+tube, "level", 9)) // so theirs is the account that's kept
+		if p := link(t, r.network, "youtube|"+tube, "twitch|1"); p.Survivor != "youtube|"+tube {
+			t.Fatalf("survivor = %s", p.Survivor)
+		}
+		blip := &readBlip{Store: r.st.Store, at: at}
+		r.st.Store = blip
+		r.World("default").accounts.Handle(chat.Message{Network: "yt", Channel: tube, Nick: "Mal", Account: tube, Text: "!unlink", Private: true})
+		blip.mu.Lock()
+		done := blip.n < at
+		blip.at = 0
+		blip.mu.Unlock()
+		if holder(t, r.network, "youtube|"+tube) != holder(t, r.network, "twitch|1") {
+			for i := 0; r.tokens() != 1; i++ {
+				if i > 200 {
+					t.Fatalf("read %d failed: %d tokens in the store; want bob's", at, r.tokens())
+				}
+				if code, _, _ := getOverlay(t, r.web, "everyone", tokens["2 Bob"]); code == http.StatusUnauthorized {
+					t.Fatalf("read %d failed: bob's token was called a bad one", at)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			for who, want := range map[string]int{"1 Ann": http.StatusUnauthorized, "2 Bob": http.StatusOK} {
+				for i := 0; ; i++ { // bob's may be in doubt for a moment
+					code, _, _ := getOverlay(t, r.web, "everyone", tokens[who])
+					if code == want {
+						break
+					}
+					if code != http.StatusServiceUnavailable || i > 200 {
+						t.Fatalf("read %d failed: %s's token = %d; want %d", at, who, code, want)
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+		}
+		if done {
+			if at < 5 {
+				t.Fatalf("only %d reads: the test isn't seeing them", at-1)
+			}
+			return
+		}
+	}
+}
+
+// saveFails can't save the worlds while down is set.
+type saveFails struct {
+	store.Store
+	down   atomic.Bool
+	failed atomic.Int32
+}
+
+func (s *saveFails) SetStr(ctx context.Context, key, value string) error {
+	if key == worldsKey && s.down.Load() {
+		s.failed.Add(1)
+		return errDisk
+	}
+	return s.Store.SetStr(ctx, key, value)
+}
+
+// A stopped token that couldn't be taken out of the store is taken out later, so a
+// restart doesn't bring it back.
+func TestStudioStoppedTokenLeavesTheStore(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	defer func(d time.Duration) { ownersEvery = d }(ownersEvery)
+	ownersEvery = 10 * time.Millisecond
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	token := once(t, ann.post("/studio/token", "world", "everyone"))
+	ann.signIn("youtube", tube+" Mal") // after it was made, so nothing in it says they were there
+	st := &saveFails{Store: r.st.Store}
+	r.st.Store = st
+	st.down.Store(true)
+	r.World("default").accounts.Handle(chat.Message{Network: "yt", Channel: tube, Nick: "Mal", Account: tube, Text: "!unlink", Private: true})
+	waitFor(t, "a save to fail", func() bool { return st.failed.Load() >= 2 }) // the change, and putting it back
+	ctx, stop := context.WithCancel(t.Context())
+	ran := make(chan struct{})
+	go func() { r.followOwners(ctx); close(ran) }()
+	st.down.Store(false)
+	waitFor(t, "the token to leave the store", func() bool { return r.tokens() == 0 })
+	stop()
+	<-ran
+	r.restart()
+	if code, _, _ := getOverlay(t, r.web, "everyone", token); code != http.StatusUnauthorized {
+		t.Errorf("after a restart the token = %d", code)
 	}
 }
 
