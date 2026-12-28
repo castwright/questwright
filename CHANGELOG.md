@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.4](https://github.com/castwright/questwright/compare/v0.49.3...v0.49.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* visitors and hiccups that got in streamers' way ([e7fae34](https://github.com/castwright/questwright/commit/e7fae34615fb70aaee375ae189350e2ed9938e78))
+
 ## [0.49.3](https://github.com/castwright/questwright/compare/v0.49.2...v0.49.3) (2026-12-28)
 
 
