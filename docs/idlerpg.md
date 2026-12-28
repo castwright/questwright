@@ -70,7 +70,9 @@ Run it with `cmd/questwright` — see [Running questwright](#running-questwright
   everyone levels a little faster (+5% per companion, up to +30%). In a
   `stream` world every hero gets their own fights and events too, so a crowd never
   thins them out. In `classic` there's one roll for the whole world, and it lands on
-  one of you. `!rpg who` shows the current bonus. It counts everyone online in
+  one of you. `classic` also rounds each tick down to a whole second, so on a 10-second
+  tick +5% adds nothing there; `stream` pays every bit of it.
+  `!rpg who` shows the current bonus. It counts everyone online in
   the world, on every network. (In `classic`, `!rpg who` works its figure out from your
   network alone, so a world on several can be paying more than it says.)
 - **Restart-proof.** Your whole character lives in the store, so nothing's lost when
@@ -195,7 +197,8 @@ one-line summary (and your title).
   ticks: each one clears a room (a lurking foe, a sprung trap, or a chest), and
   the final chamber holds the **dungeon's lord**, worth a heavy purse, a loot roll
   as if you were 12 levels higher, and the **Delver** feat. Get downed inside and you're dragged
-  out, the delve lost.
+  out, the delve lost. On `stream` worlds running from the lord ends it too, and the
+  hoard stays put; `classic` pays anyone still standing.
   You stop wandering while underground. `!rpg dungeon` shows your progress, and it
   appears on your hero sheet.
 - **World events.** Now and then the whole realm shifts for a while: a **Blood
