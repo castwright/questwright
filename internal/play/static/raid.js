@@ -14,7 +14,7 @@ export class Raid {
   constructor(sprites, e, party, calm) {
     this.f = e;
     this.sprites = sprites;
-    this.party = party.slice(0, PARTY); // [{ key, cls, race }], yours first
+    this.party = party.slice(0, PARTY); // [{ key, cls, race, look }], yours first
     this.calm = calm;
     this.done = 'won' in e;
     this.end = INTRO + BLOW * Math.max(this.party.length, 2);

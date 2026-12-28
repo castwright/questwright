@@ -391,6 +391,7 @@ func TestBrowser(t *testing.T) {
 		{"captions fit a phone", "Bob", browserCaptions},
 		{"raids are acted out", "Bob", browserRaid},
 		{"heroes have their own looks", "Bob", browserLooks},
+		{"you can pick your look", phoneViewer, browserMirror},
 		{"towns have buttons", phoneViewer, browserTown},
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
@@ -1250,6 +1251,89 @@ func browserLooks(t *testing.T, _ *playWorld, b *tab) {
 	if got := b.must(`window.looked`); got != "fine" {
 		t.Error(got)
 	}
+}
+
+// The mirror changes how your hero looks, for you and everyone else, and nothing
+// but looks.
+func browserMirror(t *testing.T, pw *playWorld, b *tab) {
+	b.phone()
+	if v := b.must(`String(document.getElementById('restyle').checkVisibility())`); v != "false" {
+		t.Error("signed out, but there's a look to change")
+	}
+	pw.live(true)
+	b.makeHero(phoneViewer)
+	b.sees("presence", online)
+	b.scenery()
+	b.until("the live connection", `!!window.__streaming`)
+	const mine = `(await (await fetch('api/me')).json()).hero.look`
+	look := func(what, want string) {
+		t.Helper()
+		b.must(`(window.mine = null, (async () => { window.mine = ` + mine + `; })(), '')`)
+		b.until("the answer", `window.mine !== null`)
+		if got := b.must(`window.mine`); got != want {
+			t.Errorf("%s: the look is %q; want %q", what, got, want)
+		}
+	}
+	open := func() {
+		t.Helper()
+		b.until("the mirror", `(() => { const e = document.getElementById('restyle'); if (e.checkVisibility()) e.click(); return document.getElementById('mirror').open; })()`)
+	}
+	pick := func(part, value string) {
+		t.Helper()
+		b.until(part+" "+value, fmt.Sprintf(`(() => { const e = document.querySelector('#mirror [name=look-%s][value="%s"]'); e?.click(); return !!e?.checked; })()`, part, value))
+	}
+
+	open()
+	if wide := b.must(`[...document.querySelectorAll('#mirror, #mirror *')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > 375 || r.left < 0; }).map((e) => e.tagName).join()`); wide != "" {
+		t.Errorf("off the side of a phone: %s", wide)
+	}
+	if blank := b.must(`[...document.querySelectorAll('#mirror canvas')].filter((c) => !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean)).length + ' of ' + (document.querySelectorAll('#mirror canvas').length > 40)`); blank != "0 of true" {
+		t.Errorf("blank pictures: %s", blank)
+	}
+	pick("hat", "straw")
+	pick("hair", "mohawk")
+	b.sees("mirror", "it came off")
+	b.until("no hat", `document.querySelector('#mirror [name=look-hat][value=none]').checked`)
+	pick("hat", "straw")
+	b.until("short hair", `document.querySelector('#mirror [name=look-hair][value=crop]').checked`)
+	b.click("mirror", "Cancel")
+	look("cancelled", "")
+
+	open()
+	pick("skin", "1")
+	pick("hair", "bun")
+	pick("shade", "7")
+	pick("beard", "none")
+	pick("eye", "2")
+	pick("cloth", "3")
+	pick("gear", "1")
+	const want = "skin:1 eye:2 hair:bun shade:7 beard:none hat:none cloth:3 gear:1"
+	b.click("mirror", "Save")
+	b.until("the mirror to close", `!document.getElementById('mirror').open`)
+	look("saved", want)
+	b.until("everyone else to see it", fmt.Sprintf(`(() => {
+		if (window.seen === undefined) { window.seen = ''; fetch('api/world').then((r) => r.json()).then((w) => { window.seen = w.online[0].look; }); }
+		return window.seen === %q;
+	})()`, want))
+
+	// What's picked is there next time, and the dealt one is a click away.
+	b.load("")
+	b.scenery()
+	open()
+	b.until("the bun", `document.querySelector('#mirror [name=look-hair][value=bun]').checked`)
+	b.click("mirror", "Shuffle")
+	b.click("mirror", "The look I was dealt")
+	b.click("mirror", "Save")
+	b.until("the mirror to close", `!document.getElementById('mirror').open`)
+	look("put back", "")
+
+	// A failed save says so and keeps what you'd picked.
+	open()
+	pick("hair", "curly")
+	b.must(`(window.fetch = () => Promise.reject(new Error('no')), '')`)
+	b.click("mirror", "Save")
+	b.sees("mirror", "That didn't work")
+	b.until("still curly", `document.querySelector('#mirror [name=look-hair][value=curly]').checked`)
 }
 
 // A raid shows itself when it starts and when it ends, and waits behind a button

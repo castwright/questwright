@@ -7,8 +7,8 @@ import (
 	"github.com/castwright/questwright/store"
 )
 
-// What a hero's own player can have them do from the play page. Each is a chat
-// command too, and both run the same code.
+// What a hero's own player can have them do from the play page. All but
+// the look are chat commands too, and both run the same code.
 const (
 	ActTravel  = "travel"  // to the town called what
 	ActQuaff   = "quaff"   // a healing draught, anywhere
@@ -17,6 +17,7 @@ const (
 	ActEnchant = "enchant" // a slot, at a market
 	ActBless   = "bless"   // at a temple
 	ActRevive  = "revive"
+	ActLook    = "look" // drawn as what says; see lookKey. The one with no command
 )
 
 // asker is the hero behind a chat command, answered where they asked.
@@ -51,6 +52,11 @@ func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 		return m.bless(p), true
 	case ActRevive:
 		return m.revive(p), true
+	case ActLook:
+		if !lookOK(what) {
+			return "", false
+		}
+		return m.setLook(p, what), true
 	}
 	return "", false
 }

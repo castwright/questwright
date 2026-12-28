@@ -39,6 +39,8 @@ export async function loadSprites() {
     foes,
     // hero names the picture of { key, cls, race }: down, up, left or battle.
     hero: (who, pose) => wardrobe.wear(who, pose),
+    looks,
+    images,
     job: (cls) => wardrobe.job(cls),
     room: (name) => rooms[name],
     image: (name) => images[name],

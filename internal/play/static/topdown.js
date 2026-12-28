@@ -122,7 +122,7 @@ export class TopDown {
 
   begin(f) {
     const p = this.people.get(f.key);
-    const who = { key: f.key, cls: p?.cls, race: p?.race, pet: p?.pet }, calm = still.matches;
+    const who = { key: f.key, cls: p?.cls, race: p?.race, look: p?.look, pet: p?.pet }, calm = still.matches;
     if (f.room) {
       if (this.den?.name !== f.dungeon || f.room === 'found') this.den = new Den(this.sprites, f.dungeon, f.total, f.pos - 1);
       this.show = new Delving(this.den, f, who, calm, f.pos);
@@ -139,7 +139,7 @@ export class TopDown {
   // party is who's at a raid: the hero you're following, then the strongest.
   party() {
     const all = [...this.people.values()].sort((a, b) => (b.key === this.follow) - (a.key === this.follow) || b.level - a.level);
-    return all.map((p) => ({ key: p.key, cls: p.cls, race: p.race }));
+    return all.map((p) => ({ key: p.key, cls: p.cls, race: p.race, look: p.look }));
   }
 
   next() {
@@ -194,8 +194,8 @@ export class TopDown {
       here.add(p.key);
       const known = this.people.get(p.key);
       const delve = p.dungeon ? { name: p.dungeon, left: p.rooms, total: Math.max(p.rooms_total || 0, p.rooms, known?.delve?.name === p.dungeon ? known.delve.total : 0) } : null;
-      if (known) Object.assign(known, { name: p.name, cls: p.class, race: p.race, pet: p.pet, level: p.level, delve });
-      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, race: p.race, pet: p.pet, level: p.level, delve, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
+      if (known) Object.assign(known, { name: p.name, cls: p.class, race: p.race, look: p.look, pet: p.pet, level: p.level, delve });
+      else this.people.set(p.key, { key: p.key, name: p.name, cls: p.class, race: p.race, look: p.look, pet: p.pet, level: p.level, delve, from: [p.x, p.y], to: [p.x, p.y], at: 0, secs: 0, dir: 'down', dog: null });
     }
     for (const k of this.people.keys()) if (!here.has(k)) this.people.delete(k);
     this.pick();

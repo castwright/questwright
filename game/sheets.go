@@ -22,13 +22,14 @@ type heroStore struct {
 	mu sync.RWMutex // held to write while a sheet is deleted, so no write lands just after
 }
 
-// wonBy is what a hero picks up in a fight, kept outside the sheet. A fight can
-// end after its hero was wiped, so these need a hero to be there too.
+// wonBy is what a hero picks up in a fight, kept outside the sheet, and the look
+// they picked. A fight can end after its hero was wiped, and so can a visit to
+// the mirror, so these need a hero to be there too.
 func wonBy(hero string) []string {
-	return []string{petKey(hero), bestiaryKey(hero), collectionKey(hero), dungeonKey(hero)}
+	return []string{petKey(hero), bestiaryKey(hero), collectionKey(hero), dungeonKey(hero), lookKey(hero)}
 }
 
-// winner is the hero whose fights write to key, if it's one of wonBy's.
+// winner is the hero who writes to key, if it's one of wonBy's.
 func winner(key string) (hero string, ok bool) {
 	if key == realmBestiaryKey() {
 		return "", false

@@ -58,6 +58,14 @@ func TestAct(t *testing.T) {
 			t.Errorf("said %q", v.Said)
 		}
 	}
+	// A look goes out to everyone, and nothing that isn't one is taken.
+	const look = `{"do":"look","what":"hair:bun hat:none"}`
+	if code, v := post("net|alice", "tok", look); code != http.StatusOK || v.Hero == nil || v.Hero.Look != "hair:bun hat:none" {
+		t.Errorf("look = %d, %+v", code, v.Hero)
+	}
+	if code, _ := post("net|alice", "tok", `{"do":"look","what":"hair:<script>"}`); code != http.StatusBadRequest {
+		t.Errorf("a look that isn't one = %d", code)
+	}
 	var last int
 	for range actRate {
 		last, _ = post("net|alice", "tok", travel)

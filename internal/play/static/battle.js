@@ -56,7 +56,7 @@ export class Battle {
   constructor(sprites, fight, hero, calm) {
     this.sprites = sprites;
     this.f = fight;
-    this.hero = hero; // { key, cls, race, pet }
+    this.hero = hero; // { key, cls, race, look, pet }
     this.calm = calm; // no motion: just how it ended
     this.s = script(fight);
     this.t = calm ? this.s.end + 1 : 0;

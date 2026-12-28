@@ -28,7 +28,7 @@ export class Visit {
   constructor(sprites, event, hero, calm) {
     this.f = event;
     this.sprites = sprites;
-    this.hero = hero; // { key, cls, race, pet }
+    this.hero = hero; // { key, cls, race, look, pet }
     this.calm = calm;
     this.what = event.did;
     this.room = sprites.room(event.service);

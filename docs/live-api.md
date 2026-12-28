@@ -257,6 +257,12 @@ Travel takes a town's name, from the map in `/api/world`. Everything else comes 
 - `what` is the item slot, `potion` or `mount`. Send it back with `do`.
 - `no` is why it wouldn't work right now. It's left out when it would.
 
+`{"do": "look", "what": "hair:bun hat:none skin:1"}` picks what your hero looks like,
+on the play page only. The parts are `skin`, `eye`, `hair`, `shade`, `beard`, `hat`,
+`cloth` and `gear`. Any you leave out stay as they were dealt, and an empty `what` puts
+them all back. It's `look` on the hero, and wherever online heroes are listed, if they
+picked one.
+
 The answer is `/api/me` plus `said`, what came of it in words. A refusal is still a
 200 — `said` is the reason. 60 calls a minute per address, then `429` with
 `Retry-After`.

@@ -315,6 +315,11 @@ func (a *API) handle(ctx context.Context, e game.Event) {
 		a.public("boss", boss)
 	case game.EventOnline, game.EventOffline:
 		a.public("online", a.online(ctx, e.Hero, e.Kind == game.EventOnline))
+	case game.EventLook:
+		if a.c.Game.IsOnline(e.Hero) {
+			a.public("online", a.online(ctx, e.Hero, true)) // drawn afresh
+		}
+		a.private(ctx, e.Hero)
 	case game.EventMoves:
 		a.moves(ctx)
 	case game.EventHero:
