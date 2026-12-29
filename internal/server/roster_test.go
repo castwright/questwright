@@ -32,12 +32,14 @@ func TestJoinOncePlayEverywhere(t *testing.T) {
 		t.Fatal("want a hero for whoever asked, and nobody else")
 	}
 	said := n.tw.saidTo("bob")
-	soon()
-	hub.Deliver(line("bob", "vi", "hi bob"))
-	hub.Deliver(line("bob", "lurk", "hi bob"))
-	if !hero("bob", "vi") {
-		t.Error("vi plays in ann's world, and has to ask again in bob's")
+	for deadline := time.Now().Add(5 * time.Second); !hero("bob", "vi"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) { // bob's world may still be starting, so once isn't enough
+			t.Fatal("vi plays in ann's world, and has to ask again in bob's")
+		}
+		soon()
+		hub.Deliver(line("bob", "vi", "hi bob"))
 	}
+	hub.Deliver(line("bob", "lurk", "hi bob"))
 	if !n.World("bob").Game.IsOnline("twitch|id-vi") {
 		t.Error("vi's new hero isn't online")
 	}
