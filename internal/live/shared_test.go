@@ -104,7 +104,10 @@ func TestCrowdSharesTheWorld(t *testing.T) {
 	st := &slowStore{gate: make(chan struct{})}
 	r := newRig(t, func(c *Config) { st.Store = c.Store; c.Store = st })
 	for path, waiting := range map[string]func(bool) bool{"/api/world": r.api.worlds.asked, "/api/boards": r.api.tops.asked} {
-		st.gate = make(chan struct{})
+		gate := make(chan struct{})
+		st.gate = gate
+		open := sync.OnceFunc(func() { close(gate) })
+		t.Cleanup(open) // or a failure would hang on what's still reading
 		st.reads.Store(0)
 		var wg sync.WaitGroup
 		var ok atomic.Int64
@@ -125,7 +128,7 @@ func TestCrowdSharesTheWorld(t *testing.T) {
 		}
 		eventually(t, func() bool { return waiting(true) })
 		time.Sleep(100 * time.Millisecond) // for the rest of them to get here
-		close(st.gate)
+		open()
 		wg.Wait()
 		if ok.Load() != 31 {
 			t.Errorf("%s: %d of 31 got an answer", path, ok.Load())
