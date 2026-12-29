@@ -1795,8 +1795,15 @@ func browserYourFeed(t *testing.T, pw *playWorld, b *tab) {
 	b.sees("feed", "Bob did a thing")
 	b.sees("feed", "a comet for everyone")
 	b.scenery()
+	for _, text := range []string{"Bob, first", "Bob, second", "Bob, third"} { // the stream never says
+		push(text, bob)
+	}
 	b.realmTab("map") // fetches the world again
 	b.realmTab("feed")
+	b.sees("feed", "Bob, first")
+	if s := b.must(`document.getElementById('feed').innerText.match(/first|second|third/g).join()`); s != "third,second,first" {
+		t.Errorf("what a refresh brought goes %s", s)
+	}
 	if s := b.must(visibleText("feed")); strings.Contains(s, "someone else") || !strings.Contains(s, "Bob did a thing") {
 		t.Errorf("your feed: %q", s)
 	}

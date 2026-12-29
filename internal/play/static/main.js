@@ -236,7 +236,7 @@ function note(text, action) {
 function drawWorld() {
   const w = state.world;
   $('world-name').textContent = w.stream && w.stream.world !== 'default' ? w.stream.world : '';
-  for (const line of w.feed) keep(line); // any we missed
+  catchUp();
   drawFeed();
   panels.quest($('quest'), w.quest, w.event, w.season);
   watch.render(w.stream?.channels || []);
@@ -263,6 +263,10 @@ function put(list, line) {
 function keep(line) {
   if (state.hero && (!line.who || line.who.includes(state.hero.key))) yours = put(yours, line);
 }
+
+// catchUp keeps what a refresh has that we missed. Oldest first, so lines from the
+// same second stay in order.
+function catchUp() { for (const line of [...state.world.feed].reverse()) keep(line); }
 
 function drawFeed() {
   $('whose').hidden = !state.hero;
@@ -295,7 +299,7 @@ function setHero(h) {
   h.online = state.online;
   state.ttlAt = Date.now();
   if (!before) { // yours may have been made in chat just now
-    for (const line of state.world.feed) keep(line);
+    catchUp();
     drawFeed();
   }
   if (before && h.level > before.level) scene?.float(`Level ${h.level}!`);
