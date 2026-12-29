@@ -63,6 +63,7 @@ notes='## [1.2.3](https://example.test/compare) (2026-01-01)
 ### Features
 
 * **ui:** show @everyone a "bigger" window ([#5](https://example.test/5)) ([3bd01ce](https://example.test/c/3bd01ce))
+* **ui:** show @everyone a "bigger" window ([4ce12df](https://example.test/c/4ce12df))
 
 
 ### Bug Fixes
