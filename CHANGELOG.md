@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.61.0](https://github.com/castwright/questwright/compare/v0.60.0...v0.61.0) (2026-12-29)
+
+
+### Features
+
+* **play:** link the name to the front page ([612ef3a](https://github.com/castwright/questwright/commit/612ef3a708c47d8128e63ceb76e1bd29f9e86cac))
+
 ## [0.60.0](https://github.com/castwright/questwright/compare/v0.59.1...v0.60.0) (2026-12-29)
 
 
