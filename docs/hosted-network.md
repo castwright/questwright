@@ -137,6 +137,12 @@ runs the server.
 That's it. Type `!rpg` in your chat to check. On more than one platform? Link the
 other account from the same page and connect that too: one channel per platform.
 
+**On YouTube, say when you go live.** YouTube doesn't tell us, so your chat stays quiet
+until something does. Going live on your own Twitch or Kick channel counts, if it's
+connected in the same world. Otherwise, make a [stream token](#your-overlay-token) and use
+[the Castwright plugin](castwright.md) or [`POST /api/live`](live-api.md#going-live).
+Another streamer going live doesn't count.
+
 In the shared world, your subs, raids and cheers help your viewers, and nobody else's
 chat hears about them. A viewer who's in two chats counts for the one they were last
 seen in.
@@ -161,8 +167,9 @@ any one streamer's.
 ### Your overlay token
 
 Make a **stream token** at `/studio` and give it to your overlay or tip tool. It
-works with the [overlay](live-api.md#heroes-for-a-stream-overlay) and
-[tips](live-api.md#tips) endpoints, and the page shows you both addresses.
+works with the [overlay](live-api.md#heroes-for-a-stream-overlay),
+[tips](live-api.md#tips) and [going live](live-api.md#going-live) endpoints. The page
+shows you the first two addresses. The third is the same, ending in `/api/live`.
 
 - In the shared world it only reaches **your** viewers. The overlay lists heroes in
   your chats, and a tip helps one of them. Someone who's in another streamer's

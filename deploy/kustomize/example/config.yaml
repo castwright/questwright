@@ -1,4 +1,4 @@
-# Your questwright.yaml. Every setting is in configs/questwright.example.yaml,
+# Your questwright.yaml. The common settings are in configs/questwright.example.yaml,
 # and docs/idlerpg.md explains them.
 store:
   redis_addr: "questwright-redis:6379"

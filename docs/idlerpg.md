@@ -193,7 +193,8 @@ one-line summary (and your title).
   independently and costs more as it climbs. Perks and raids show on `!rpg guild`
   and the Hall of Fame guild table.
 - **Dungeons.** While roaming you may stumble on a way down — the Sunken Crypt,
-  the Gloomforge, the Barrow of Kings. A delve is personal and runs over several
+  the Gloomforge, the Barrow of Kings. You won't find one on the way to a town or, on
+  `stream` worlds, while you're standing in one. A delve is personal and runs over several
   ticks: each one clears a room (a lurking foe, a sprung trap, or a chest), and
   the final chamber holds the **dungeon's lord**, worth a heavy purse, a loot roll
   as if you were 12 levels higher, and the **Delver** feat. Get downed inside and you're dragged
@@ -513,8 +514,9 @@ http:
     `fighter`, `ranger`, `rogue` and `wizard`. Whoever's missing keeps the built-in art.
   - Fights play `idle` and `attack`. The built-in heroes are about 48 pixels tall, so
     aim for that, or use `scale`.
-  - Only battles and raids use it. A pack's characters are drawn from the side, and
-    the map looks down from above.
+  - Only battles, raids and duels use it. A hero whose class the pack covers fights in
+    the pack's art, so the look a player picked only shows outside those. A pack's
+    characters are drawn from the side, and the map looks down from above.
   - It's read once, at start. A broken pack is logged and skipped — the game runs
     without it. Your pack's name, author and license are credited at the bottom of
     the page.
@@ -815,7 +817,8 @@ How it plays:
 
 - **Castwright**, with [the plugin](castwright.md). It says so when you go live.
 - **Another channel in the same world.** Go live on Twitch or Kick too and YouTube
-  gets checked along with it.
+  gets checked along with it. In a [shared world](hosted-network.md#joining), only your
+  own channels count.
 - **Your own tools.** One request from a script or a stream deck button:
   [`POST /api/live`](live-api.md#going-live).
 - **`discover_interval`**, if none of those fit. `discover_interval: 5m` checks
@@ -885,7 +888,8 @@ certificate.
    streamer, and optionally **kick — bot account** for the account that
    talks; without one, replies come from the streamer's account.
 3. On start, and when you connect it, each channel is subscribed to the events it needs (and
-   only those it isn't subscribed to yet, so a restart doesn't double them).
+   only those it isn't subscribed to yet, so a restart doesn't double them). It checks
+   again every hour, because Kick drops an event after a day of failed deliveries.
 
 Every webhook is checked against Kick's RSA signature, refused when older than
 `max_age` (10m), and delivered once even when Kick retries it. Until the
@@ -901,7 +905,7 @@ adapter is running, webhooks get a 503 so Kick tries again later.
 | Setting | Default | |
 |---|---|---|
 | `max_age` | `10m` | the oldest webhook accepted |
-| `public_key` | fetched from Kick | pin Kick's webhook key (PEM) instead |
+| `public_key` | fetched from Kick | pin Kick's webhook key (PEM) instead. Left out, a new key from Kick is picked up on its own; pinned, you have to change it yourself |
 | `rate` | `{burst: 10, per_second: 1}` | reply pacing |
 
 A player's identity is their Kick user ID. Presence is chat activity: use

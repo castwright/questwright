@@ -365,6 +365,11 @@ every hero with it.
 
 Read the [changelog](../CHANGELOG.md), take a backup, then move to the new tag.
 
+**Coming from 0.49 or older, with YouTube?** The server no longer checks for your
+broadcast every minute. It waits to be [told you're live](idlerpg.md#youtube). To keep the
+old behavior, set `discover_interval: 1m` on the YouTube adapter. That costs up to 1,440
+checks a day per channel.
+
 **Compose:**
 
 ```bash
