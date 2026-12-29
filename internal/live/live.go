@@ -143,6 +143,10 @@ type API struct {
 	tools map[string]*tools // Streamer.Key → what their tools have used up; under mu
 
 	acts ratelimit.ByAddress
+
+	// Every open page fetches these again when something happens.
+	worlds shared[worldView]
+	tops   shared[[]game.CharView]
 }
 
 // New builds the API and installs it as g's publisher. Call Run to start
@@ -602,8 +606,11 @@ func (a *API) hero(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) boards(w http.ResponseWriter, r *http.Request) {
-	top, err := game.ReadLeaderboard(r.Context(), a.c.Store, boardSize)
+	top, err := a.tops.get(r.Context(), func(ctx context.Context) ([]game.CharView, error) {
+		return game.ReadLeaderboard(ctx, a.c.Store, boardSize)
+	})
 	if err != nil {
+		a.unread(r, "boards", err)
 		writeErr(w, http.StatusInternalServerError, "store unavailable")
 		return
 	}
@@ -692,14 +699,29 @@ type worldView struct {
 }
 
 func (a *API) world(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	out, err := a.worlds.get(r.Context(), a.readWorld)
+	if err != nil {
+		a.unread(r, "world", err)
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// unread logs why a snapshot couldn't be read, unless the viewer just left.
+func (a *API) unread(r *http.Request, what string, err error) {
+	if r.Context().Err() == nil {
+		a.log.Warn("live: can't read a snapshot", "what", what, "err", err)
+	}
+}
+
+func (a *API) readWorld(ctx context.Context) (worldView, error) {
 	a.mu.Lock()
 	last := a.seq // taken first: anything after this arrives on the stream
 	a.mu.Unlock()
 	m, err := game.ReadWorld(ctx, a.c.Store, mapLimit)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "store unavailable")
-		return
+		return worldView{}, err
 	}
 	out := worldView{Map: m, LastID: last, Online: []onlineData{}}
 	for _, k := range a.c.Game.Online() {
@@ -711,16 +733,15 @@ func (a *API) world(w http.ResponseWriter, r *http.Request) {
 	out.Feed, errs[2] = game.ReadFeed(ctx, a.c.Store, 30)
 	out.Weather, errs[3] = game.ReadWeather(ctx, a.c.Store)
 	out.Event, errs[4] = game.ReadWorldEvent(ctx, a.c.Store, time.Now().Unix())
-	if errors.Join(errs[:]...) != nil { // all or nothing: the page asks again
-		writeErr(w, http.StatusInternalServerError, "store unavailable")
-		return
+	if err := errors.Join(errs[:]...); err != nil { // all or nothing: the page asks again
+		return worldView{}, err
 	}
 	out.Season = a.c.Game.Season()
 	if a.c.Stream != nil {
 		info := a.c.Stream()
 		out.Stream = &info
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 // clientIP is the address streams are counted against.
