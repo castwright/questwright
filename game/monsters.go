@@ -244,7 +244,6 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		fight.Dungeon = m.dungeonOf(ctx, p.key)
 		fight.Boss = fight.Boss || sheet["dgn"] == 1 // its lord keeps the last room
 	}
-	defer func() { m.publish(Event{Kind: EventFight, Hero: p.key, Fight: fight}) }()
 	crit := false
 
 	swing := func() bool { // one weapon attack; returns whether it landed
@@ -323,11 +322,24 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		fight.Result = FightFled
 	}
 
-	if taken := startHP - pHP; taken > 0 {
+	taken := startHP - pHP
+	if taken > 0 {
 		m.damage(ctx, p.key, taken)
-		if venomous[mon.Name] { // a venom-bearer that drew blood leaves you poisoned
-			m.applyPoison(ctx, p, poisonTicks)
+	}
+	var gold, reward int64
+	if monHP <= 0 {
+		lo, hi := 8, 14
+		if mon.Boss {
+			lo, hi = 22, 35
 		}
+		gold = m.guildFortune(p.key, m.harvestGold(mon.Gold)) // festival + guild fortune
+		reward = m.pctOfTTL(ctx, p.key, lo, hi)
+		fight.Gold, fight.Closer = gold, reward
+	}
+	// Before any line that gives it away: a page acts the fight out first.
+	m.publish(Event{Kind: EventFight, Hero: p.key, Fight: fight})
+	if taken > 0 && venomous[mon.Name] { // a venom-bearer that drew blood leaves you poisoned
+		m.applyPoison(ctx, p, poisonTicks)
 	}
 
 	if monHP <= 0 {
@@ -335,10 +347,7 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 		if usedAbility && cm.ability != "" {
 			flourish = " with " + cm.ability
 		}
-		gold := m.guildFortune(p.key, m.harvestGold(mon.Gold)) // festival + guild fortune
 		if mon.Boss {
-			reward := m.pctOfTTL(ctx, p.key, 22, 35)
-			fight.Gold, fight.Closer = gold, reward
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -reward)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 			_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", bossKills)
@@ -360,8 +369,6 @@ func (m *Manager) resolveFight(ctx context.Context, p player, sheet map[string]i
 			m.bumpStat("gold", gold)
 			return fight.Result
 		}
-		reward := m.pctOfTTL(ctx, p.key, 8, 14)
-		fight.Gold, fight.Closer = gold, reward
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "ttl", -reward)
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "gold", gold)
 		_, _ = m.store.HIncr(ctx, sheetKey(p.key), "kills", 1)

@@ -14,6 +14,7 @@ const SEAT = 16, LEGS = 5; // how far up a rider sits, and how much of a hero is
 const STEP = [0, 1, 0, 2]; // the walk cycle, as sprite frames
 const SHADOW = '#0c161455';
 const STALE = 20; // seconds after which a fight is old news
+const LULL = 60; // seconds between duels you didn't ask for
 const ROW = 3; // tiles from land: any further out and heroes take a boat
 // What a world event does to the light, and to the air: how many bits drift by, how
 // fast they cross the view each way, in views a second, and their colors.
@@ -38,6 +39,7 @@ export class TopDown {
     this.labels = [];
     this.floats = [];
     this.queue = []; // what to act out next
+    this.dueled = -LULL; // when the last duel you didn't ask for took over
     this.show = null;
     this.den = null; // the dungeon the hero we're following is seen in
     this.onchange = () => {}; // a show began or ended, or there's a new one to watch
@@ -89,8 +91,15 @@ export class TopDown {
   }
 
   // duel takes a spar between two heroes. The one you follow is always on the left.
+  // One you didn't ask for only takes over the view now and then, or anyone could
+  // keep you from your own hero. The rest are there to watch, like anyone else's.
   duel(d) {
-    const left = d.rival.key === this.follow || !this.people.has(d.key) ? d.rival.key : d.key;
+    if (document.hidden) return;
+    let left = d.rival.key === this.follow || !this.people.has(d.key) ? d.rival.key : d.key;
+    if (left === this.follow && d.key !== this.state.lead?.key) {
+      if (this.clock() - this.dueled < LULL) left = left === d.key ? d.rival.key : d.key;
+      else this.dueled = this.clock();
+    }
     this.fight(facing(d, left));
   }
 
