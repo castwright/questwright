@@ -3,6 +3,7 @@
 import { el } from './dom.js';
 
 const NAMES = { twitch: 'Twitch', youtube: 'YouTube', kick: 'Kick' };
+const CROWD = 12; // the most streams to link to
 const URLS = {
   twitch: (c) => `https://www.twitch.tv/${encodeURIComponent(c)}`,
   youtube: (c) => `https://www.youtube.com/channel/${encodeURIComponent(c)}/live`,
@@ -53,16 +54,20 @@ export class Watch {
     }
   }
 
-  render(channels) {
-    const key = JSON.stringify(channels);
+  // render links to the world's streams. When several streamers share it, that's the
+  // ones who are live, by name.
+  render(all) {
+    const crowd = new Set(all.map((c) => c.platform)).size < all.length;
+    const channels = crowd ? all.filter((c) => c.live).slice(0, CROWD) : all;
+    const key = JSON.stringify(channels.map((c) => [c.platform, c.channel]));
     if (key === this.key) return; // don't tear down a playing video
     this.key = key;
     this.root.hidden = !channels.length;
     const links = el('div', { class: 'links' });
     const box = el('div');
     for (const c of channels) {
-      links.append(el('a', { class: 'btn', href: URLS[c.platform](c.channel), target: '_blank', rel: 'noopener' }, `Watch on ${NAMES[c.platform]}`));
-      if (open[c.platform]) {
+      links.append(el('a', { class: 'btn', href: URLS[c.platform](c.channel), target: '_blank', rel: 'noopener' }, `Watch ${crowd ? `${c.title || c.channel} ` : ''}on ${NAMES[c.platform]}`));
+      if (open[c.platform] && !crowd) {
         const b = el('button', { type: 'button', class: 'here' }, channels.length > 1 ? `Play ${NAMES[c.platform]} here` : 'Play it here');
         b.onclick = () => this.show(c, box);
         links.append(b);

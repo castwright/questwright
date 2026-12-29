@@ -2043,7 +2043,12 @@ func TestStudioConnectAgainKeepsBothWorlds(t *testing.T) {
 		{"twitch", "1 Ann", "tw", "ann", "ann"},
 		{"youtube", tube + " AnnTube", "yt", tube, "anntube"},
 	} {
-		_, form, _ := strings.Cut(ann.get("/studio").body, `name="platform" value="`+c.platform+`"`)
+		var form string
+		for _, f := range strings.Split(ann.get("/studio").body, `action="/studio/connect"`)[1:] {
+			if strings.Contains(f[:strings.Index(f, "</form>")], `name="platform" value="`+c.platform+`"`) {
+				form = f
+			}
+		}
 		pick := ticked.FindStringSubmatch(form)
 		if pick == nil || pick[1] != "own" || !strings.Contains(form[:strings.Index(form, "</form>")], "<code>"+c.world+"</code>") {
 			t.Fatalf("%s: the form has %v ticked", c.platform, pick)
@@ -2478,5 +2483,63 @@ func TestStudioWithoutAnAlertsAddress(t *testing.T) {
 			t.Errorf("%q: alerts are on", address)
 		}
 		r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	}
+}
+
+// The list of who's live has whoever's on air and wants to be there, and it's theirs
+// to change.
+func TestStudioLiveList(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	startServer(t, r.Server)
+	ann, bob := r.browser().signIn("twitch", "1 Ann"), r.browser().signIn("twitch", "2 Bob")
+	connect := func(b *browser, who string, form ...string) {
+		t.Helper()
+		p := b.post("/studio/connect", append([]string{"platform", "twitch"}, form...)...)
+		if p := b.get("/studio/callback?code=" + url.QueryEscape(who) + "&state=" + stateOf(p)); p.code != http.StatusSeeOther {
+			t.Fatalf("connecting %s = %d %s", who, p.code, text(p.body))
+		}
+	}
+	connect(ann, "1 Ann", "world", "shared", "listed", "1")
+	connect(bob, "2 Bob", "world", "own") // he unticked it
+	list := func() string {
+		t.Helper()
+		var rows []struct{ Name, URL, World string }
+		must(t, json.Unmarshal([]byte(r.browser().get("/front/live.json").body), &rows))
+		var out []string
+		for _, w := range rows {
+			out = append(out, w.Name+" "+w.URL+" "+w.World)
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+	const anns, bobs = "Ann on Twitch https://www.twitch.tv/ann everyone", "Bob on Twitch https://www.twitch.tv/bob bob"
+	if got := list(); got != "" {
+		t.Errorf("nobody's live, and the list is %s", got)
+	}
+	r.hub("tw").Live("ann", true)
+	r.hub("tw").Live("bob", true)
+	if got := list(); got != anns {
+		t.Errorf("the list = %s; want only Ann", got)
+	}
+	if body := r.browser().get("/").body; !strings.Contains(body, "Live now") || !strings.Contains(body, "Ann on Twitch") || strings.Contains(body, "Bob") {
+		t.Errorf("the front page = %s", text(body))
+	}
+
+	if p := ann.post("/studio/listed", "platform", "twitch", "channel", "bob", "listed", "1"); p.code != http.StatusNotFound {
+		t.Errorf("Ann listing Bob = %d", p.code)
+	}
+	if p := bob.post("/studio/listed", "platform", "twitch", "channel", "bob", "listed", "1"); p.code != http.StatusSeeOther {
+		t.Errorf("listing himself = %d", p.code)
+	}
+	if got := list(); got != anns+", "+bobs {
+		t.Errorf("the list = %s; want both", got)
+	}
+	connect(bob, "2 Bob", "world", "shared", "listed", "1")
+	ann.post("/studio/listed", "platform", "twitch", "channel", "ann")
+	r.restart()
+	r.hub("tw").Live("ann", true)
+	r.hub("tw").Live("bob", true)
+	if got := list(); got != strings.TrimSuffix(bobs, " bob")+" everyone" {
+		t.Errorf("after a restart the list = %s; want only Bob, in the shared world", got)
 	}
 }

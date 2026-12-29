@@ -12,8 +12,28 @@ import (
 func (s *Server) front() http.Handler {
 	return front.Handler(front.Config{
 		Worlds: s.frontWorlds, PublicURL: strings.TrimRight(s.cfg.HTTP.PublicURL, "/"), Login: s.login != nil, Studio: s.cfg.Network.on(),
-		Invite: s.cfg.Network.Enrollment == studio.Invite, Contact: s.cfg.Network.Contact.look(),
+		LiveNow: s.liveNow, Invite: s.cfg.Network.Enrollment == studio.Invite, Contact: s.cfg.Network.Contact.look(),
 	})
+}
+
+// liveNow is the streams to send people to: whoever's on air and wants to be found,
+// and the config's own world if the front page has it anyway.
+func (s *Server) liveNow() []front.Stream {
+	t := s.topo.Load()
+	public := map[string]bool{}
+	for _, w := range s.frontWorlds() {
+		public[w.ID] = true
+	}
+	var out []front.Stream
+	for _, w := range t.worlds {
+		for _, b := range t.bound[w] {
+			if !b.onAir.Load() || !platformsWithStreams[b.platform] || !b.listed.Load() && (!w.fixed || !public[w.ID]) {
+				continue
+			}
+			out = append(out, front.Stream{Channel: front.Channel{Platform: b.platform, Channel: b.channel, Title: b.title}, World: w.ID, Shared: w.ID == s.cfg.Network.SharedWorld})
+		}
+	}
+	return out
 }
 
 // frontWorlds is the worlds the front page may name: all of them if the public
