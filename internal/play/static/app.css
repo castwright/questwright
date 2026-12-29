@@ -22,6 +22,8 @@ a { color: var(--ember); }
 .top, main, footer { max-width: 1080px; margin: 0 auto; padding: 0 1rem; }
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-block: .8rem; }
 .top h1 { font-size: 1.1rem; }
+.top h1 a { color: inherit; text-decoration: none; }
+.top h1 a:hover { text-decoration: underline; }
 .top h1 span { color: var(--dim); font-weight: 400; }
 .session { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
 .session span { min-width: 0; overflow-wrap: anywhere; }
