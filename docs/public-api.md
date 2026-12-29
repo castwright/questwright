@@ -14,6 +14,9 @@ http:
 curl http://localhost:8080/api/v1/worlds
 ```
 
+It also puts every world on the server's [front page](self-hosting.md#the-front-page),
+since anyone can list them here anyway.
+
 Building a client for one world? The [live API](live-api.md) pushes changes as
 they happen. This one is for asking.
 

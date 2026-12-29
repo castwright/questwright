@@ -18,6 +18,8 @@ button on the web page, and that's the whole tutorial. It's the old IRC IdleRPG
 idea, rebuilt for streams: Twitch, YouTube, Kick, Discord and IRC, one server, open
 source.
 
+**See it running:** [questwright.mrcupp.com](https://questwright.mrcupp.com/w/live/)
+
 ![The play page: a ranger named Maplewick and their wolf fight the lord of the Sunken Crypt in a 16-bit style battle, above a hero sheet and a feed of fights and loot](docs/images/play-page.png)
 
 Part of [Castwright](https://github.com/castwright). Heroes can walk around on
@@ -69,7 +71,7 @@ go run ./cmd/questwright --config questwright.yaml --console default
 ```
 
 Each line you type is a chat message. `!rpg` joins, `!rpg help` lists the rest, and
-the play page is at <http://localhost:8080/w/default/>. The example config keeps
+<http://localhost:8080> takes you to the play page. The example config keeps
 everything in memory, so Ctrl-D ends the world.
 
 To run one that lasts, use Docker Compose. It starts the server and a Redis:

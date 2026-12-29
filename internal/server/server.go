@@ -18,6 +18,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/connections"
+	"github.com/castwright/questwright/internal/front"
 	"github.com/castwright/questwright/internal/live"
 	"github.com/castwright/questwright/internal/login"
 	"github.com/castwright/questwright/internal/pack"
@@ -336,6 +337,10 @@ func (w *World) pages() http.Handler {
 	mux := http.NewServeMux()
 	prefix := "/w/" + w.ID
 	mux.Handle(prefix+"/", http.StripPrefix(prefix, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/static/") {
+			front.NotFound(rw, r)
+			return
+		}
 		play.Handler(w.platforms()...).ServeHTTP(rw, r) // which players to allow changes with its channels
 	})))
 	api := http.StripPrefix(prefix, w.live.Handler())
@@ -364,20 +369,21 @@ func heroLooks() []string {
 func (s *Server) serveWorld(rw http.ResponseWriter, r *http.Request) {
 	w := s.World(r.PathValue("world"))
 	if w == nil {
-		http.NotFound(rw, r)
+		front.NotFound(rw, r)
 		return
 	}
 	w.handler.ServeHTTP(rw, r)
 }
 
-// Handler serves /healthz and each world at /w/<id>/: the play client, and its
-// API under api/.
+// Handler serves the front page at /, /healthz, and each world at /w/<id>/: the
+// play client, and its API under api/.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
+	mux.Handle("/", s.front())
 	mux.HandleFunc("/w/{world}/", s.serveWorld)
 	if s.cfg.HTTP.PublicAPI {
 		mux.Handle(publicapi.Prefix, s.publicAPI())

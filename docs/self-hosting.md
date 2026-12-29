@@ -180,6 +180,18 @@ spec:
 Flux puts the replica count back if you scale by hand, so suspend it before a
 [backup](#backups): `flux suspend kustomization questwright`, and `resume` after.
 
+## The front page
+
+The server's own address opens on a page that says what the game is, how to join, and
+where the world is. There's nothing to set up. Which worlds it shows depends:
+
+- **One world in your config** — it links straight there, and names the channels it
+  plays with.
+- **Several** — it only lists them if [`http.public_api`](public-api.md) is on, because
+  then anyone can look them up anyway. Otherwise it explains the game and names nobody.
+- **Worlds streamers made at [`/studio`](hosted-network.md)** follow the same rule. With
+  the public API off, sharing the link is up to them.
+
 ## Behind HTTPS
 
 Sign-ins need it — platforms want an `https://` redirect URL — and Kick only

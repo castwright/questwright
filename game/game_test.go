@@ -482,6 +482,14 @@ func TestInfoCommand(t *testing.T) {
 	if !strings.Contains(r.last(), "idling now") || !strings.Contains(r.last(), "no quest") {
 		t.Fatalf("info should summarize the realm, got %q", r.last())
 	}
+	if strings.Contains(r.last(), "http") {
+		t.Errorf("a link, with no address to link to: %q", r.last())
+	}
+	m.SetGuide("https://game.example/w/default/#help")
+	m.Handle(chanMsg("alice", "!rpg info"))
+	if !strings.HasSuffix(r.last(), " · https://game.example/w/default/") {
+		t.Errorf("info should end with the play page, got %q", r.last())
+	}
 	m.startQuest(context.Background()) // needs 2 — won't start with one
 	enrollOnline(m, "bob")             // now two online
 	m.startQuest(context.Background()) // start a real quest

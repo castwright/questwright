@@ -349,7 +349,8 @@ restart, and the cadence is tunable per world (see
 
 `!rpg who` lists who's idling on your network right now (highest level first) —
 handy for finding someone to duel or trade with. `!rpg info` sums up the realm: how
-many are online, who's on top, and any quest or event.
+many are online, who's on top, and any quest or event. If the server knows its own
+address, it ends with a link to the play page.
 
 `!rpg top` ranks by level. Add a category to rank differently:
 `!rpg top kills`, `!rpg top gold`, or `!rpg top duels`. The play page has

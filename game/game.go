@@ -609,7 +609,11 @@ func (m *Manager) info() string {
 	}
 	m.bmu.Unlock()
 
-	return fmt.Sprintf("the realm: %d idling now · top idler %s · %s%s%s%s.", online, lead, quest, season, wev, raid)
+	page := "."
+	if m.guide != "" {
+		page = " · " + strings.TrimSuffix(m.guide, "#help") // nothing after it, or chat makes it part of the link
+	}
+	return fmt.Sprintf("the realm: %d idling now · top idler %s · %s%s%s%s%s", online, lead, quest, season, wev, raid, page)
 }
 
 // questStatus describes the active quest, or says there isn't one.

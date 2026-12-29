@@ -131,6 +131,7 @@ func TestHandlerMountsWorldsAndHealthz(t *testing.T) {
 	defer srv.Close()
 	h := srv.Handler()
 	for path, want := range map[string]int{
+		"/":                         http.StatusOK,
 		"/healthz":                  http.StatusOK,
 		"/w/default/":               http.StatusOK,
 		"/w/default/static/main.js": http.StatusOK,
