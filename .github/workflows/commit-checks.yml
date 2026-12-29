@@ -25,6 +25,8 @@ jobs:
           fetch-depth: 0
       - name: Self-test the checker
         run: scripts/check-commits_test.sh
+      - name: Self-test the Discord announcement
+        run: scripts/announce-discord_test.sh
       - name: Check commits
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

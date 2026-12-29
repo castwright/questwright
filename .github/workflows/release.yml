@@ -19,6 +19,10 @@ on:
         description: Attach the archives and publish the image (off = build only)
         type: boolean
         default: true
+      announce:
+        description: Post its new features on Discord. release-please sets this; a rebuild shouldn't
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -162,3 +166,26 @@ jobs:
           docker buildx imagetools inspect "$IMAGE:${TAG#v}" | tee manifest.txt
           grep -qF linux/amd64 manifest.txt
           grep -qF linux/arm64 manifest.txt
+
+  # Last, so the link never leads to a release with nothing on it. It's a job of its own,
+  # so a problem at Discord can't touch the release, and "Re-run failed jobs" announces
+  # it without building anything again.
+  announce:
+    needs: [publish, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.publish.result == 'success' || !inputs.upload) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Announce the release
+        if: inputs.upload && inputs.announce
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/announce-discord.sh post "$TAG"
+      - name: Check the webhook without posting
+        if: ${{ !inputs.upload }}
+        run: scripts/announce-discord.sh check
