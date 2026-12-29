@@ -14,9 +14,9 @@ twice would reward it twice.
 ## What you need
 
 - Castwright, with your tip service connected to it.
-- A world on the `stream` ruleset with a stream token. That's
-  [`stream_token_env`](live-api.md#heroes-for-a-stream-overlay) in the server's
-  config.
+- A world on the `stream` ruleset, and a stream token for it. On your own server
+  that's [`stream_token_env`](live-api.md#heroes-for-a-stream-overlay). On someone
+  else's, make one at [`/studio`](hosted-network.md#your-overlay-token).
 
 ## Install it
 
@@ -78,7 +78,7 @@ address and the token without sending a tip:
 | `Questwright refused the token` | `stream-token` doesn't match the server's. |
 | `told Questwright the stream has started` | It heard you go live. |
 | `Castwright didn't grant state:read` | Tips work. Going live isn't passed on. |
-| `no tips endpoint there` | No such world, or it has no `stream_token_env`. |
+| `no tips endpoint there` | No such world, or it has no stream token. |
 
 If the plugin won't stay up at all, the last line of the log says why — usually
 a missing settings file.

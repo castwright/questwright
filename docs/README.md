@@ -26,8 +26,9 @@ Find what you're doing, read that one.
 - [Get it running](self-hosting.md) — Docker Compose or a cluster, then HTTPS,
   backups and upgrades.
 - [What the config means](idlerpg.md#running-questwright) — worlds, rulesets, stores
-  and sign-ins. Every setting is in
-  [`questwright.example.yaml`](../configs/questwright.example.yaml).
+  and sign-ins. The common settings are in
+  [`questwright.example.yaml`](../configs/questwright.example.yaml), and each platform's
+  full list is in its section of the guide.
 
 - [Host other people's streams](hosted-network.md) — streamers sign themselves up,
   with invites or without.

@@ -42,6 +42,7 @@ store: memory
 #   - name: youtube
 #     type: youtube                       # sign in at /connect; worlds bind channel IDs (UC…)
 #     min_poll_interval: 5s               # raise it to spend less API quota
+#     discover_interval: 5m               # off by default: it waits to be told you're live, see docs/idlerpg.md
 #   - name: kick
 #     type: kick                          # webhooks: needs http.public_url reachable over HTTPS
 

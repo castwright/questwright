@@ -41,7 +41,7 @@ show on your own hero.
 |---|---|---|
 | `feed` | everyone | `{ts, text}` — a feed line. Heroes go by their `name`. Some never reach chat, depending on the world's [`announce`](idlerpg.md#running-questwright) |
 | `level` | everyone | `{key, name, level}` — the boards moved: a hero levelled up, or left the boards (refetch `/api/boards`) |
-| `online` | everyone | `{key, name, online, class, pet, level, x, y}` — a hero came online or went offline |
+| `online` | everyone | `{key, name, online, class, race, pet, level, x, y}`, plus `look` and `mount` if they have them — a hero came online, went offline or changed their look |
 | `moves` | everyone | `{secs, heroes: [{key, x, y}]}` — where everyone online is after a tick, 200 at most, and how long until the next one. It isn't kept for resume |
 | `boss` | everyone | the world boss (HP, top damager), or `null` once it falls or leaves |
 | `raid` | everyone | how a world boss's visit ended: `{name, won, players, top_name}`. `won` is false if it ran out the clock. It isn't kept for resume |
@@ -83,7 +83,7 @@ One `delve` per room, once it's settled:
 - `room` is `found` (they've just come across the dungeon), `foe`, `chest`, `trap` or `lord` — the last one.
 - `left` is how many rooms are still ahead, `rooms` how many there were to start with.
 - `gold` is what was lying there, `damage` is what a trap did, `foe` is who they met. The `fight` itself comes just before.
-- `end` is there once it's over: `cleared` or `lost` (felled, and dragged out).
+- `end` is there once it's over: `cleared` or `lost`. Lost means they were felled and dragged out or, in a `stream` world, ran from the lord.
 
 And one `town` when someone gets something done — not for asking the price:
 
@@ -279,7 +279,8 @@ them all back. It's `look` on the hero, and wherever online heroes are listed, i
 picked one.
 
 The answer is `/api/me` plus `said`, what came of it in words. A refusal is still a
-200 — `said` is the reason. 60 calls a minute per address, then `429` with
+200 — `said` is the reason. A `do` we don't know, or a look that isn't written right,
+is a `400`. 60 calls a minute per address, then `429` with
 `Retry-After`.
 
 ## The heartbeat

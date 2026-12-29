@@ -1,5 +1,5 @@
 # The Compose config: one stream world, kept in Redis. It runs as it is — add
-# chat from there. Every setting is in configs/questwright.example.yaml, and
+# chat from there. The common settings are in configs/questwright.example.yaml, and
 # docs/idlerpg.md explains them.
 #
 # Secrets never live here: each *_env names a variable set in .env.
