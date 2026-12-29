@@ -96,13 +96,31 @@ jobs:
             echo "Those should have run."; exit 1
           fi
 
-  # The same tests on the other systems and CPUs the binaries ship for.
+  # The same tests on the other systems and CPUs the binaries ship for. macOS is
+  # go-macos, below.
   go-other-os:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04-arm]
+        os: [windows-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+
+  # Macs are scarce, so this skips pushes to main, and a newer run on the same
+  # branch takes the older one's place. The release PR is main plus the version
+  # bump, so its run is the one that tests merged changes together.
+  # release-please.yml leaves out jobs with "macos" in the name, so keep it.
+  go-macos:
+    if: github.event_name != 'push'
+    concurrency:
+      group: go-macos-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
