@@ -41,12 +41,6 @@ func (m *Manager) dungeonOf(ctx context.Context, key string) string {
 	return name
 }
 
-// inDungeon reports whether a character is currently delving.
-func (m *Manager) inDungeon(ctx context.Context, key string) bool {
-	s, _ := m.store.HGetAll(ctx, sheetKey(key))
-	return s["dgn"] > 0
-}
-
 // roomsIn is how many rooms the dungeon a sheet is in started with. A delve begun
 // before that was kept only knows what's left.
 func roomsIn(sheet map[string]int64) int64 { return max(sheet["dgt"], sheet["dgn"]) }

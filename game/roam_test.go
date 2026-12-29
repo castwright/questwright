@@ -22,7 +22,7 @@ func wanderer(t *testing.T, rules Ruleset) func() (x, y int64) {
 	}
 	p := player{network: "net", nick: "alice", channel: "#chan", key: "net|alice"}
 	return func() (int64, int64) {
-		m.moveOnMap(ctx, p)
+		m.moveOnMap(ctx, p, m.sheetNow(ctx, p.key))
 		s, err := st.HGetAll(ctx, sheetKey("net|alice"))
 		if err != nil {
 			t.Fatal(err)
@@ -77,7 +77,7 @@ func TestClassicWanderersStillDrift(t *testing.T) {
 	_ = st.HSet(ctx, key, "mx", 250)
 	_ = st.HSet(ctx, key, "my", 250)
 	m.rng = rand.New(rand.NewSource(3))
-	m.moveOnMap(ctx, player{network: "net", nick: "alice", channel: "#chan", key: "net|alice"})
+	m.moveOnMap(ctx, player{network: "net", nick: "alice", channel: "#chan", key: "net|alice"}, m.sheetNow(ctx, "net|alice"))
 	s, _ := st.HGetAll(ctx, key)
 	dice := rand.New(rand.NewSource(3)) // the same rolls, in the same order
 	x := int64(250 + dice.Intn(2*worldStep+1) - worldStep)

@@ -60,11 +60,7 @@ func Biomes() []string {
 // moveOnMap advances an online player one step: toward their travel destination if
 // they've set one (announcing arrival), otherwise a random drift. Places them on
 // the map first if they've never been on it.
-func (m *Manager) moveOnMap(ctx context.Context, p player) {
-	sheet, err := m.store.HGetAll(ctx, sheetKey(p.key))
-	if err != nil {
-		return
-	}
+func (m *Manager) moveOnMap(ctx context.Context, p player, sheet map[string]int64) {
 	x, y := sheet["mx"], sheet["my"]
 	if x == 0 || y == 0 {
 		_ = m.store.HSet(ctx, sheetKey(p.key), "mx", int64(m.roll(worldSize)+1))

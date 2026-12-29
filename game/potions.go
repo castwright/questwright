@@ -69,17 +69,18 @@ func (m *Manager) drinkLocked(ctx context.Context, key string) int64 {
 // drinkIfDowned has a knocked-out hero drink a draught of their own accord, so an
 // idler's pack gets used while they're away. Only on stream: classic leaves it to
 // the player.
-func (m *Manager) drinkIfDowned(ctx context.Context, p player) {
+func (m *Manager) drinkIfDowned(ctx context.Context, p player) (drank bool) {
 	if m.rules.Name() != "stream" {
-		return
+		return false
 	}
 	m.smu.Lock()
 	defer m.smu.Unlock()
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 	class, _ := m.store.GetStr(ctx, classKey(p.key))
 	if sheet["pots"] <= 0 || !isDowned(sheet, class) {
-		return
+		return false
 	}
 	n := m.drinkLocked(ctx, p.key)
 	m.drama(p.network, p.channel, "🧪 %s comes round, drinks a healing draught and gets back up. (%d left)", p, n)
+	return true
 }

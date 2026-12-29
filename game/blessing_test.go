@@ -33,7 +33,7 @@ func TestBlessBuysAndDecays(t *testing.T) {
 	// it decays over ticks
 	p := player{network: "net", nick: "alice", channel: "#chan", key: "net|alice"}
 	for i := 0; i < blessTicks; i++ {
-		m.tickStatus(ctx, p)
+		m.tickStatus(ctx, p, m.sheetNow(ctx, p.key))
 	}
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); blessed(s) {
 		t.Fatal("blessing should have lifted after its duration")
