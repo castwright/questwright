@@ -56,6 +56,49 @@ func TestBrowserFront(t *testing.T) {
 	b.mu.Unlock()
 }
 
+// In a world several streamers share, the play page links to the ones who are live, by
+// name. Everyone else who's live and listed is under it.
+func TestBrowserLiveStreams(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	startServer(t, r.Server)
+	for _, c := range []struct{ who, world string }{{"1 Ann", "shared"}, {"2 Bob", "shared"}, {"3 Cat", "own"}} {
+		who := r.browser().signIn("twitch", c.who)
+		p := who.post("/studio/connect", "platform", "twitch", "world", c.world, "listed", "1")
+		who.get("/studio/callback?code=" + strings.ReplaceAll(c.who, " ", "+") + "&state=" + stateOf(p))
+	}
+	r.hub("tw").Live("ann", true)
+	r.hub("tw").Live("cat", true)
+	b := openTab(startChrome(t), t, &playWorld{web: r.web})
+	b.phone()
+	open := func(path string) {
+		t.Helper()
+		if err := chromedp.Do(b.ctx, chromedp.Navigate("about:blank"), chromedp.Navigate(r.web.URL+path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open("/w/everyone/")
+	b.sees("others", "Cat on Twitch")
+	b.sees("watch", "Watch Ann on Twitch")
+	if got := b.must(`document.getElementById('watch').innerText + document.getElementById('others').innerText`); strings.Contains(got, "Bob") || strings.Count(got, "Ann") != 1 {
+		t.Errorf("the page links to %q; want Ann once, Cat, and not Bob, who isn't live", got)
+	}
+	b.fits("the play page")
+	open("/")
+	b.sees("live", "Ann on Twitch")
+	b.sees("live", "plays in the shared realm")
+	b.sees("live", "plays in cat")
+	b.fits("the front page")
+	if dir := os.Getenv("QUESTWRIGHT_SHOTS"); dir != "" { // to look at
+		for name, path := range map[string]string{"live-front": "/", "live-play": "/w/everyone/"} {
+			open(path)
+			b.until(path, `document.body.innerText.includes('Cat on Twitch')`)
+			img, err := chromedp.Run(b.ctx, chromedp.FullScreenshot(100))
+			must(t, err)
+			must(t, os.WriteFile(filepath.Join(dir, name+".png"), img, 0o600))
+		}
+	}
+}
+
 // TestBrowserFrontPicture draws the front page's pictures, a wide one and one for
 // phones, with the play page's own art. Run it after the art changes:
 //

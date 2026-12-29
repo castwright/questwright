@@ -19,8 +19,8 @@ func get(t *testing.T, c Config, path string) *httptest.ResponseRecorder {
 func worlds(ws ...World) func() []World { return func() []World { return ws } }
 
 func TestHome(t *testing.T) {
-	ann := World{ID: "ann", Live: true, Channels: []Channel{{"twitch", "ann"}, {"youtube", "UC123"}}}
-	bob := World{ID: "bob", Channels: []Channel{{"kick", `bob"><b>`}}}
+	ann := World{ID: "ann", Live: true, Channels: []Channel{{Platform: "twitch", Channel: "ann"}, {Platform: "youtube", Channel: "UC123"}}}
+	bob := World{ID: "bob", Channels: []Channel{{Platform: "kick", Channel: `bob"><b>`}}}
 	for name, tc := range map[string]struct {
 		c         Config
 		has, lack []string

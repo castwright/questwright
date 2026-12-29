@@ -38,7 +38,7 @@ func (w *World) public() publicapi.World {
 	info := w.streamInfo()
 	out := publicapi.World{ID: w.ID, Ruleset: info.Ruleset, Live: info.Live, Game: w.Game, Store: w.Store}
 	for _, c := range info.Channels {
-		out.Channels = append(out.Channels, publicapi.Channel(c))
+		out.Channels = append(out.Channels, publicapi.Channel{Platform: c.Platform, Channel: c.Channel})
 	}
 	return out
 }

@@ -181,6 +181,16 @@ runs the server.
 That's it. Type `!rpg` in your chat to check. On more than one platform? Link the
 other account from the same page and connect that too: one channel per platform.
 
+### Being found
+
+**List my stream while I'm live** puts you on the front page's **Live now**, and under
+**Also live** on the other worlds' play pages. The order's random, so everybody gets a
+turn at the top. It's ticked when you sign up. Untick it there, or press **Take it off
+the list** at `/studio` whenever you like.
+
+That's about being promoted, not about being secret. A world's own play page still says
+which streams play in it.
+
 **On YouTube, say when you go live.** YouTube doesn't tell us, so your chat stays quiet
 until something does. Going live on your own Twitch or Kick channel counts, if it's
 connected in the same world. Otherwise, make a [stream token](#your-overlay-token) and use

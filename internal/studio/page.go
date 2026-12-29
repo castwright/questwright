@@ -102,6 +102,7 @@ type joinView struct {
 	CSRF, Platform, Button string
 	NeedsInvite            bool
 	Contact                look.Contact // who has the codes
+	Listed                 bool         // what the box starts as
 	Own                    bool         // it plays in their own world already
 	OwnWorld               string       // the ID of the one they have
 	Room                   bool         // they have one, or could
@@ -146,6 +147,7 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 <label><input type="radio" name="world" value="shared"{{if not .Own}} checked{{end}}> The shared world. Your viewers keep one hero across every streamer in it.</label>
 {{if .Room}}<label><input type="radio" name="world" value="own"{{if .Own}} checked{{end}}> {{if .OwnWorld}}Your own world, <code>{{.OwnWorld}}</code>.{{else}}A world of your own. Your viewers' heroes only live there.{{end}}</label>
 {{else}}<p class="dim">There's no room for more separate worlds right now.</p>{{end}}</fieldset>
+<label><input type="checkbox" name="listed" value="1"{{if .Listed}} checked{{end}}> <strong>List my stream while I'm live.</strong> It goes on this site's front page, so other people's viewers can find you.</label>
 {{if .NeedsInvite}}<label>Invite code <input type="text" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
 <p class="dim">No code? Ask {{template "who" .Contact}} for one.</p>{{end}}
 <button class="go">{{.Button}}</button></form>{{end}}
@@ -161,6 +163,8 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 {{else}}{{if not .Member}}<p>Connect a channel and the game starts in its chat. You'll allow it on the platform's own page.</p>{{end}}
 {{range .Platforms}}{{$type := .Type}}<h2>{{title .Type}}</h2>
 {{if .Channel}}{{with .Channel}}<p><strong>{{.Title}}</strong> plays in <a href="/w/{{.World}}/">{{.World}}</a>.</p>{{end}}
+<form method="post" action="/studio/listed"><input type="hidden" name="csrf" value="{{.Join.CSRF}}"><input type="hidden" name="platform" value="{{$type}}"><input type="hidden" name="channel" value="{{.Channel.Name}}">
+{{if .Channel.Listed}}<p>Your stream's on the front page while you're live. <button>Take it off the list</button></p>{{else}}<p>Your stream isn't on the front page's list of who's live. <input type="hidden" name="listed" value="1"><button>List it</button></p>{{end}}</form>
 <details><summary>Connect again, or switch worlds</summary>
 <p>Do this if the game stopped hearing your chat, or you've renamed your channel.</p>{{template "join" .Join}}</details>
 <details><summary>Take it out</summary>
@@ -217,7 +221,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	join := joinView{
-		CSRF: sess.CSRF, NeedsInvite: s.c.Enrollment == Invite && !v.Member, Contact: s.c.Contact,
+		CSRF: sess.CSRF, NeedsInvite: s.c.Enrollment == Invite && !v.Member, Contact: s.c.Contact, Listed: true,
 		Room: len(h.worlds) > 0 || s.room() > 0, Shared: s.c.SharedWorld, OwnWorld: h.ownWorld(""),
 	}
 	for _, p := range s.c.Platforms {
@@ -231,7 +235,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 			had = true
 			cv := pv
 			cv.Channel, cv.Join.OwnWorld, cv.Join.Button = &c, h.ownWorld(c.World), "Connect again"
-			cv.Join.Own = c.World == cv.Join.OwnWorld
+			cv.Join.Own, cv.Join.Listed = c.World == cv.Join.OwnWorld, c.Listed
 			v.Platforms = append(v.Platforms, cv)
 		}
 		if !had {

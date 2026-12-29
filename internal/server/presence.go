@@ -37,6 +37,14 @@ func (c worldChannel) stream() string {
 	return c.b.stream()
 }
 
+// title is what people call the channel, or "" if nobody said.
+func (c worldChannel) title() string {
+	if c.b == nil {
+		return ""
+	}
+	return c.b.title
+}
+
 // chatSource names chat activity among a world's presence sources.
 const chatSource = "chat"
 
@@ -203,6 +211,13 @@ func (w *watch) isLive() bool {
 	return false
 }
 
+// onAir reports whether one channel is.
+func (w *watch) onAir(key string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.live[key]
+}
+
 // liveStreams is whose streams are on air: any of a streamer's channels will do.
 func (w *watch) liveStreams() map[string]bool {
 	cs := w.channels()
@@ -339,7 +354,7 @@ func (w *World) streamInfo() live.StreamInfo {
 	info.Live = w.watch.isLive()
 	for _, c := range w.watch.channels() {
 		if platformsWithStreams[c.platform] {
-			info.Channels = append(info.Channels, live.Channel{Platform: c.platform, Channel: c.channel})
+			info.Channels = append(info.Channels, live.Channel{Platform: c.platform, Channel: c.channel, Title: c.title(), Live: w.watch.onAir(c.key)})
 		}
 	}
 	return info

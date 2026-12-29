@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"html/template"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strings"
@@ -34,7 +36,10 @@ var (
 )
 
 // Channel is somewhere a world streams.
-type Channel struct{ Platform, Channel string }
+type Channel struct {
+	Platform, Channel string
+	Title             string // what people call it, if we know
+}
 
 // Platform names, and where a channel is on each.
 var platforms = map[string]struct{ name, url string }{
@@ -46,6 +51,9 @@ var platforms = map[string]struct{ name, url string }{
 // Name is what to call the channel. YouTube's are IDs nobody would recognize.
 func (c Channel) Name() string {
 	p := platforms[c.Platform].name
+	if c.Title != "" && p != "" {
+		return c.Title + " on " + p
+	}
 	if c.Platform == "youtube" || p == "" {
 		return p
 	}
@@ -68,14 +76,38 @@ type World struct {
 // Path is where its play page is.
 func (w World) Path() string { return "/w/" + w.ID + "/" }
 
+// Stream is a channel that's live, and the world it plays in.
+type Stream struct {
+	Channel
+	World  string
+	Shared bool // with other streamers
+}
+
+// Path is where its world's play page is.
+func (s Stream) Path() string { return "/w/" + s.World + "/" }
+
+// maxStreams is how many live streams the page shows. Which ones, and in what order,
+// is up to chance: everyone gets a turn at the top.
+const maxStreams = 24
+
+func (c Config) streams() []Stream {
+	if c.LiveNow == nil {
+		return nil
+	}
+	out := c.LiveNow()
+	rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+	return out[:min(len(out), maxStreams)]
+}
+
 // Config is what the front page needs to know.
 type Config struct {
-	Worlds    func() []World // the ones that are public, asked for every time
-	PublicURL string         // for the picture in link previews; "" leaves it out
-	Login     bool           // viewers can sign in on the play page
-	Studio    bool           // streamers can connect at /studio
-	Invite    bool           // but only with a code
-	Contact   look.Contact   // from them
+	Worlds    func() []World  // the ones that are public, asked for every time
+	LiveNow   func() []Stream // likewise; nil for none
+	PublicURL string          // for the picture in link previews; "" leaves it out
+	Login     bool            // viewers can sign in on the play page
+	Studio    bool            // streamers can connect at /studio
+	Invite    bool            // but only with a code
+	Contact   look.Contact    // from them
 }
 
 var pages = template.Must(template.New("front").Parse(look.Who +
@@ -94,13 +126,30 @@ func Handler(c Config) http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		data := struct {
 			Config
-			Worlds []World
-			World  *World // the only one there is to show
-		}{Config: c, Worlds: c.Worlds()}
+			Worlds  []World
+			World   *World // the only one there is to show
+			Streams []Stream
+		}{Config: c, Worlds: c.Worlds(), Streams: c.streams()}
 		if len(data.Worlds) == 1 {
 			data.World = &data.Worlds[0]
 		}
 		render(w, http.StatusOK, "home", data)
+	})
+	mux.HandleFunc("GET /front/live.json", func(w http.ResponseWriter, _ *http.Request) {
+		type row struct {
+			Name  string `json:"name"`
+			URL   string `json:"url"`
+			World string `json:"world"`
+		}
+		rows := []row{}
+		for _, s := range c.streams() {
+			rows = append(rows, row{Name: s.Name(), URL: s.URL(), World: s.World})
+		}
+		h := w.Header()
+		h.Set("Content-Type", "application/json")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-cache")
+		_ = json.NewEncoder(w).Encode(rows)
 	})
 	mux.HandleFunc("GET /front/raid.png", file("image/png", wide))
 	mux.HandleFunc("GET /front/raid-narrow.png", file("image/png", narrow))

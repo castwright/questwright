@@ -105,8 +105,10 @@ type StreamInfo struct {
 
 // Channel is one stream a world plays on.
 type Channel struct {
-	Platform string `json:"platform"` // twitch, youtube or kick
-	Channel  string `json:"channel"`  // login, channel ID or slug
+	Platform string `json:"platform"`        // twitch, youtube or kick
+	Channel  string `json:"channel"`         // login, channel ID or slug
+	Title    string `json:"title,omitempty"` // what people call it, if a streamer connected it
+	Live     bool   `json:"live,omitempty"`
 }
 
 // frame is one SSE message.

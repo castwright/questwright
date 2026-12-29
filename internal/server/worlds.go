@@ -62,6 +62,8 @@ type ChannelSpec struct {
 	// says.
 	ID    string `json:"id,omitzero"`
 	Title string `json:"title,omitzero"` // what people call the channel
+	// Listed is whether whoever's it is wants to be on the list of who's live.
+	Listed bool `json:"listed,omitzero"`
 }
 
 // WorldInfo describes a running world.
@@ -82,6 +84,7 @@ type ChannelInfo struct {
 	ID, Title               string // see ChannelSpec
 	Owner                   string // empty when nobody said, as in the config's worlds
 	FromConfig              bool
+	Listed                  bool // see ChannelSpec
 }
 
 const (
@@ -321,6 +324,30 @@ func (s *Server) SetWorldRules(ctx context.Context, id string, alwaysLive, stric
 	}
 	s.nudge(redo...)
 	return nil
+}
+
+// SetListed changes whether a channel is on the list of who's live.
+func (s *Server) SetListed(ctx context.Context, network, channel string, listed bool) error {
+	c := ChannelSpec{Network: network, Channel: channel}
+	return s.inTurn(ctx, func() error {
+		b := s.topo.Load().bindings[bindingKey(network, channel)]
+		if b == nil || b.w.fixed {
+			return fmt.Errorf("%s %s: %w", network, channel, ErrConfigWorld)
+		}
+		next := forget(s.stored, nil)
+		for i := range next {
+			for j := range next[i].Channels {
+				if next[i].Channels[j].same(c) {
+					next[i].Channels[j].Listed = listed
+				}
+			}
+		}
+		if err := s.saveWorlds(ctx, next); err != nil {
+			return err
+		}
+		b.listed.Store(listed)
+		return nil
+	})
 }
 
 // Unbind takes a channel out of a world. Whoever was only here through that
@@ -608,6 +635,7 @@ func (s *Server) bind(w *World, cs []ChannelSpec) []*binding {
 			platform: s.platforms[c.Network], id: c.ID, title: c.Title, w: w,
 		}
 		b.owner.Store(&c.Owner)
+		b.listed.Store(c.Listed)
 		_, _ = s.lookUpOwner(context.Background(), b) // or in a minute, by followOwners
 		out[i] = b
 	}

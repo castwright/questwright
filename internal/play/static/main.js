@@ -357,6 +357,17 @@ async function refreshWorld() {
   } catch { /* the next event tries again */ }
 }
 
+// others lists who else is live, in other worlds. The server picks and shuffles them.
+async function others() {
+  try {
+    const res = await fetch('../../front/live.json');
+    if (!res.ok) return;
+    const rows = (await res.json()).filter((r) => r.world !== state.world.stream?.world).slice(0, 6);
+    $('others').hidden = !rows.length;
+    $('others-list').replaceChildren(...rows.map((r) => el('li', {}, el('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.name))));
+  } catch { /* it's an extra */ }
+}
+
 async function refreshBoards() {
   try {
     state.boards = (await get('boards')).levels || [];
@@ -498,6 +509,8 @@ async function boot() {
   panels.boards($('panel-boards'), state.boards, state.hero?.key, openHero);
   setupClock();
   setupPages();
+  others();
+  setInterval(() => { if (!document.hidden) others(); }, 180000);
   // The game runs without its pictures, so nothing waits for them.
   setupScene().catch(console.error);
 

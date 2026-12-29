@@ -34,6 +34,14 @@
     </ul>
   </section>{{end}}
 
+  {{if .Streams}}<section id="live">
+    <h2>Live now</h2>
+    <p>Streams you can play in right now. Say something in chat, or type <code>!rpg</code> if you're new.</p>
+    <ul class="realms">{{range .Streams}}
+      <li><a href="{{.URL}}">{{.Name}}</a> <span>plays in <a href="{{.Path}}">{{if .Shared}}the shared realm{{else}}{{.World}}{{end}}</a></span></li>{{end}}
+    </ul>
+  </section>{{end}}
+
   <section>
     <h2>How to join</h2>
     <ol class="steps">

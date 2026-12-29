@@ -192,6 +192,9 @@ where the world is. There's nothing to set up. Which worlds it shows depends:
 - **Worlds streamers made at [`/studio`](hosted-network.md)** follow the same rule. With
   the public API off, sharing the link is up to them.
 
+**Live now** is a separate list: your own stream if its world is on the page, and every
+streamer who's on air and [said yes to being listed](hosted-network.md#being-found).
+
 ## Behind HTTPS
 
 Sign-ins need it — platforms want an `https://` redirect URL — and Kick only
