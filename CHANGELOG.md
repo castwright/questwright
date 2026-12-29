@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.66.0](https://github.com/castwright/questwright/compare/v0.65.0...v0.66.0) (2026-12-29)
+
+
+### Features
+
+* **server:** a list of who's live, for whoever wants to be on it ([b136580](https://github.com/castwright/questwright/commit/b13658025ce9c99411cb9faeadae55d1c5d7e77e))
+* **server:** a list of who's live, for whoever wants to be on it ([438aba3](https://github.com/castwright/questwright/commit/438aba304d68bd27f963cbe2e7bc647e99e54262))
+
 ## [0.65.0](https://github.com/castwright/questwright/compare/v0.64.0...v0.65.0) (2026-12-29)
 
 
