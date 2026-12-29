@@ -1,40 +1,34 @@
 package login
 
 import (
+	"context"
 	"html/template"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/castwright/questwright/internal/look"
 )
 
-// Style is every sign-in page's stylesheet.
-const Style = `body{font:16px system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem;line-height:1.45}
-a.btn,button{display:inline-block;font:inherit;padding:.45rem .9rem;margin:.2rem .3rem .2rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;text-decoration:none;cursor:pointer}
-.warn{border-left:4px solid #c80;padding:.4rem .9rem;margin:1.2rem 0}
-code{font-size:1.1em}ul{padding-left:1.2rem}form.in{display:inline}`
-
-var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"title": Title}).Parse(`<!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — sign in</title><style>` + Style + `</style>
-{{if not .SignedIn}}
+var loginPage = look.Page("login", "sign in", `{{if not .SignedIn}}
 <h1>Sign in to play</h1>
 <p>Use the account you watch on. You have one hero in each world on this server, the same one in chat and in the game.</p>
-<p>{{range .Platforms}}<a class="btn" href="/login/{{.}}">{{title .}}</a>{{end}}</p>
+<p>{{range .Platforms}}<a class="btn go" href="/login/{{.}}">{{title .}}</a>{{end}}</p>
 {{else}}
 <h1>Signed in as {{.Display}}</h1>
 {{with .Pending}}
 <div class="warn">
-<p><strong>Linking {{.Display}} ({{.Identity}}) retires a hero.</strong> Both sides had heroes; the stronger side stays and these stop:</p>
+<p><strong>Linking {{.Display}} on {{title (platform .Identity)}} retires a hero.</strong> Both sides had heroes; the stronger side stays and these stop:</p>
 <ul>{{range $w, $lvl := .Retire}}<li>{{$w}} — level {{$lvl}}</li>{{end}}</ul>
 <form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <button>Link and retire</button><button name="cancel" value="1">Cancel</button></form>
 </div>
 {{end}}
 <h2>Linked</h2>
-<ul>{{range .Identities}}<li><code>{{.}}</code>{{if gt (len $.Identities) 1}}
-<form class="in" method="post" action="/login/unlink"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.}}">
-<button aria-label="Unlink {{.}}">Unlink</button></form>{{end}}</li>{{end}}</ul>
+<ul>{{range .Linked}}<li><span title="{{.ID}}">{{.Name}}</span>{{if gt (len $.Linked) 1}}
+<form class="in" method="post" action="/login/unlink"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+<button aria-label="Unlink {{.Name}}">Unlink</button></form>{{end}}</li>{{end}}</ul>
 {{with .Unlinked}}<p>Link another: {{range .}}<a class="btn" href="/login/{{.}}">{{title .}}</a>{{end}}</p>{{end}}
 {{if .Password}}<h2>Password</h2>
 <p>Whoever knows this account's password can link themselves to it from chat. You don't need it to sign in here.</p>
@@ -44,12 +38,12 @@ var loginPage = template.Must(template.New("login").Funcs(template.FuncMap{"titl
 <form method="post" action="/login/code"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <button>Get a link code</button></form>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><p><button>Sign out</button></p></form>
-{{end}}`))
+{{end}}`, template.FuncMap{
+	"title":    Title,
+	"platform": func(ident string) string { p, _, _ := strings.Cut(ident, "|"); return p },
+})
 
-var messagePage = template.Must(template.New("msg").Parse(`<!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — {{.Title}}</title><style>` + Style + `</style>
-<h1>{{.Title}}</h1><p>{{.Detail}}</p><p><a class="btn" href="/login">Back</a></p>`))
+var messagePage = look.Page("msg", `{{.Title}}`, `<h1>{{.Title}}</h1><p>{{.Detail}}</p><p><a class="btn" href="/login">Back</a></p>`, nil)
 
 var titles = map[string]string{"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "discord": "Discord"}
 
@@ -61,8 +55,22 @@ func Title(typ string) string {
 	return typ
 }
 
+// linkedView is one linked identity, and what to call it.
+type linkedView struct{ ID, Name string }
+
+// called is what to show for ident: "Twitch: Ann". Without a name it's whatever the
+// platform calls them inside.
+func (s *Service) called(ctx context.Context, ident string) string {
+	platform, name, _ := strings.Cut(ident, "|")
+	if n := s.accts.IdentityName(ctx, ident); n != "" {
+		name = n
+	}
+	return Title(platform) + ": " + name
+}
+
 type pageView struct {
 	meView
+	Linked   []linkedView
 	Unlinked []string
 	Password bool // the account has one
 }
@@ -81,6 +89,9 @@ func (s *Service) page(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Password = v.SignedIn && s.accts.HasPassword(r.Context(), v.Account)
 	sort.Strings(v.Identities)
+	for _, id := range v.Identities {
+		v.Linked = append(v.Linked, linkedView{ID: id, Name: s.called(r.Context(), id)})
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = loginPage.Execute(w, v)
 }

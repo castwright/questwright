@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
 	"encoding/hex"
 	"html/template"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/castwright/questwright/internal/look"
 	"github.com/castwright/questwright/internal/play"
 )
 
@@ -22,6 +22,8 @@ var markup string
 
 //go:embed front.css
 var style string
+
+var sheet = look.CSS + style
 
 // The pictures are a raid, drawn by the play page: see TestBrowserFrontPicture.
 var (
@@ -73,18 +75,17 @@ type Config struct {
 	Login     bool           // viewers can sign in on the play page
 	Studio    bool           // streamers can connect at /studio
 	Invite    bool           // but only with a code
+	Contact   look.Contact   // from them
 }
 
-var pages = template.Must(template.New("front").Funcs(template.FuncMap{
-	"css": func() template.CSS { return template.CSS(style) }, //nolint:gosec // ours, embedded
-}).Parse(markup))
+var pages = template.Must(template.New("front").Parse(look.Who +
+	`{{define "top"}}` + look.Head(sheet) + `{{end}}` +
+	`{{define "bar"}}` + look.Bar(`{{if .Studio}}<a href="#streamers">For streamers</a> {{end}}`) + `{{end}}` +
+	`{{define "foot"}}` + look.Foot + `{{end}}` + markup))
 
 // policy lets the pages load what's here and nothing else.
-var policy = func() string {
-	sum := sha256.Sum256([]byte(style))
-	return "default-src 'none'; img-src 'self'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
-		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-}()
+var policy = "default-src 'none'; img-src 'self'; style-src " + look.Hash(sheet) +
+	"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // Handler serves the front page at /, its files under /front/, and NotFound
 // everywhere else. Mount it at /.

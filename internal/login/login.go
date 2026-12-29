@@ -455,6 +455,9 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.unsure(w, r, err)
 		return
 	}
+	if err := s.accts.NameIdentity(ctx, ident, display); err != nil {
+		s.log.Warn("login: couldn't keep a name; the account page will show an ID", "platform", st.Platform, "err", err)
+	}
 	if !signedIn {
 		acct, err := s.accts.SignIn(ctx, ident, display)
 		if err == nil {
