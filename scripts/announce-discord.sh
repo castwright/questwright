@@ -64,12 +64,14 @@ if [ "$(jq '.isDraft or .isPrerelease' "$work/release.json")" = true ]; then
 fi
 
 # The features from release-please's notes, made to read well in Discord: no scopes,
-# issue or commit links, and cut between lines if it's long.
+# issue or commit links, nothing twice (release-please lists a commit and its PR if they
+# have the same title), and cut between lines if it's long.
 jq -r .body "$work/release.json" | tr -d '\r' |
   awk '/^##/ { on = /^### (Features|⚠ BREAKING CHANGES)/ } on && /^\* /' | sed -E \
   -e 's/^\* (\*\*[^*]+:\*\* )?/• /' \
   -e 's/,? closes .*$//' \
   -e 's/ \(\[[^]]*\]\([^)]*\)\)//g' |
+  awk '!seen[$0]++' |
   awk '{ size += length($0) + 1; if (size > 1500) { if (!cut) print "…"; cut = 1; next } print }' > "$work/notes"
 if [ ! -s "$work/notes" ]; then
   echo "::notice::$tag has no new features, so it isn't announced."
