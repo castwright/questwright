@@ -70,7 +70,7 @@ func (m *Manager) enchant(p player, what string) string {
 		m.bumpStat("legendaries", 1)
 	}
 	if line != "" {
-		m.record("✨ " + m.publicName(p) + line + "!") // feed-worthy
+		m.record("✨ "+m.publicName(p)+line+"!", p) // feed-worthy
 	}
 	return reply
 }

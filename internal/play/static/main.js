@@ -77,6 +77,7 @@ function drawHero() {
       try {
         const before = heart, me = await post('api/enlist', state.who.csrf);
         $('notice').hidden = true; // it may have failed the first time
+        yours = me.feed || [];
         setHero(heard(me.hero));
         before?.soon(); // this isn't your first hero here: don't wait out the minute
         refreshBoards();
@@ -235,13 +236,49 @@ function note(text, action) {
 function drawWorld() {
   const w = state.world;
   $('world-name').textContent = w.stream && w.stream.world !== 'default' ? w.stream.world : '';
-  panels.feed($('feed'), w.feed);
+  catchUp();
+  drawFeed();
   panels.quest($('quest'), w.quest, w.event, w.season);
   watch.render(w.stream?.channels || []);
   drawMap();
   drawScene();
   drawPresence();
   raidButton();
+}
+
+// ---- the feed ----
+
+// Your hero's own news and what's everyone's business are kept apart from the
+// rest: with a crowd online, a refresh only goes back a few seconds.
+let yours = [], everyones = false;
+
+// put adds a line to a list. Newest first: after a gap, old lines can come in
+// behind a refresh. It returns the same list if the line's already there.
+function put(list, line) {
+  if (list.some((l) => l.ts === line.ts && l.text === line.text)) return list;
+  const at = list.findIndex((l) => l.ts <= line.ts), newer = at < 0 ? list.length : at;
+  return [...list.slice(0, newer), line, ...list.slice(newer)].slice(0, 60);
+}
+
+function keep(line) {
+  if (state.hero && (!line.who || line.who.includes(state.hero.key))) yours = put(yours, line);
+}
+
+// catchUp keeps what a refresh has that we missed. Oldest first, so lines from the
+// same second stay in order.
+function catchUp() { for (const line of [...state.world.feed].reverse()) keep(line); }
+
+function drawFeed() {
+  $('whose').hidden = !state.hero;
+  $('feed-yours').setAttribute('aria-pressed', !everyones);
+  $('feed-everyone').setAttribute('aria-pressed', everyones);
+  panels.feed($('feed'), state.hero && !everyones ? yours : state.world.feed);
+}
+
+function setupFeed() {
+  const pick = (all) => { everyones = all; drawFeed(); $('feed').scrollTop = 0; };
+  $('feed-yours').onclick = () => pick(false);
+  $('feed-everyone').onclick = () => pick(true);
 }
 
 function drawMap() {
@@ -261,6 +298,10 @@ function setHero(h) {
   state.hero = h;
   h.online = state.online;
   state.ttlAt = Date.now();
+  if (!before) { // yours may have been made in chat just now
+    catchUp();
+    drawFeed();
+  }
   if (before && h.level > before.level) scene?.float(`Level ${h.level}!`);
   drawHero();
   town.draw(h, state.world.map.towns);
@@ -286,6 +327,8 @@ async function checkHero() {
   } catch { return; /* the next heartbeat asks again */ }
   hold(() => {
     state.hero = null;
+    yours = [];
+    drawFeed();
     $('mirror').close();
     drawHero();
     town.draw(null);
@@ -436,6 +479,7 @@ async function opening() {
 
 async function boot() {
   setupTabs();
+  setupFeed();
   const { who, world, boards, me } = await opening();
   state.who = who;
   state.world = world;
@@ -443,7 +487,10 @@ async function boot() {
   drawSession();
   if (signedIn()) {
     $('irc').append(ircPanel()); // outside the sheet, which redraws every tick
-    if (me.hero) setHero(heard(me.hero));
+    if (me.hero) {
+      yours = me.feed || [];
+      setHero(heard(me.hero));
+    }
   }
   if (!state.hero) drawHero();
   drawWorld();
@@ -468,12 +515,9 @@ async function boot() {
     duel(d) { scene?.duel(d); },
     feed(line) {
       const show = () => {
-        if (state.world.feed.some((l) => l.ts === line.ts && l.text === line.text)) return; // a refresh beat us to it
-        // Newest first. After a gap, old lines can come in behind a refresh.
-        const feed = state.world.feed, at = feed.findIndex((l) => l.ts <= line.ts);
-        const newer = at < 0 ? feed.length : at;
-        state.world.feed = [...feed.slice(0, newer), line, ...feed.slice(newer)].slice(0, 60);
-        panels.feed($('feed'), state.world.feed);
+        state.world.feed = put(state.world.feed, line);
+        keep(line);
+        drawFeed();
       };
       // A line can get here just before the scene it gives away.
       if (scene) setTimeout(() => hold(show), 200);

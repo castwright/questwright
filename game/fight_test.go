@@ -39,7 +39,7 @@ func fights(t *testing.T, class string, watched bool, n int, mon monster) ([]*Fi
 	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
 	feed, _ := ReadFeed(ctx, m.store, feedCap)
 	for i := range feed {
-		feed[i].Ts = 0
+		feed[i].Ts, feed[i].Who = 0, nil // every world has its own HeroIDs
 	}
 	return got, sheet, feed
 }

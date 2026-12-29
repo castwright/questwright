@@ -379,6 +379,9 @@ the leaderboard. It updates live.
   shop, enchant or get revived without typing — each button says what it costs.
   They follow the same rules as the `!rpg` commands, and chat doesn't hear
   about it.
+- **The feed is yours.** It shows your own hero's news and what the whole realm
+  shares: world bosses, quests, what a raid or a sub did. **Everyone** shows the
+  rest too — with a crowd on, that's a line a second.
 - **Fights play out as battles.** Crossed swords over someone else mean there's
   one to watch. Duels, stops in town and world bosses get a scene of their own
   too. The page only acts out what already happened — watching or not changes

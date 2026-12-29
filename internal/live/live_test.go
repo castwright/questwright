@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -745,5 +746,33 @@ func TestQuietStreamPings(t *testing.T) {
 	_, frames := r.stream(t, nil)
 	if f := waitFor(t, frames, "ping", 2*time.Second); f.data == "" || f.id != 0 {
 		t.Errorf("ping = %+v; want some data, or browsers drop it, and no id", f)
+	}
+}
+
+// /api/me has your own news in it, under the ID the stream uses, and never the key
+// a hero is kept under.
+func TestMeHasYourFeed(t *testing.T) {
+	r := newRig(t, nil)
+	r.enroll("alice")
+	r.enroll("bob")
+	_, frames := r.stream(t, nil)
+	r.subscribed(t, 1)
+	r.g.Handle(chat.Message{Network: "net", Channel: "#chan", Nick: "alice", Text: "!rpg duel bob"})
+	var line struct {
+		Text string   `json:"text"`
+		Who  []string `json:"who"`
+	}
+	if err := json.Unmarshal([]byte(waitFor(t, frames, "feed", 2*time.Second).data), &line); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{r.id("net|alice"), r.id("net|bob")}; len(line.Who) < 2 || !slices.Contains(line.Who, want[0]) || !slices.Contains(line.Who, want[1]) {
+		t.Errorf("the duel is %v's news, want %v", line.Who, want)
+	}
+	for _, name := range []string{"alice", "bob"} {
+		body, _ := io.ReadAll(r.get(t, "/api/me", "net|"+name).Body)
+		var me struct{ Feed []game.FeedEvent }
+		if err := json.Unmarshal(body, &me); err != nil || len(me.Feed) == 0 || me.Feed[0].Text != line.Text {
+			t.Errorf("%s's feed = %+v (%v); want the duel on top", name, me.Feed, err)
+		}
 	}
 }

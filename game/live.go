@@ -34,6 +34,7 @@ type Event struct {
 	Kind  string
 	Hero  string   // character key, when the event is about one hero
 	Text  string   // the feed line, for EventFeed
+	Who   []string // the HeroIDs it's about, for EventFeed; none if it's everyone's business
 	Level int64    // the new level, for EventLevel
 	Fight *Fight   // how it went, for EventFight
 	Delve *Delve   // the room, for EventDelve

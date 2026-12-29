@@ -234,8 +234,9 @@ func (a *API) Drop(hero string) {
 }
 
 type feedData struct {
-	Ts   int64  `json:"ts"`
-	Text string `json:"text"`
+	Ts   int64    `json:"ts"`
+	Text string   `json:"text"`
+	Who  []string `json:"who,omitempty"`
 }
 
 type levelData struct {
@@ -323,7 +324,7 @@ type duelData struct {
 func (a *API) handle(ctx context.Context, e game.Event) {
 	switch e.Kind {
 	case game.EventFeed:
-		a.public("feed", feedData{Ts: e.Ts, Text: e.Text})
+		a.public("feed", feedData{Ts: e.Ts, Text: e.Text, Who: e.Who})
 	case game.EventLevel:
 		lvl, _ := a.c.Game.HeroLevel(e.Hero)
 		a.public("level", levelData{Key: a.heroID(ctx, e.Hero), Name: game.HeroName(ctx, a.c.Store, e.Hero), Level: lvl})
@@ -536,6 +537,9 @@ func (a *API) ownView(ctx context.Context, key string) (ownView, bool) {
 type meView struct {
 	Account string   `json:"account"`
 	Hero    *ownView `json:"hero"` // null: no hero in this world yet
+	// Feed is this hero's own news and everyone's, newest first. Only /api/me and
+	// /api/enlist have it.
+	Feed []game.FeedEvent `json:"feed,omitempty"`
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
@@ -577,6 +581,8 @@ func (a *API) writeMe(w http.ResponseWriter, r *http.Request, account string) {
 			writeErr(w, http.StatusServiceUnavailable, "can't read your hero right now; try again in a moment")
 			return
 		}
+	} else {
+		view.Feed, _ = game.ReadHeroFeed(r.Context(), a.c.Store, a.heroID(r.Context(), account), 30) // more comes on the stream
 	}
 	writeJSON(w, http.StatusOK, view)
 }
