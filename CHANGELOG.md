@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.0](https://github.com/castwright/questwright/compare/v0.58.0...v0.59.0) (2026-12-29)
+
+
+### Features
+
+* **game:** join once, play in every channel the bot's in ([9f982c4](https://github.com/castwright/questwright/commit/9f982c416ecfa65ecce0ce5229f66b3ee702e8de))
+
 ## [0.58.0](https://github.com/castwright/questwright/compare/v0.57.0...v0.58.0) (2026-12-29)
 
 
