@@ -40,7 +40,7 @@ git commit -s -m "feat(game): spawn a world boss on raids"
 
 Forgot? `git rebase --signoff main` fixes a whole branch.
 
-**A [Conventional Commits](https://www.conventionalcommits.org/) subject.** Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Scope is optional but preferred. Releases are cut by release-please from these subjects — `feat` and `fix` show up in the changelog, so write them for a reader.
+**A [Conventional Commits](https://www.conventionalcommits.org/) subject.** Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Scope is optional but preferred. Releases are cut by release-please from these subjects — `feat` and `fix` show up in the changelog, so write them for a reader. Each release with a `feat` in it is also posted on Discord, features only, once its downloads are up.
 
 Keep commits to a single line. Context goes in the PR description.
 
