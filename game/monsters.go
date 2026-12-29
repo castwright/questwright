@@ -86,10 +86,18 @@ var bosses = []monster{
 	{"Leviathan of the Tides", 28, 20, 11, 12, 340, 580, true, "coast"},
 }
 
+// streamBossOdds is bossOdds on stream, where every hero rolls for their own
+// monsters each tick. It comes to about one boss an hour for each of them.
+const streamBossOdds = 70
+
 // pickBoss returns an eligible boss and true, on the bossOdds chance, when the
 // player is high enough level — and standing in the right terrain for it.
 func (m *Manager) pickBoss(level int64, biome string) (monster, bool) {
-	if m.roll(bossOdds) != 0 {
+	odds := bossOdds
+	if m.rules.OwnLuck() {
+		odds = streamBossOdds
+	}
+	if m.roll(odds) != 0 {
 		return monster{}, false
 	}
 	var eligible []monster

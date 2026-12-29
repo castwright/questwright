@@ -134,7 +134,8 @@ one-line summary (and your title).
   the mountains, dire wolves and hags in the woods, bog zombies and will-o'-wisps
   in the marsh, bandits and manticores on the plains. **Where you wander shapes
   what you fight.**
-- **Bosses.** Rarely, a named legend rises instead — the Unmoved Mountain,
+- **Bosses.** Rarely — about once an hour for each hero on a stream world — a
+  named legend rises instead: the Unmoved Mountain,
   the Kraken, Old Vathrek, Skarnveth, Malgrath. They're level-gated and brutally tough (you'll
   often lose), and some are territorial (the Kraken only at the coast, Skarnveth
   only in the peaks). But a kill is a windfall: a fortune in gold, several kills toward
