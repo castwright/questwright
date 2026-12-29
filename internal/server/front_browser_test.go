@@ -42,6 +42,7 @@ func TestBrowserFront(t *testing.T) {
 		open("/")
 		follow("See the realm", "/w/default/")
 		b.until("the play page", `!!document.getElementById('scene')`)
+		follow("questwright", "/")
 	}
 	pw.live(true)
 	b.until("the stream being live", `fetch('/').then((r) => r.text()).then((s) => { window.__front = s; }), (window.__front || '').includes('Live now')`)
