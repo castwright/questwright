@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.0](https://github.com/castwright/questwright/compare/v0.53.1...v0.54.0) (2026-12-29)
+
+
+### Features
+
+* **play:** show world events on the map ([f657008](https://github.com/castwright/questwright/commit/f657008bbe98e1578950c6f9a0c6d9e4063c7891))
+
 ## [0.53.1](https://github.com/castwright/questwright/compare/v0.53.0...v0.53.1) (2026-12-28)
 
 
