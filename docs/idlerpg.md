@@ -767,8 +767,8 @@ What each grant does:
   is still read, but isn't listed, and one with neither isn't read at all. Channels
   read this way don't count toward the 100 chats Twitch lets one account be in. An
   app can have five conduits, so leave this off past the fifth server on the same
-  app. If Twitch won't give it one, the bot reads chat the usual way and says so in
-  the log.
+  app. If Twitch won't give it one, the bot reads chat the usual way. The log says
+  which it is: `reading chat … conduit=true`.
 - **A shared chat** puts every line in every channel that's in it. Each still counts
   once, and is answered in the channel it was typed in if the game plays there.
 - A channel with no streamer grant still plays chat if the streamer made the

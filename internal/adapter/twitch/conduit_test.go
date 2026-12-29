@@ -1,8 +1,11 @@
 package twitch
 
 import (
+	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -87,6 +90,37 @@ func TestChatWithoutTheConduit(t *testing.T) {
 			waitFor(t, "a line", func() bool { l, _, _ := hub.snapshot(); return len(l) == 1 })
 			waitFor(t, "no conduit left", func() bool { return f.conduitsLeft() == 0 })
 		})
+	}
+}
+
+// lines is a log to look things up in.
+type lines struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lines) has(s string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Contains(l.b.String(), s)
+}
+
+// Chat is read either way, so the log is how anyone can tell which it is.
+func TestLogSaysIfChatComesOverTheConduit(t *testing.T) {
+	for _, works := range []bool{true, false} {
+		f, said := newFakeTwitch(t), &lines{}
+		f.noConduits = !works
+		a := conduitAdapter(t, f)
+		a.log = slog.New(slog.NewTextHandler(said, nil))
+		run(t, a, connectedHub())
+		want := fmt.Sprintf(`msg="reading chat" channel=streamer conduit=%v`, works)
+		waitFor(t, want, func() bool { return said.has(want) })
 	}
 }
 

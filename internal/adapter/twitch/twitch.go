@@ -598,7 +598,8 @@ func (r *connection) joinChat(ctx context.Context, c *channel) {
 		warn("can't read this channel's chat; still trying. grant the channel at /connect, or make the bot a moderator",
 			"channel", c.login, "err", err)
 	} else if !had {
-		r.a.log.Info("reading chat", "channel", c.login)
+		to := r.chat.Load()
+		r.a.log.Info("reading chat", "channel", c.login, "conduit", to != nil && to.conduit)
 	}
 	// Public events: no streamer grant needed.
 	for _, typ := range chatEvents[1:] {
