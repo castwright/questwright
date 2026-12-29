@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.64.0](https://github.com/castwright/questwright/compare/v0.63.1...v0.64.0) (2026-12-29)
+
+
+### Features
+
+* **twitch:** say in the log whether chat comes over the conduit ([5f0d509](https://github.com/castwright/questwright/commit/5f0d509fc26f32bfcc3fa13d9b2983474cc2b401))
+
 ## [0.63.1](https://github.com/castwright/questwright/compare/v0.63.0...v0.63.1) (2026-12-29)
 
 
