@@ -55,3 +55,33 @@ func TestBossKillRewards(t *testing.T) {
 		t.Fatal("a boss kill should drop loot")
 	}
 }
+
+// A hero on stream meets a legend about once an hour, however many are playing.
+func TestLegendsAreRareOnStream(t *testing.T) {
+	const heroes, hours = 4, 30
+	m, run := paceWorld(heroes, &Stream{})
+	met := 0
+	m.SetPublisher(func(e Event) {
+		if e.Fight != nil && e.Fight.Boss && e.Fight.Dungeon == "" { // a dungeon's lord isn't one
+			met++
+		}
+	})
+	run(hours)
+	if each := float64(met) / heroes / hours; each < 0.4 || each > 1.6 {
+		t.Errorf("each hero met %.1f legends an hour; want about 1", each)
+	}
+}
+
+func TestLegendOddsOnClassic(t *testing.T) {
+	const n = 14000
+	m, _ := paceWorld(1, Classic{})
+	met := 0
+	for range n {
+		if _, ok := m.pickBoss(40, "plains"); ok {
+			met++
+		}
+	}
+	if met < n/bossOdds*8/10 || met > n/bossOdds*12/10 {
+		t.Errorf("classic: %d of %d were legends; want about 1 in %d", met, n, bossOdds)
+	}
+}
