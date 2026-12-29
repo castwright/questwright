@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.63.0](https://github.com/castwright/questwright/compare/v0.62.0...v0.63.0) (2026-12-29)
+
+
+### Features
+
+* **studio:** make open enrollment safe to turn on ([2c2814f](https://github.com/castwright/questwright/commit/2c2814f14e28aaf2bc2fa31613d5229379435376))
+
 ## [0.62.0](https://github.com/castwright/questwright/compare/v0.61.0...v0.62.0) (2026-12-29)
 
 
