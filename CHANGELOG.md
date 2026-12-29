@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.63.1](https://github.com/castwright/questwright/compare/v0.63.0...v0.63.1) (2026-12-29)
+
+
+### Performance
+
+* **game:** ask the store for each hero once a tick ([1bd14c6](https://github.com/castwright/questwright/commit/1bd14c6f99993f8bb189b75e98490272bd6e796c))
+
 ## [0.63.0](https://github.com/castwright/questwright/compare/v0.62.0...v0.63.0) (2026-12-29)
 
 
