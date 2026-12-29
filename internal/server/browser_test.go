@@ -1080,6 +1080,13 @@ func browserDuel(t *testing.T, pw *playWorld, b *tab) {
 		v.duel(duel('you', 'me', [true, false, true]));
 		if (v.show?.label !== 'me is dueling you') bad.push('challenged: ' + v.show?.label);
 		else if (!play().includes('you wins, 2 to 1!')) bad.push('the wrong winner when challenged');
+		v.duel(duel('you', 'me', [true, false, true]));
+		if (v.show || v.queue.length) bad.push('challenged again at once, and it took over');
+		else if (v.watchable()[0]?.key !== 'you') bad.push('the second challenge can\'t be watched');
+		v.dueled -= 61;
+		v.duel(duel('you', 'me', [false, false, true]));
+		if (!v.show) bad.push('challenged a minute later, and nothing happened');
+		else if (!play().includes('me wins, 2 to 1!')) bad.push('the wrong winner a minute later');
 		v.duel(duel('me', 'you', [true, true, true]));
 		if (!play().includes('me wins, 3 to 0!')) bad.push('the wrong winner when challenging');
 		v.duel(duel('you', 'her', [false, false, true]));
