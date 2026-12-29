@@ -22,6 +22,11 @@ import (
 //go:embed static
 var embedded embed.FS
 
+// Icon is the page's icon, an SVG.
+//
+//go:embed static/icon.svg
+var Icon []byte
+
 // playerHosts are the platforms with a player the client can embed, and the
 // host its script and iframe come from.
 var playerHosts = map[string]string{
