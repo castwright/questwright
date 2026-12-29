@@ -276,10 +276,10 @@ func rank(p platformView) string {
 	return "c"
 }
 
-var invitesPage = page("invites", `invites`, `<h1>Invite codes</h1>
-{{if not .In}}<p>Each one lets a streamer connect their channel at <code>{{.URL}}</code>, once.</p>
+var invitesPage = page("invites", `invites`, `<h1>{{if .Codes}}Invite codes{{else}}Streamers{{end}}</h1>
+{{if not .In}}{{if .Codes}}<p>Each one lets a streamer connect their channel at <code>{{.URL}}</code>, once.</p>{{else}}<p>See who's connected a channel at <code>{{.URL}}</code>, and take them out if you need to.</p>{{end}}
 <form method="post" action="/studio/invites/enter"><label>Admin token <input type="password" name="admin" autocomplete="off" required></label><button>Continue</button></form>
-{{else}}{{with .Code}}<div class="once"><code>{{.}}</code></div>
+{{else}}{{if .Codes}}{{with .Code}}<div class="once"><code>{{.}}</code></div>
 <p><strong>Copy it now.</strong> It's stored hashed, so this is the one time you'll see it. Send it along with <code>{{$.URL}}</code>.</p>{{end}}
 <h2>New code</h2>
 <form method="post" action="/studio/invites"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -289,5 +289,11 @@ var invitesPage = page("invites", `invites`, `<h1>Invite codes</h1>
 <h2>Codes so far</h2>
 {{if .Rows}}<ul>{{range .Rows}}<li>{{if .Note}}{{.Note}}{{else}}<span class="dim">no note</span>{{end}} — {{.Status}}<br><span class="dim">made {{day .Made}}, {{if .Open}}runs{{else}}ran{{end}} out {{day .Expires}}</span>
 {{if .Open}}<form method="post" action="/studio/invites/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</li>{{end}}</ul>
-{{else}}<p>None yet.</p>{{end}}
+{{else}}<p>None yet.</p>{{end}}{{end}}
+{{if .Codes}}<h2>Who's in</h2>{{end}}
+{{if .Streamers}}<ul>{{range .Streamers}}{{$first := index .Channels 0}}<li>{{range $i, $c := .Channels}}{{if $i}}, {{end}}<strong>{{$c.Title}}</strong> on {{title $c.Platform}} <span class="dim">in <a href="/w/{{$c.World}}/">{{$c.World}}</a></span>{{end}}
+{{if $first.ID}}<details><summary>Take out</summary>
+<p>The game leaves {{if eq (len .Channels) 1}}their chat{{else}}all of their chats{{end}}, and the access they gave is deleted. A world of their own goes too. Heroes stay.</p>
+<form method="post" action="/studio/invites/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="adapter" value="{{$first.Adapter}}"><input type="hidden" name="channel" value="{{$first.Name}}"><input type="hidden" name="id" value="{{$first.ID}}"><button>Take {{$first.Title}} out</button></form></details>{{end}}</li>{{end}}</ul>
+{{else}}<p>Nobody's connected a channel yet.</p>{{end}}
 <form method="post" action="/studio/invites/done"><input type="hidden" name="csrf" value="{{.CSRF}}"><p><button>Done</button></p></form>{{end}}`)
