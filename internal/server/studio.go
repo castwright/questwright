@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/castwright/questwright/internal/alert"
 	"golang.org/x/oauth2"
 
 	"github.com/castwright/questwright/internal/connections"
@@ -44,8 +47,31 @@ func (s *Server) setupStudio(ctx context.Context) error {
 	}
 	c.Contact = nc.Contact.look()
 	c.Enrollment, c.MaxWorlds, c.MaxChannels = nc.Enrollment, *nc.MaxWorlds, nc.MaxChannels
+	if s.alerts = s.newAlerts(nc.AlertsWebhookEnv); s.alerts != nil {
+		c.Alert = s.alerts.Send
+	}
 	s.studio, err = studio.New(ctx, c)
 	return err
+}
+
+// newAlerts is where the operator hears about sign-ups, or nil. Nobody's stream should
+// be down over an alert, so a bad address only gets a warning.
+func (s *Server) newAlerts(env string) *alert.Discord {
+	if env == "" {
+		return nil
+	}
+	address := strings.TrimSpace(os.Getenv(env))
+	if address == "" {
+		s.log.Warn("no sign-up alerts: the variable's empty", "alerts_webhook_env", env)
+		return nil
+	}
+	d, err := alert.New(address, s.log.With("component", "alerts"))
+	if err != nil {
+		s.log.Warn("no sign-up alerts: the address is no good", "alerts_webhook_env", env, "err", err)
+		return nil
+	}
+	s.log.Info("sign-up alerts go to Discord")
+	return d
 }
 
 // studioPlatforms are the ones a streamer can use, or could when enrollment was on.

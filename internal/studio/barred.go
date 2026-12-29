@@ -38,8 +38,10 @@ func (s *Service) barredNow(ctx context.Context, idents []string) (is bool, err 
 }
 
 // isFull reports whether an adapter plays in all the channels it may.
-func (s *Service) isFull(adapter string) bool {
-	n := 0
+func (s *Service) isFull(adapter string) bool { return s.playing(adapter) >= s.c.MaxChannels }
+
+// playing is how many channels an adapter plays in, the config's included.
+func (s *Service) playing(adapter string) (n int) {
 	for _, w := range s.c.Net.Worlds() {
 		for _, c := range w.Channels {
 			if c.Adapter == adapter {
@@ -47,7 +49,7 @@ func (s *Service) isFull(adapter string) bool {
 			}
 		}
 	}
-	return n >= s.c.MaxChannels
+	return n
 }
 
 // letBack lifts a bar. They still have to connect again themselves.

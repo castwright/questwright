@@ -17,6 +17,7 @@ import (
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
+	"github.com/castwright/questwright/internal/alert"
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/front"
 	"github.com/castwright/questwright/internal/live"
@@ -107,6 +108,7 @@ type Server struct {
 	people   *account.Manager   // knows whose platform identities are whose; see owners.go
 	accounts []*account.Manager // every account front end, all over the one global store
 	login    *login.Service     // nil without login configured
+	alerts   *alert.Discord     // nil if nobody asked for them
 	studio   *studio.Service    // nil without connections. It only serves /studio with enrollment on
 
 	heartbeat *presence.Heartbeat // open game tabs, across every world
@@ -437,6 +439,9 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	wg.Go(func() { _ = s.heartbeat.Run(ctx) })
 	wg.Go(func() { s.followOwners(ctx) })
+	if s.alerts != nil {
+		wg.Go(func() { s.alerts.Run(ctx) })
+	}
 	if s.studio != nil {
 		wg.Go(func() { s.studio.Run(ctx) })
 	}

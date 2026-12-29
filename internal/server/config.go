@@ -51,6 +51,9 @@ type NetworkConfig struct {
 	// MaxChannels is how many channels an adapter plays in at most, the config's
 	// included. It only stops new ones.
 	MaxChannels int `yaml:"max_channels"`
+	// AlertsWebhookEnv names the variable with a Discord webhook's address in it.
+	// Streamers signing up and leaving are posted there.
+	AlertsWebhookEnv string `yaml:"alerts_webhook_env"`
 	// Contact is who streamers ask for an invite. Anyone can see it.
 	Contact ContactConfig `yaml:"contact"`
 }
@@ -619,6 +622,9 @@ func (c *Config) validateNetwork() error {
 	if n.MaxWorlds == nil {
 		most := defaultWorlds
 		n.MaxWorlds = &most
+	}
+	if strings.Contains(n.AlertsWebhookEnv, "/") {
+		return errors.New("network: alerts_webhook_env is the name of an environment variable, not the address itself")
 	}
 	if n.MaxChannels == 0 {
 		n.MaxChannels = defaultChannels

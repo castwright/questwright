@@ -315,7 +315,15 @@ func (s *Service) enroll(ctx context.Context, sess login.Session, why purpose, c
 			return err
 		}
 		o.NewWorld = o.Founder != ""
-		return s.join(ctx, o, grant)
+		if err := s.join(ctx, o, grant); err != nil {
+			return err
+		}
+		if len(o.Was) == 0 { // not somebody who's switching worlds, or connecting again
+			if at, ok := s.c.Net.Channel(c.Adapter, c.Name); ok { // which knows the world it ended up in
+				s.tellJoined(at)
+			}
+		}
+		return nil
 	})
 }
 

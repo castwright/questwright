@@ -78,6 +78,25 @@ They can't connect again until you press **Let them back in** on the same page, 
 no code. That goes by the platform's ID for them, and covers every platform they had
 linked, so a new name doesn't help. A whole new Twitch account does.
 
+### Hearing about it
+
+Want to know when somebody signs up? Make a webhook for a private Discord channel
+(channel settings → **Integrations** → **Webhooks**), put its address in an environment
+variable, and name the variable:
+
+```yaml
+network:
+  alerts_webhook_env: QUESTWRIGHT_ALERTS_WEBHOOK
+```
+
+You get a line when a streamer connects a channel, one when they take it out, and one
+when the last place goes. Each has the channel's name, a link to it, its world and how
+many places are left. Nobody gets pinged, whatever they call their channel.
+
+The address is as good as a password: anyone who has it can post there. It stays out of
+the config and the log. If Discord's down the sign-up goes through anyway, and the log
+says the alert didn't.
+
 ### Limits
 
 - **About 100 Twitch channels per bot.** Twitch allows
