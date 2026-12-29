@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.54.3](https://github.com/castwright/questwright/compare/v0.54.2...v0.54.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **live:** have a shared reading do what its own caller asked for ([2d8c710](https://github.com/castwright/questwright/commit/2d8c710ee11ca61b54775521202eaca58112d8de))
+
+
+### Performance
+
+* **live:** read the world once for everyone who asks together ([fc4d70b](https://github.com/castwright/questwright/commit/fc4d70b38afbc5bf757c20ace9a287ca18f56135))
+* **live:** read the world once for everyone who asks together ([0d57dfc](https://github.com/castwright/questwright/commit/0d57dfc6c0a8ddd434c82ed89bdfcd47fc1647a5))
+
 ## [0.54.2](https://github.com/castwright/questwright/compare/v0.54.1...v0.54.2) (2026-12-29)
 
 
