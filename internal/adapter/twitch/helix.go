@@ -230,12 +230,12 @@ func (h *helix) streams(ctx context.Context, ids []string) (map[string]bool, err
 	return out, nil
 }
 
-// subscribe creates an EventSub subscription on a WebSocket session and
-// returns its ID. One that already exists is fine, but has no ID to give.
-func (h *helix) subscribe(ctx context.Context, typ, version string, condition map[string]string, session string) (string, error) {
+// subscribe creates an EventSub subscription that delivers to a session or a
+// conduit, and returns its ID. One that already exists is fine, but has no ID to give.
+func (h *helix) subscribe(ctx context.Context, typ, version string, condition map[string]string, to transport) (string, error) {
 	body := map[string]any{
 		"type": typ, "version": version, "condition": condition,
-		"transport": map[string]string{"method": "websocket", "session_id": session},
+		"transport": to,
 	}
 	var resp struct {
 		Data []struct {
@@ -256,8 +256,7 @@ func (h *helix) subscribe(ctx context.Context, typ, version string, condition ma
 // unsubscribe ends a subscription. One that's already gone is fine.
 func (h *helix) unsubscribe(ctx context.Context, id string) error {
 	err := h.do(ctx, http.MethodDelete, "/eventsub/subscriptions", url.Values{"id": {id}}, nil, nil)
-	var ae *apiError
-	if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+	if notFound(err) {
 		return nil
 	}
 	return err

@@ -51,6 +51,13 @@ type fakeTwitch struct {
 	badged       []string          // lines sent with the app's token
 	flaky        string            // event type whose next subscription fails
 	closed       map[string]bool   // broadcaster ID → its chat takes a grant it hasn't given
+	conduits     map[string]string // conduit ID → the session its shard sends to
+	dropped      []string          // conduits deleted
+	attached     []string          // "conduit session", every time a shard is attached
+	noConduits   bool              // the app has five already
+	noShards     bool              // shards are turned down
+	slowShards   time.Duration     // how long attaching one takes
+	busyShards   int               // attaching fails this many times
 }
 
 var identities = map[string]identity{
@@ -63,7 +70,7 @@ var identities = map[string]identity{
 
 func newFakeTwitch(t *testing.T) *fakeTwitch {
 	f := &fakeTwitch{t: t, sessions: map[string]*websocket.Conn{}, owner: map[string]string{}, usersOK: true, revoked: map[string]bool{},
-		made: map[string]string{}, closed: map[string]bool{}, noApp: map[string]bool{}}
+		made: map[string]string{}, conduits: map[string]string{}, closed: map[string]bool{}, noApp: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth2/validate", func(w http.ResponseWriter, r *http.Request) {
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "OAuth ")
@@ -145,6 +152,7 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 			Condition map[string]string `json:"condition"`
 			Transport struct {
 				SessionID string `json:"session_id"`
+				ConduitID string `json:"conduit_id"`
 			} `json:"transport"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -154,10 +162,16 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 			return
 		}
 		who := body.Condition["broadcaster_user_id"]
-		key := body.Transport.SessionID + " " + body.Type + " " + who
+		to := body.Transport.SessionID + body.Transport.ConduitID
+		key := to + " " + body.Type + " " + who
 		f.mu.Lock()
 		status := 0
+		_, open := f.conduits[body.Transport.ConduitID]
 		switch {
+		case (tok == "app-token") != (body.Transport.ConduitID != ""):
+			status = http.StatusBadRequest // sessions are for people's tokens, conduits for the app's
+		case tok == "app-token" && !open:
+			status = http.StatusNotFound
 		case f.made[key] != "":
 			status = http.StatusConflict
 		case body.Type == "channel.chat.message" && f.closed[who]:
@@ -173,12 +187,70 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 		}
 		f.made[key] = body.Type + "/" + who
 		f.subs = append(f.subs, body.Type+"@"+tok)
-		f.owner[body.Transport.SessionID] = tok
+		f.owner[to] = tok
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
 		if who != "100" { // Twitch always answers with an ID; the first channel checks we cope without
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": body.Type + "/" + who}}})
 		}
+	})
+	mux.HandleFunc("POST /helix/eventsub/conduits", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		switch {
+		case r.Header.Get("Authorization") != "Bearer app-token":
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		case f.noConduits:
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		f.nextID++
+		id := fmt.Sprintf("conduit%d", f.nextID)
+		f.conduits[id] = ""
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": id, "shard_count": 1}}})
+	})
+	mux.HandleFunc("PATCH /helix/eventsub/conduits/shards", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ConduitID string `json:"conduit_id"`
+			Shards    []struct {
+				ID        string            `json:"id"`
+				Transport map[string]string `json:"transport"`
+			} `json:"shards"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		slow := f.slowShards
+		f.mu.Unlock()
+		time.Sleep(slow)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.busyShards > 0 {
+			f.busyShards--
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if _, ok := f.conduits[body.ConduitID]; !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		session := body.Shards[0].Transport["session_id"]
+		if f.noShards || body.Shards[0].ID != "0" || f.sessions[session] == nil {
+			_, _ = io.WriteString(w, `{"data":[],"errors":[{"id":"0","message":"session does not exist","code":"invalid_parameter"}]}`)
+			return
+		}
+		f.conduits[body.ConduitID] = session
+		f.attached = append(f.attached, body.ConduitID+" "+session)
+		_, _ = io.WriteString(w, `{"data":[{"id":"0"}],"errors":[]}`)
+	})
+	mux.HandleFunc("DELETE /helix/eventsub/conduits", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		id := r.URL.Query().Get("id")
+		delete(f.conduits, id)
+		f.dropped = append(f.dropped, id)
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("DELETE /helix/eventsub/subscriptions", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
