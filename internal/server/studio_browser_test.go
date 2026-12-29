@@ -61,8 +61,10 @@ func TestBrowserStudio(t *testing.T) {
 	code := b.must(`document.querySelector('.once code').innerText`)
 
 	r.at.set(func() { r.at.person = "1 Ann" })
-	open("/studio")
-	says("Bring your stream")
+	open("/")
+	says("You'll need an invite code")
+	press("Add it to your channel")
+	says("It's invite only for now")
 	press("Twitch")
 	says("Ann's studio")
 	b.must(`document.querySelector('[name=invite]').value = '` + code + `'`)

@@ -12,7 +12,7 @@
 <body>
 <header class="top">
   <a class="brand" href="/"><img src="/front/icon.svg" alt="" width="36" height="36">questwright</a>
-  <a href="https://github.com/castwright/questwright">GitHub</a>
+  <nav>{{if .Studio}}<a href="#streamers">For streamers</a> {{end}}<a href="https://github.com/castwright/questwright">GitHub</a></nav>
 </header>
 {{end}}
 
@@ -38,7 +38,7 @@
 {{with .PublicURL}}<meta property="og:url" content="{{.}}/">
 <meta property="og:image" content="{{.}}/front/raid.png">
 <meta name="twitter:card" content="summary_large_image">
-{{end}}{{template "bar"}}
+{{end}}{{template "bar" .}}
 <main>
   <section class="lead">
     <h1>Your hero levels up while you watch the stream</h1>
@@ -78,15 +78,17 @@
     </ol>
   </section>
 
-  <section>
+  <section id="streamers">
     <h2>Want it on your own stream?</h2>
-    <p>{{if .Studio}}<a href="/studio">Connect your channel here</a>, or run your own server.{{else}}Run your own server.{{end}} It's one program, it's free, and it reads chat on Twitch, YouTube, Kick, Discord and IRC. The <a href="https://github.com/castwright/questwright#try-it">setup guide</a> starts with a version you can try in your terminal.</p>
+    {{if .Studio}}<p>Sign in with the account you stream on, pick a world, and allow the bot into your chat. You can take it out again from the same page.{{if .Invite}} You'll need an invite code from whoever runs this server.{{end}}</p>
+    <p class="row"><a class="btn go" href="/studio">Add it to your channel</a></p>
+    <p>Rather run your own server? {{else}}<p>Run your own server. {{end}}It's one program, it's free, and it reads chat on Twitch, YouTube, Kick, Discord and IRC. The <a href="https://github.com/castwright/questwright#try-it">setup guide</a> starts with a version you can try in your terminal.</p>
   </section>
 </main>
 {{template "foot"}}{{end}}
 
 {{define "missing"}}{{template "top"}}<title>questwright: nothing here</title>
-{{template "bar"}}
+{{template "bar" .}}
 <main>
   <section class="lead">
     <h1>There's nothing at this address</h1>

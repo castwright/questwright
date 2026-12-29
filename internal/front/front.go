@@ -72,6 +72,7 @@ type Config struct {
 	PublicURL string         // for the picture in link previews; "" leaves it out
 	Login     bool           // viewers can sign in on the play page
 	Studio    bool           // streamers can connect at /studio
+	Invite    bool           // but only with a code
 }
 
 var pages = template.Must(template.New("front").Funcs(template.FuncMap{
@@ -115,7 +116,7 @@ func NotFound(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	render(w, http.StatusNotFound, "missing", nil)
+	render(w, http.StatusNotFound, "missing", Config{})
 }
 
 func render(w http.ResponseWriter, status int, name string, data any) {

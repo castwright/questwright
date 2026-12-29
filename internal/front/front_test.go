@@ -28,13 +28,14 @@ func TestHome(t *testing.T) {
 		"one world": {
 			Config{Worlds: worlds(ann), Login: true, PublicURL: "https://q.example"},
 			[]string{`href="/w/ann/"`, `href="/w/ann/#help"`, "Live now", `href="https://www.twitch.tv/ann">ann on Twitch`, `channel/UC123">YouTube`, "leave it open", `content="https://q.example/front/raid.png"`},
-			[]string{"Pick a realm", "/studio", "Go quiet"},
+			[]string{"Pick a realm", "/studio", "For streamers", "Go quiet"},
 		},
 		"several": {
 			Config{Worlds: worlds(ann, bob), Studio: true},
-			[]string{"Pick a realm", `href="/w/ann/"`, `href="/w/bob/"`, `href="/studio"`},
-			[]string{"See the realm", "<b>", "leave it open", "og:image"},
+			[]string{"Pick a realm", `href="/w/ann/"`, `href="/w/bob/"`, `href="/studio">Add it to your channel`, "For streamers"},
+			[]string{"invite code", "See the realm", "<b>", "leave it open", "og:image"},
 		},
+		"invite only":  {Config{Worlds: worlds(ann), Studio: true, Invite: true}, []string{"Add it to your channel", "invite code"}, nil},
 		"none to show": {Config{Worlds: worlds()}, []string{"Get questwright", "Any stream"}, []string{"/w/", "Live now"}},
 		"classic":      {Config{Worlds: worlds(World{ID: "old", Classic: true})}, []string{"Go quiet"}, []string{"Chatting keeps", "Playing with"}},
 	} {
