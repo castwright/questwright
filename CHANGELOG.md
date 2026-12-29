@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.0](https://github.com/castwright/questwright/compare/v0.57.0...v0.58.0) (2026-12-29)
+
+
+### Features
+
+* **server:** an "Add it to your channel" button on the front page ([c273684](https://github.com/castwright/questwright/commit/c273684d07eca95ee8c6d68f79e8ad35f04259bc))
+
 ## [0.57.0](https://github.com/castwright/questwright/compare/v0.56.0...v0.57.0) (2026-12-29)
 
 
