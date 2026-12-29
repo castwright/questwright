@@ -21,6 +21,7 @@ network:
   enrollment: invite       # off (the default), invite or open
   shared_world: everyone   # the world streamers join unless they want their own
   max_worlds: 20           # how many worlds of their own they can have, all told
+  max_channels: 90         # how many channels on each platform, yours included
   contact:                 # who to ask for an invite; leave it out and it's "whoever runs this server"
     name: Ann on Discord
     url: "https://discord.gg/…"   # or mailto:, or leave it out. Anyone can see it
@@ -60,9 +61,10 @@ With `enrollment: invite`, a streamer needs a code from you. Make them at
 - **It's per streamer, not per channel.** Someone who's already in can add their
   YouTube without asking you again. Someone who's left needs a new code.
 
-`open` lets in anyone with a channel. There's no approval step, and someone you
-[take out](#taking-a-streamer-out) can walk straight back in, so think twice before
-putting that on the internet.
+`open` lets in anyone with a channel: they press the button, sign in, and they're
+playing. There's no approval step, so look in on
+[who's there](#taking-a-streamer-out) now and then. `max_channels` is what stops it
+growing past what the bot can hear.
 
 ### Taking a streamer out
 
@@ -70,7 +72,11 @@ putting that on the internet.
 with `open` too, just without the codes. It's what **Take it out** does on their own
 page, for every channel they have here: the game leaves their chats, the access they
 gave is deleted and cancelled with the platform, and a world of their own goes with
-its last channel. Heroes stay. With `invite` on, they need a new code to come back.
+its last channel. Heroes stay.
+
+They can't connect again until you press **Let them back in** on the same page, code or
+no code. That goes by the platform's ID for them, and covers every platform they had
+linked, so a new name doesn't help. A whole new Twitch account does.
 
 ### Limits
 
@@ -78,8 +84,12 @@ its last channel. Heroes stay. With `invite` on, they need a new code to come ba
   [300 subscriptions on a connection](https://dev.twitch.tv/docs/eventsub/handling-websocket-events/),
   and the bot uses three per channel on its one connection. Twitch also
   [caps the chats an account can be in at 100](https://dev.twitch.tv/docs/chat/),
-  though chats it moderates don't count. questwright doesn't stop anyone from
-  joining past that. The extra channels just won't hear their chat.
+  though chats it moderates don't count. Past that, the
+  extra channels don't hear their chat, which is why there's a limit:
+- **`max_channels`** is how many channels each adapter plays in at most, 90 unless you
+  say otherwise. Yours in the config count. At the limit `/studio` says sign-ups are
+  full. Whoever's in can still reconnect, rename or switch worlds, and lowering it
+  doesn't put anyone out.
 - **YouTube's quota is shared.** Every channel polls on the one Google Cloud
   project while it's live. [Do the math](idlerpg.md#youtube) before you offer it —
   and leave `discover_interval` off, or they'll all spend it off air too. Tell your

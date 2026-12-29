@@ -2271,7 +2271,7 @@ func TestStudioOperatorTakesAStreamerOut(t *testing.T) {
 	}
 
 	p := op.post("/studio/invites/remove", anns...)
-	if p.code != http.StatusOK || !strings.Contains(text(p.body), "Ann is out") || !strings.Contains(p.body, "new code") {
+	if p.code != http.StatusOK || !strings.Contains(text(p.body), "Ann is out") || !strings.Contains(p.body, "until you let them back in") {
 		t.Errorf("taking her out = %d %s", p.code, text(p.body))
 	}
 	if r.worldOf("tw", "ann") != "" || r.worldOf("yt", "UCannieannieannieanniean") != "" || r.World("ann") != nil {
@@ -2303,7 +2303,7 @@ func TestStudioOperatorWithOpenEnrollment(t *testing.T) {
 	if p := op.post("/studio/invites"); p.code != http.StatusNotFound && p.code != http.StatusMethodNotAllowed {
 		t.Errorf("made a code nobody needs: %d", p.code)
 	}
-	if p := op.post("/studio/invites/remove", "adapter", "tw", "channel", "ann", "id", "1"); p.code != http.StatusOK || !strings.Contains(p.body, "nothing stops them") {
+	if p := op.post("/studio/invites/remove", "adapter", "tw", "channel", "ann", "id", "1"); p.code != http.StatusOK || !strings.Contains(p.body, "until you let them back in") {
 		t.Errorf("taking her out = %d %s", p.code, text(p.body))
 	}
 	r.consistent("taken out")
@@ -2318,6 +2318,93 @@ func TestStudioSaysItsInviteOnly(t *testing.T) {
 			t.Errorf("%s: %d, says it's invite only: %v; want %v", enrollment, p.code, got, want)
 		}
 	}
+}
+
+var letBackID = regexp.MustCompile(`action="/studio/invites/allow">.*?name="id" value="([^"]+)"`)
+
+// Taken out is out: under another name, through another platform they'd linked, and
+// with a fresh code. Until the operator says otherwise.
+func TestStudioTakenOutStaysOut(t *testing.T) {
+	for _, enrollment := range []string{"open", "invite"} {
+		t.Run(enrollment, func(t *testing.T) {
+			r := newStudio(t, func(c *Config) { c.Network.Enrollment = enrollment })
+			code := func() string {
+				if enrollment == "open" {
+					return ""
+				}
+				return r.invite()
+			}
+			ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", code())
+			ann.signIn("youtube", "UCannieannieannieanniean AnnTube")
+			op := r.operator()
+			if p := op.post("/studio/invites/remove", "adapter", "tw", "channel", "ann", "id", "1"); p.code != http.StatusOK {
+				t.Fatalf("taking her out = %d", p.code)
+			}
+			r.restart()
+			for name, p := range map[string]reply{
+				"again":           ann.connect("twitch", "1 Ann", "shared", code()),
+				"renamed":         ann.connect("twitch", "1 NewAnn", "own", code()),
+				"on YouTube":      ann.connect("youtube", "UCannieannieannieanniean AnnTube", "shared", code()),
+				"signed in fresh": r.browser().signIn("youtube", "UCannieannieannieanniean AnnTube").connect("youtube", "UCannieannieannieanniean AnnTube", "shared", code()),
+			} {
+				if p.code != http.StatusForbidden || !strings.Contains(p.body, "took your channel out") {
+					t.Errorf("%s = %d %s", name, p.code, text(p.body))
+				}
+			}
+			if body := ann.get("/studio").body; !strings.Contains(body, "took your channel out") || strings.Contains(body, "/studio/connect") {
+				t.Errorf("her page = %s", text(body))
+			}
+			r.browser().signIn("twitch", "2 Bob").mustConnect("twitch", "2 Bob", "shared", code()) // it's only her
+
+			list := op.get("/studio/invites").body
+			if !strings.Contains(text(list), "Ann on Twitch since") {
+				t.Fatalf("the list = %s", text(list))
+			}
+			id := letBackID.FindStringSubmatch(strings.ReplaceAll(list, "\n", ""))
+			if p := ann.post("/studio/invites/allow", "id", id[1]); p.code != http.StatusForbidden {
+				t.Errorf("letting herself back in = %d", p.code)
+			}
+			if p := op.post("/studio/invites/allow", "id", id[1]); p.code != http.StatusSeeOther {
+				t.Errorf("letting her back in = %d", p.code)
+			}
+			ann.mustConnect("twitch", "1 Ann", "shared", code())
+			r.consistent("back in")
+		})
+	}
+}
+
+// She's on her way back from Twitch when the operator takes her out.
+func TestStudioTakenOutWhileConnecting(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	p := ann.post("/studio/connect", "platform", "twitch", "world", "own")
+	r.operator().post("/studio/invites/remove", "adapter", "tw", "channel", "ann", "id", "1")
+	if p := ann.get("/studio/callback?code=1+Ann&state=" + stateOf(p)); p.code != http.StatusForbidden || r.worldOf("tw", "ann") != "" {
+		t.Errorf("back from Twitch = %d, ann in %q", p.code, r.worldOf("tw", "ann"))
+	}
+	r.consistent("taken out")
+}
+
+// At the limit nobody new gets in, and whoever's in can still move around.
+func TestStudioFull(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment, c.Network.MaxChannels = "open", 2 }) // the config's own is one
+	bob := r.browser().signIn("twitch", "2 Bob")
+	late := bob.post("/studio/connect", "platform", "twitch", "world", "shared")
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	if p := bob.get("/studio/callback?code=2+Bob&state=" + stateOf(late)); p.code != http.StatusConflict || !strings.Contains(p.body, "Sign-ups are full") {
+		t.Errorf("full by the time he's back = %d %s", p.code, text(p.body))
+	}
+	if p := bob.connect("twitch", "2 Bob", "shared", ""); p.code != http.StatusConflict || r.worldOf("tw", "bob") != "" {
+		t.Errorf("full = %d, bob in %q", p.code, r.worldOf("tw", "bob"))
+	}
+	if body := bob.get("/studio").body; !strings.Contains(body, "as many Twitch chats as it can") || strings.Contains(body, "Connect your Twitch channel") {
+		t.Errorf("bob's page = %s", text(body))
+	}
+	ann.mustConnect("twitch", "1 Ann", "own", "").mustConnect("twitch", "1 NewAnn", "own", "")
+	r.browser().signIn("kick", "5 Kay").mustConnect("kick", "5 Kay", "shared", "") // counted on its own
+	r.consistent("full")
+	ann.post("/studio/leave", "platform", "twitch", "channel", "newann")
+	bob.mustConnect("twitch", "2 Bob", "shared", "")
 }
 
 // Everywhere that talks about codes says who has them.

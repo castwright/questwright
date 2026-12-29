@@ -92,6 +92,7 @@ var tokenPage = page("token", `stream token`, `<h1>Your stream token</h1>
 type platformView struct {
 	Type    string
 	Linked  bool
+	Full    bool     // there's no room for another
 	Channel *Channel // nil if there's nothing connected
 	Join    joinView
 }
@@ -122,6 +123,8 @@ type toolsView struct {
 type homeView struct {
 	SignedIn  bool
 	Invite    bool // joining takes a code
+	Full      bool // there's no room for anybody new
+	Barred    bool // they're kept out
 	Contact   look.Contact
 	Display   string
 	CSRF      string
@@ -148,12 +151,14 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 <button class="go">{{.Button}}</button></form>{{end}}
 {{if not .SignedIn}}<h1>Bring your stream</h1>
 <p>questwright is an idle RPG your viewers play from your chat. Connect your channel and it starts there. There's nothing to install.</p>
-{{if .Invite}}<p class="warn">It's invite only for now. If your channel isn't in yet, you'll need a code from {{template "who" .Contact}}, so get that first.</p>{{end}}
+{{if .Full}}<p class="warn">Sign-ups are full right now. If your channel's in already, sign in to look after it.</p>
+{{else if .Invite}}<p class="warn">It's invite only for now. If your channel isn't in yet, you'll need a code from {{template "who" .Contact}}, so get that first.</p>{{end}}
 <p>Sign in with the account you stream on:</p>
 <p>{{range .Logins}}<a class="btn go" href="/login/{{.}}?next=/studio">{{title .}}</a>{{end}}</p>
 {{else}}<h1>{{.Display}}'s studio</h1>
 {{with .Notice}}<p class="ok">{{.}}</p>{{end}}
-{{if not .Member}}<p>Connect a channel and the game starts in its chat. You'll allow it on the platform's own page.</p>{{end}}
+{{if .Barred}}<p class="warn">Whoever runs this server took your channel out, so you can't connect one here. If that's a mistake, it's them to ask. You can still play.</p>
+{{else}}{{if not .Member}}<p>Connect a channel and the game starts in its chat. You'll allow it on the platform's own page.</p>{{end}}
 {{range .Platforms}}{{$type := .Type}}<h2>{{title .Type}}</h2>
 {{if .Channel}}{{with .Channel}}<p><strong>{{.Title}}</strong> plays in <a href="/w/{{.World}}/">{{.World}}</a>.</p>{{end}}
 <details><summary>Connect again, or switch worlds</summary>
@@ -161,8 +166,9 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 <details><summary>Take it out</summary>
 <p>The game leaves your chat, and we delete the access you gave us. Heroes stay.</p>
 <form method="post" action="/studio/leave"><input type="hidden" name="csrf" value="{{.Join.CSRF}}"><input type="hidden" name="platform" value="{{$type}}"><input type="hidden" name="channel" value="{{.Channel.Name}}"><button>Take {{.Channel.Title}} out</button></form></details>
+{{else if .Full}}<p>Sign-ups are full. This server already plays in as many {{title .Type}} chats as it can.</p>
 {{else if .Linked}}{{template "join" .Join}}
-{{else}}<p>Stream here too? <a class="btn" href="/login/{{.Type}}?next=/studio">Link your {{title .Type}} account</a></p>{{end}}{{end}}
+{{else}}<p>Stream here too? <a class="btn" href="/login/{{.Type}}?next=/studio">Link your {{title .Type}} account</a></p>{{end}}{{end}}{{end}}
 {{range .Worlds}}<h2>Your world: {{.ID}}</h2>
 <p><a href="/w/{{.ID}}/">Open its play page</a></p>
 <form method="post" action="/studio/world"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="world" value="{{.ID}}">
@@ -189,8 +195,10 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		v.Invite, v.Contact = s.c.Enrollment == Invite, s.c.Contact
+		v.Full = true
 		for _, p := range s.c.Platforms {
 			v.Logins = append(v.Logins, p.Type)
+			v.Full = v.Full && s.isFull(p.Adapter)
 		}
 		s.render(w, http.StatusOK, homePage, v)
 		return
@@ -204,12 +212,16 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		SignedIn: true, Display: s.c.Login.Display(ctx, sess), CSRF: sess.CSRF,
 		Notice: notices[r.URL.Query().Get("done")], Member: h.member(),
 	}
+	if v.Barred, err = s.barredNow(ctx, h.idents); err != nil {
+		s.fail(w, err)
+		return
+	}
 	join := joinView{
 		CSRF: sess.CSRF, NeedsInvite: s.c.Enrollment == Invite && !v.Member, Contact: s.c.Contact,
 		Room: len(h.worlds) > 0 || s.room() > 0, Shared: s.c.SharedWorld, OwnWorld: h.ownWorld(""),
 	}
 	for _, p := range s.c.Platforms {
-		pv := platformView{Type: p.Type, Linked: h.linked(p.Type) != "", Join: join}
+		pv := platformView{Type: p.Type, Linked: h.linked(p.Type) != "", Full: s.isFull(p.Adapter), Join: join}
 		pv.Join.Platform, pv.Join.Button = p.Type, "Connect your "+login.Title(p.Type)+" channel"
 		had := false
 		for _, c := range h.channels {
@@ -277,7 +289,11 @@ var invitesPage = page("invites", `invites`, `<h1>{{if .Codes}}Invite codes{{els
 {{if .Codes}}<h2>Who's in</h2>{{end}}
 {{if .Streamers}}<ul>{{range .Streamers}}{{$first := index .Channels 0}}<li>{{range $i, $c := .Channels}}{{if $i}}, {{end}}<strong>{{$c.Title}}</strong> on {{title $c.Platform}} <span class="dim">in <a href="/w/{{$c.World}}/">{{$c.World}}</a></span>{{end}}
 {{if $first.ID}}<details><summary>Take out</summary>
-<p>The game leaves {{if eq (len .Channels) 1}}their chat{{else}}all of their chats{{end}}, and the access they gave is deleted. A world of their own goes too. Heroes stay.</p>
+<p>The game leaves {{if eq (len .Channels) 1}}their chat{{else}}all of their chats{{end}}, and the access they gave is deleted. A world of their own goes too. Heroes stay. They can't come back until you let them.</p>
 <form method="post" action="/studio/invites/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="adapter" value="{{$first.Adapter}}"><input type="hidden" name="channel" value="{{$first.Name}}"><input type="hidden" name="id" value="{{$first.ID}}"><button>Take {{$first.Title}} out</button></form></details>{{end}}</li>{{end}}</ul>
 {{else}}<p>Nobody's connected a channel yet.</p>{{end}}
+{{if .Barred}}<h2>Kept out</h2>
+<p>You took these out. They can't connect a channel until you let them back in.</p>
+<ul>{{range .Barred}}<li>{{.Who}} <span class="dim">since {{day .Since}}</span>
+<form method="post" action="/studio/invites/allow"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Let them back in</button></form></li>{{end}}</ul>{{end}}
 <form method="post" action="/studio/invites/done"><input type="hidden" name="csrf" value="{{.CSRF}}"><p><button>Done</button></p></form>{{end}}`)
