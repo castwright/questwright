@@ -64,7 +64,7 @@ func TestBrowserStudio(t *testing.T) {
 	open("/")
 	says("You'll need an invite code")
 	press("Add it to your channel")
-	says("Bring your stream")
+	says("It's invite only for now")
 	press("Twitch")
 	says("Ann's studio")
 	b.must(`document.querySelector('[name=invite]').value = '` + code + `'`)
