@@ -124,6 +124,7 @@ type Manager struct {
 
 	shared   presence.SharedNicks      // networks where a nick isn't enough to tell people apart
 	needsTab func(network string) bool // networks where chat alone doesn't put a hero online
+	plays    func(key string) bool     // whether someone with no hero here already plays; see SetPlays
 
 	streams func(network, channel string) string // whose stream a channel is, nil when they're all one
 }
@@ -1092,9 +1093,14 @@ func abs64(n int64) int64 {
 	return n
 }
 
+// SetPlays says who already plays somewhere else: they get a hero here as soon as
+// they're seen, without having to ask again. fn is only called for somebody with
+// no hero here. Call it before the world starts.
+func (m *Manager) SetPlays(fn func(key string) bool) { m.plays = fn }
+
 // Present marks an enrolled player online when a presence source sees them
 // (a channel join, a NAMES sweep after a restart, a chat message). Strangers
-// who never ran !rpg stay offline. NAMES carries no account tag, but linked
+// who never ran !rpg anywhere stay offline. NAMES carries no account tag, but linked
 // players are linked by nick, so the resolver still finds their character.
 func (m *Manager) Present(network, nick, account, channel string) {
 	if account == "" && m.moveTo(network, nick, channel) {
@@ -1105,9 +1111,19 @@ func (m *Manager) Present(network, nick, account, channel string) {
 	if err != nil {
 		return
 	}
-	if _, enrolled := sheet["level"]; enrolled {
-		m.setOnline(network, nick, account, channel, pkey)
+	if _, enrolled := sheet["level"]; !enrolled {
+		if pkey == "" || m.plays == nil || !m.plays(pkey) {
+			return
+		}
+		// They may have typed !rpg while we asked, and enrolling twice starts them
+		// again. Not knowing isn't the same as no hero, either.
+		if _, ok, err := ReadHeroLevel(context.Background(), m.store, pkey); err != nil {
+			return
+		} else if !ok {
+			m.enroll(context.Background(), pkey)
+		}
 	}
+	m.setOnline(network, nick, account, channel, pkey)
 }
 
 // moveTo notes which channel someone who's already online is in now. They keep

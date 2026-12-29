@@ -18,7 +18,10 @@ What counts as present, and what it costs to talk, is up to the world's **rulese
 The rest of this page covers both, unless it says otherwise.
 
 The whole thing is **opt-in and zero-effort**: type `!rpg` once and then forget
-about it. Everything below happens on its own.
+about it. Everything below happens on its own. Once is enough for every stream the
+server plays with, too: say something in another one's chat and
+[you've got a hero there](#one-character-everywhere) — unless it's a `classic` world,
+where talking costs you, so you have to ask.
 
 ## Contents
 
@@ -408,6 +411,13 @@ at `/login` with one platform, link the others there (IRC links with a code),
 and you're a single hero wherever you play — something the original idlerpg
 never did. Unlinked, you get a per-platform character, which is fine too. See
 [accounts.md](accounts.md).
+
+A server can have several worlds, and you have a hero in each one you play in. You only
+join once. After that, turning up in another world's chat gets you a level 0 hero there
+within a minute or so, without a word about it. Two exceptions:
+
+- **`classic` worlds** wait for your `!rpg`, since talking costs you there.
+- **People who've never typed `!rpg` or made a hero on the web** are left alone.
 
 ## Admin / Dungeon-Master controls
 

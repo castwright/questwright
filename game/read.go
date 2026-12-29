@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -447,6 +448,19 @@ func ReadRanking(ctx context.Context, store store.Store, field string, n int) ([
 		rows = append(rows, RankRow{Name: HeroName(ctx, store, e.Member), Key: e.Member, ID: ids.of(e.Member), Value: v})
 	}
 	return topRows(rows, n), nil
+}
+
+// ReadHeroKeys is everyone with a hero in the world kept in store.
+func ReadHeroKeys(ctx context.Context, store store.Store) (map[string]bool, error) {
+	members, err := store.ZTop(ctx, boardKey(), math.MaxInt32)
+	if err != nil {
+		return nil, err
+	}
+	keys := make(map[string]bool, len(members))
+	for _, e := range members {
+		keys[e.Member] = true
+	}
+	return keys, nil
 }
 
 // topRows sorts rows highest first, ties by name, and keeps the first n.
