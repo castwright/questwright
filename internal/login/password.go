@@ -2,17 +2,14 @@ package login
 
 import (
 	"errors"
-	"html/template"
 	"net/http"
 	"strings"
 
 	"github.com/castwright/questwright/account"
+	"github.com/castwright/questwright/internal/look"
 )
 
-var passwordPage = template.Must(template.New("password").Parse(`<!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — remove the password</title><style>` + Style + `</style>
-<h1>Remove the password of <code>{{.Plan.Account}}</code>?</h1>
+var passwordPage = look.Page("password", "remove the password", `<h1>Remove the password of <code>{{.Plan.Account}}</code>?</h1>
 {{if .Changed}}<div class="warn"><p><strong>Something changed since you last saw this,</strong> so the password's still there. Have another look.</p></div>{{end}}
 <ul>
 <li><code>!link {{.Plan.Account}} &lt;password&gt;</code> stops working for everyone, you included. You can't set another one.</li>
@@ -21,7 +18,7 @@ var passwordPage = template.Must(template.New("password").Parse(`<!doctype html>
 {{if .Stuck}}<li>The ones that can't sign in on the web keep playing. If one's ever unlinked, it takes a link code from somebody signed in to get it back.</li>{{end}}
 </ul>
 <form method="post" action="/login/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}">
-<button name="confirm" value="1">Remove it</button><a class="btn" href="/login">Never mind</a></form>`))
+<button name="confirm" value="1">Remove it</button><a class="btn" href="/login">Never mind</a></form>`, nil)
 
 type stays struct {
 	ID      string

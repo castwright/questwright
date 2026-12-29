@@ -19,6 +19,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/look"
 	"github.com/castwright/questwright/internal/studio"
 	"github.com/castwright/questwright/store"
 )
@@ -47,7 +48,17 @@ type NetworkConfig struct {
 	// MaxWorlds is how many worlds of their own streamers can have, between them.
 	// 0 is none: everyone shares.
 	MaxWorlds *int `yaml:"max_worlds"`
+	// Contact is who streamers ask for an invite. Anyone can see it.
+	Contact ContactConfig `yaml:"contact"`
 }
+
+// ContactConfig is a name, and optionally where to find them.
+type ContactConfig struct {
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"` // https:// or mailto:
+}
+
+func (c ContactConfig) look() look.Contact { return look.Contact(c) }
 
 func (n NetworkConfig) on() bool { return n.Enrollment != "" && n.Enrollment != studio.Off }
 
@@ -590,6 +601,14 @@ func (c *Config) validateNetwork() error {
 	case "", studio.Off, studio.Invite, studio.Open:
 	default:
 		return fmt.Errorf("network: enrollment %q: want off, invite or open", n.Enrollment)
+	}
+	if u := n.Contact.URL; u != "" {
+		if n.Contact.Name == "" {
+			return errors.New("network: contact has a url and no name to show for it")
+		}
+		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "mailto:") {
+			return fmt.Errorf("network: contact url %q: want https://… or mailto:…", u)
+		}
 	}
 	if n.MaxWorlds == nil {
 		most := defaultWorlds

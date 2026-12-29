@@ -56,7 +56,9 @@ func hashCode(code string) string {
 
 // badInvite is the same whether a code never was, was used, ran out or was
 // revoked: a stranger guessing learns nothing.
-var badInvite = &problem{status: http.StatusForbidden, title: "That invite code doesn't work", detail: "Check it for typos. Codes work once and run out, so you may need a new one from whoever runs this network."}
+func (s *Service) badInvite() error {
+	return &problem{status: http.StatusForbidden, title: "That invite code doesn't work", detail: "Check it for typos. Codes work once and run out, so you may need a new one from " + s.c.Contact.String() + "."}
+}
 
 // status is what's become of an invite. Call it in a turn.
 func (s *Service) status(v invite) string {
@@ -81,7 +83,7 @@ func (s *Service) checkInvite(hash string) error {
 			return nil
 		}
 	}
-	return badInvite
+	return s.badInvite()
 }
 
 // pass is the operator's browser once it's shown the admin token. It's sealed in

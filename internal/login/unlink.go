@@ -10,12 +10,10 @@ import (
 	"strings"
 
 	"github.com/castwright/questwright/account"
+	"github.com/castwright/questwright/internal/look"
 )
 
-var unlinkPage = template.Must(template.New("unlink").Funcs(template.FuncMap{"title": Title}).Parse(`<!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — unlink</title><style>` + Style + `</style>
-<h1>Unlink {{title .Platform}} <code>{{.ID}}</code>?</h1>
+var unlinkPage = look.Page("unlink", "unlink", `<h1>Unlink {{title .Platform}} <code>{{.ID}}</code>?</h1>
 {{if .Changed}}<div class="warn"><p><strong>Something changed since you last saw this,</strong> so nothing's unlinked yet. Have another look.</p></div>{{end}}
 <ul>
 {{if .Plan.Heroes}}<li>It goes back to its own heroes, and starts a new one anywhere else:
@@ -36,7 +34,7 @@ var unlinkPage = template.Must(template.New("unlink").Funcs(template.FuncMap{"ti
 <p><strong>This account's stream token stops working</strong> in {{range $i, $w := .}}{{if $i}}, {{end}}{{$w}}{{end}}. If you still stream there, make a new one at <a href="/studio">/studio</a> and put it in your overlay and tip tools.</p>
 </div>{{end}}
 <form method="post" action="/login/unlink"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Plan.Identity}}"><input type="hidden" name="seen" value="{{.Seen}}">
-<button name="confirm" value="1">Unlink it</button><a class="btn" href="/login">Never mind</a></form>`))
+<button name="confirm" value="1">Unlink it</button><a class="btn" href="/login">Never mind</a></form>`, template.FuncMap{"title": Title})
 
 // unlink takes an identity off the account, once they've seen what goes with it.
 func (s *Service) unlink(w http.ResponseWriter, r *http.Request) {

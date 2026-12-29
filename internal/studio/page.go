@@ -1,8 +1,6 @@
 package studio
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"html/template"
 	"net/http"
 	"slices"
@@ -10,31 +8,15 @@ import (
 	"time"
 
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/look"
 )
-
-const style = login.Style + `
-*{box-sizing:border-box}
-h2{margin-top:2.2rem}fieldset{border:0;padding:0;margin:.8rem 0}legend{padding:0}
-label{display:block;margin:.5rem 0}input[type=text],input[type=password],select{display:block;font:inherit;padding:.45rem;width:100%;margin-top:.2rem;border:1px solid #888;border-radius:6px;background:none;color:inherit}
-code{overflow-wrap:anywhere}.once{border:1px solid #888;border-radius:6px;padding:.6rem .8rem;margin:1rem 0}.once code{font-size:1.2em}
-details{margin:.6rem 0}summary{cursor:pointer;padding:.3rem 0}.ok{border-left:4px solid #393;padding:.4rem .9rem;margin:1.2rem 0}
-.dim{opacity:.75}li form{display:inline}`
-
-// styleHash is what the Content-Security-Policy knows the stylesheet by.
-var styleHash = func() string {
-	h := sha256.Sum256([]byte(style))
-	return "sha256-" + base64.StdEncoding.EncodeToString(h[:])
-}()
 
 // page is a whole page. title and body are both templates.
 func page(name, title, body string) *template.Template {
-	return template.Must(template.New(name).Funcs(template.FuncMap{
+	return look.Page(name, title, body, template.FuncMap{
 		"title": login.Title,
 		"day":   func(t time.Time) string { return t.UTC().Format("2 Jan 2006") },
-	}).Parse(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>questwright — ` + title + `</title><style>` + style + `</style>
-` + body))
+	})
 }
 
 // revokePages is where someone takes our access back on the platform itself.
@@ -61,7 +43,7 @@ func (s *Service) render(w http.ResponseWriter, status int, t *template.Template
 
 var onwardPage = page("onward", `connect`, `<h1>Over to {{title .Platform}}</h1>
 <p>Sign in there with the account you stream on, and allow what it asks. You'll come straight back here.</p>
-<p><a class="btn" href="{{.URL}}">Continue to {{title .Platform}}</a><a class="btn" href="/studio">Never mind</a></p>`)
+<p><a class="btn go" href="{{.URL}}">Continue to {{title .Platform}}</a><a class="btn" href="/studio">Never mind</a></p>`)
 
 var leftPage = page("left", `you've left`, `{{define "at"}}<ul>{{range .}}<li><a href="{{.URL}}" rel="noreferrer">Apps connected to your {{title .Type}} account</a></li>{{end}}</ul>{{end}}
 <h1>{{if .Gone}}{{range $i, $c := .Gone}}{{if $i}}, {{end}}{{.Title}}{{end}} {{if eq (len .Gone) 1}}is{{else}}are{{end}} out{{else}}That world is gone{{end}}</h1>
@@ -118,9 +100,10 @@ type platformView struct {
 type joinView struct {
 	CSRF, Platform, Button string
 	NeedsInvite            bool
-	Own                    bool   // it plays in their own world already
-	OwnWorld               string // the ID of the one they have
-	Room                   bool   // they have one, or could
+	Contact                look.Contact // who has the codes
+	Own                    bool         // it plays in their own world already
+	OwnWorld               string       // the ID of the one they have
+	Room                   bool         // they have one, or could
 	Shared                 string
 }
 
@@ -139,6 +122,7 @@ type toolsView struct {
 type homeView struct {
 	SignedIn  bool
 	Invite    bool // joining takes a code
+	Contact   look.Contact
 	Display   string
 	CSRF      string
 	Notice    string
@@ -160,13 +144,13 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 {{if .Room}}<label><input type="radio" name="world" value="own"{{if .Own}} checked{{end}}> {{if .OwnWorld}}Your own world, <code>{{.OwnWorld}}</code>.{{else}}A world of your own. Your viewers' heroes only live there.{{end}}</label>
 {{else}}<p class="dim">There's no room for more separate worlds right now.</p>{{end}}</fieldset>
 {{if .NeedsInvite}}<label>Invite code <input type="text" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
-<p class="dim">No code? Ask whoever runs this server for one.</p>{{end}}
-<button>{{.Button}}</button></form>{{end}}
+<p class="dim">No code? Ask {{template "who" .Contact}} for one.</p>{{end}}
+<button class="go">{{.Button}}</button></form>{{end}}
 {{if not .SignedIn}}<h1>Bring your stream</h1>
 <p>questwright is an idle RPG your viewers play from your chat. Connect your channel and it starts there. There's nothing to install.</p>
-{{if .Invite}}<p class="warn">It's invite only for now. If your channel isn't in yet, you'll need a code from whoever runs this server, so get that first.</p>{{end}}
+{{if .Invite}}<p class="warn">It's invite only for now. If your channel isn't in yet, you'll need a code from {{template "who" .Contact}}, so get that first.</p>{{end}}
 <p>Sign in with the account you stream on:</p>
-<p>{{range .Logins}}<a class="btn" href="/login/{{.}}?next=/studio">{{title .}}</a>{{end}}</p>
+<p>{{range .Logins}}<a class="btn go" href="/login/{{.}}?next=/studio">{{title .}}</a>{{end}}</p>
 {{else}}<h1>{{.Display}}'s studio</h1>
 {{with .Notice}}<p class="ok">{{.}}</p>{{end}}
 {{if not .Member}}<p>Connect a channel and the game starts in its chat. You'll allow it on the platform's own page.</p>{{end}}
@@ -204,7 +188,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		v.Invite = s.c.Enrollment == Invite
+		v.Invite, v.Contact = s.c.Enrollment == Invite, s.c.Contact
 		for _, p := range s.c.Platforms {
 			v.Logins = append(v.Logins, p.Type)
 		}
@@ -221,7 +205,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		Notice: notices[r.URL.Query().Get("done")], Member: h.member(),
 	}
 	join := joinView{
-		CSRF: sess.CSRF, NeedsInvite: s.c.Enrollment == Invite && !v.Member,
+		CSRF: sess.CSRF, NeedsInvite: s.c.Enrollment == Invite && !v.Member, Contact: s.c.Contact,
 		Room: len(h.worlds) > 0 || s.room() > 0, Shared: s.c.SharedWorld, OwnWorld: h.ownWorld(""),
 	}
 	for _, p := range s.c.Platforms {
@@ -278,14 +262,14 @@ func rank(p platformView) string {
 
 var invitesPage = page("invites", `invites`, `<h1>Invite codes</h1>
 {{if not .In}}<p>Each one lets a streamer connect their channel at <code>{{.URL}}</code>, once.</p>
-<form method="post" action="/studio/invites/enter"><label>Admin token <input type="password" name="admin" autocomplete="off" required></label><button>Continue</button></form>
+<form method="post" action="/studio/invites/enter"><label>Admin token <input type="password" name="admin" autocomplete="off" required></label><button class="go">Continue</button></form>
 {{else}}{{with .Code}}<div class="once"><code>{{.}}</code></div>
 <p><strong>Copy it now.</strong> It's stored hashed, so this is the one time you'll see it. Send it along with <code>{{$.URL}}</code>.</p>{{end}}
 <h2>New code</h2>
 <form method="post" action="/studio/invites"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Who's it for? <span class="dim">Only you see this.</span> <input type="text" name="note" maxlength="80" autocomplete="off"></label>
 <label>Works for <select name="days">{{range .Days}}<option value="{{.}}">{{.}} day{{if ne . 1}}s{{end}}</option>{{end}}</select></label>
-<button>Make a code</button></form>
+<button class="go">Make a code</button></form>
 <h2>Codes so far</h2>
 {{if .Rows}}<ul>{{range .Rows}}<li>{{if .Note}}{{.Note}}{{else}}<span class="dim">no note</span>{{end}} — {{.Status}}<br><span class="dim">made {{day .Made}}, {{if .Open}}runs{{else}}ran{{end}} out {{day .Expires}}</span>
 {{if .Open}}<form method="post" action="/studio/invites/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</li>{{end}}</ul>

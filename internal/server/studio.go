@@ -42,6 +42,7 @@ func (s *Server) setupStudio(ctx context.Context) error {
 	if err := s.ensureShared(ctx, nc.SharedWorld); err != nil {
 		return fmt.Errorf("network: shared_world %s: %w", nc.SharedWorld, err)
 	}
+	c.Contact = nc.Contact.look()
 	c.Enrollment, c.MaxWorlds = nc.Enrollment, *nc.MaxWorlds
 	s.studio, err = studio.New(ctx, c)
 	return err
