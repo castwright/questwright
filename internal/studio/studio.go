@@ -129,8 +129,9 @@ type Config struct {
 	Contact        look.Contact // who has the invite codes
 	Enrollment     string       // Invite or Open. With Off there's only Run to call
 	SharedWorld    string
-	MaxWorlds      int // how many worlds of their own streamers can have, between them
-	MaxChannels    int // how many channels each adapter plays in at most, the config's included
+	MaxWorlds      int               // how many worlds of their own streamers can have, between them
+	Alert          func(text string) // tells the operator something, and doesn't wait; nil if nobody's listening
+	MaxChannels    int               // how many channels each adapter plays in at most, the config's included
 	Platforms      []Platform
 	TrustForwarded bool
 	Log            *slog.Logger
@@ -656,8 +657,11 @@ func (s *Service) leave(w http.ResponseWriter, r *http.Request, sess login.Sessi
 			}
 			return notYours
 		}
-		grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, h.channels[i:i+1], false)
-		return err
+		if grants, err = s.takeOut(ctx, sess.Account, h.channels[i].World, h.channels[i:i+1], false); err != nil {
+			return err
+		}
+		s.tellLeft(h.channels[i : i+1])
+		return nil
 	})
 	if err != nil {
 		return err
@@ -699,8 +703,11 @@ func (s *Service) removeWorld(w http.ResponseWriter, r *http.Request, sess login
 			}
 			return nil
 		}
-		grants, err = s.takeOut(ctx, sess.Account, world.ID, world.Channels, true)
-		return err
+		if grants, err = s.takeOut(ctx, sess.Account, world.ID, world.Channels, true); err != nil {
+			return err
+		}
+		s.tellLeft(world.Channels)
+		return nil
 	})
 	if err != nil {
 		return err

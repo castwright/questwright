@@ -2421,3 +2421,62 @@ func TestStudioNamesTheContact(t *testing.T) {
 		t.Errorf("a wrong code = %s", text(p.body))
 	}
 }
+
+// The operator hears about everybody who's new or gone, and nothing else.
+func TestStudioTellsTheOperator(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	discord := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		var m struct{ Content string }
+		_ = json.NewDecoder(q.Body).Decode(&m)
+		mu.Lock()
+		got = append(got, m.Content)
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer discord.Close()
+	was := http.DefaultTransport
+	http.DefaultTransport = discord.Client().Transport
+	defer func() { http.DefaultTransport = was }()
+	t.Setenv("TEST_ALERTS", discord.URL+"/s3cret")
+	r := newStudio(t, func(c *Config) {
+		c.Network.Enrollment, c.Network.MaxChannels, c.Network.AlertsWebhookEnv = "open", 3, "TEST_ALERTS"
+	})
+	go r.alerts.Run(t.Context())
+
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	ann.mustConnect("twitch", "1 Ann", "shared", "").mustConnect("twitch", "1 Ann", "own", "") // she's not new any more
+	r.browser().signIn("twitch", "2 Bob").mustConnect("twitch", "2 Bob", "own", "")
+	r.browser().signIn("twitch", "3 Cat").connect("twitch", "3 Cat", "shared", "") // full
+	ann.post("/studio/leave", "platform", "twitch", "channel", "ann")
+
+	want := []string{
+		"**Ann** (Twitch, <https://www.twitch.tv/ann>) signed up. They're in the shared world. 2 of 3 Twitch places taken.",
+		"**Bob** (Twitch, <https://www.twitch.tv/bob>) signed up. They have a world of their own, bob. 3 of 3 Twitch places taken.",
+		"That was the last Twitch place. New streamers are told that sign-ups are full.",
+		"**Ann** (Twitch, <https://www.twitch.tv/ann>) left. 2 of 3 Twitch places taken.",
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		mu.Lock()
+		now := slices.Clone(got)
+		mu.Unlock()
+		if slices.Equal(now, want) {
+			return
+		}
+		if len(now) > len(want) || time.Now().After(deadline) {
+			t.Fatalf("told:\n%s\nwant:\n%s", strings.Join(now, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
+// No address yet, or a bad one: sign-ups work, and the log doesn't repeat it.
+func TestStudioWithoutAnAlertsAddress(t *testing.T) {
+	for _, address := range []string{"", "s3cret-not-an-address"} {
+		t.Setenv("TEST_ALERTS", address)
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment, c.Network.AlertsWebhookEnv = "open", "TEST_ALERTS" })
+		if r.alerts != nil {
+			t.Errorf("%q: alerts are on", address)
+		}
+		r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	}
+}
