@@ -457,16 +457,12 @@ func (r *connection) startChat(ctx context.Context) {
 	}
 	heard := newRecent(1024)
 	var pipe *conduit // nil when the session's subscriptions are its own
-	var at string     // the session's ID
+	var at string     // the session the conduit sends to
 	var cleanup sync.WaitGroup
-	onSession := func(id string) {
-		at = id
-		r.chat.Store(&route{api: r.botAPI, to: toSession(id)})
-	}
 	sess := &session{
 		url: r.a.cfg.EventSubURL, log: r.a.log.With("session", "chat"), seen: newRecent(1024),
 		subscribe: func(ctx context.Context, id string) error {
-			onSession(id)
+			to := &route{api: r.botAPI, to: toSession(id)}
 			if pipe != nil {
 				if err := pipe.attach(ctx, id); err != nil {
 					r.withoutConduit(ctx, err)
@@ -474,26 +470,24 @@ func (r *connection) startChat(ctx context.Context) {
 					cleanup.Go(func() { r.closeConduit(ctx, unused) }) // chat has 10 seconds to subscribe
 					pipe = nil
 				} else {
-					r.chat.Store(&route{api: pipe.api, to: toConduit(pipe.id), conduit: true})
+					at, to = id, &route{api: pipe.api, to: toConduit(pipe.id), conduit: true}
 				}
 			}
+			r.chat.Store(to)       // only now: whoever sees it subscribes with it
 			r.chatUp <- struct{}{} // room for one, and this is the only one
 			return nil
 		},
-		moved: func(id string) {
-			if pipe == nil {
-				onSession(id)
-				return
-			}
-			if id == at {
-				return
+		moving: func(ctx context.Context, id string) error {
+			if pipe == nil || id == at {
+				return nil
 			}
 			at = id
-			cleanup.Go(func() {
-				if err := pipe.follow(ctx, id); err != nil && ctx.Err() == nil {
-					r.fail(err)
-				}
-			})
+			return pipe.follow(ctx, id)
+		},
+		moved: func(id string) {
+			if pipe == nil {
+				r.chat.Store(&route{api: r.botAPI, to: toSession(id)})
+			}
 		},
 		revoked: func(typ, channel string) {
 			select {
@@ -514,13 +508,18 @@ func (r *connection) startChat(ctx context.Context) {
 	go func() {
 		defer close(done)
 		pipe = r.openConduit(ctx)
+		if pipe != nil {
+			tokens := pipe.tokens
+			cleanup.Go(func() { r.fail(r.a.revalidate(ctx, tokens)) })
+		}
 		err := sess.run(ctx)
+		if ctx.Err() == nil {
+			r.fail(err)
+		}
+		cancel()
 		cleanup.Wait()
 		if pipe != nil {
 			r.closeConduit(ctx, pipe)
-		}
-		if ctx.Err() == nil {
-			r.fail(err)
 		}
 	}()
 	r.stopChat = func() { cancel(); <-done }

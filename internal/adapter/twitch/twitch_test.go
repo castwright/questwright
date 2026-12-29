@@ -56,6 +56,8 @@ type fakeTwitch struct {
 	attached     []string          // "conduit session", every time a shard is attached
 	noConduits   bool              // the app has five already
 	noShards     bool              // shards are turned down
+	slowShards   time.Duration     // how long attaching one takes
+	busyShards   int               // attaching fails this many times
 }
 
 var identities = map[string]identity{
@@ -218,7 +220,16 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
+		slow := f.slowShards
+		f.mu.Unlock()
+		time.Sleep(slow)
+		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.busyShards > 0 {
+			f.busyShards--
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if _, ok := f.conduits[body.ConduitID]; !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return

@@ -39,8 +39,9 @@ type session struct {
 	url       string
 	log       *slog.Logger
 	subscribe func(ctx context.Context, sessionID string) error
-	moved     func(sessionID string)        // the session has a new ID; may be nil
-	revoked   func(typ, broadcaster string) // Twitch ended one of its subscriptions; may be nil
+	moving    func(ctx context.Context, sessionID string) error // the new connection is up and the old one still read; may be nil
+	moved     func(sessionID string)                            // the session has a new ID; may be nil
+	revoked   func(typ, broadcaster string)                     // Twitch ended one of its subscriptions; may be nil
 	notify    func(typ string, event json.RawMessage)
 	seen      *recent
 }
@@ -216,6 +217,13 @@ func (s *session) run(ctx context.Context) error {
 func (s *session) move(ctx context.Context, url string, gone <-chan struct{}, out chan<- dialed) {
 	for wait := moveRetry; ; wait = min(wait*2, maxMoveRetry) {
 		conn, silence, id, err := s.dial(ctx, url)
+		if err == nil && s.moving != nil {
+			if err := s.moving(ctx, id); err != nil {
+				_ = conn.Close()
+				out <- dialed{err: err}
+				return
+			}
+		}
 		if err == nil {
 			out <- dialed{link: newLink(conn, silence), id: id}
 			return

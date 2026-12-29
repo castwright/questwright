@@ -162,3 +162,57 @@ func TestLostConduitFailsRun(t *testing.T) {
 		t.Fatalf("Run returned %v; want it to fail for the conduit", err)
 	}
 }
+
+// A channel that turns up while the conduit is still being attached is read with the
+// app's token too.
+func TestJoiningWhileTheConduitAttaches(t *testing.T) {
+	f := newFakeTwitch(t)
+	f.slowShards = 150 * time.Millisecond
+	hub := connectedHub()
+	a := conduitAdapter(t, f)
+	run(t, a, hub)
+	waitFor(t, "the session", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.sessions) > 0
+	})
+	time.Sleep(50 * time.Millisecond)
+	hub.setChannels("streamer", "second")
+	a.Rebind("second")
+	waitFor(t, "both chats", func() bool { return strings.Count(f.subscriptions(), "channel.chat.message@") == 2 })
+	if strings.Contains(f.subscriptions(), "@bot-token") {
+		t.Errorf("read with the bot's token: %s", f.subscriptions())
+	}
+}
+
+// Until the conduit has followed a move, the old connection is still read.
+func TestNothingIsLostWhileTheConduitMoves(t *testing.T) {
+	f := newFakeTwitch(t)
+	hub := connectedHub()
+	run(t, conduitAdapter(t, f), hub)
+	pipe, old := f.piped("")
+	f.mu.Lock()
+	f.busyShards, f.slowShards = 1, 200*time.Millisecond // longer in all than the drain
+	conn := f.sessions[old]
+	f.mu.Unlock()
+	f.write(conn, map[string]any{
+		"metadata": map[string]string{"message_type": "session_reconnect", "message_id": "r1"},
+		"payload": map[string]any{"session": map[string]any{
+			"id": old, "reconnect_url": "ws" + strings.TrimPrefix(f.srv.URL, "http") + "/ws?from=" + old,
+		}},
+	})
+	time.Sleep(400 * time.Millisecond)
+	f.mu.Lock()
+	still := f.conduits[pipe]
+	f.mu.Unlock()
+	if still != old {
+		t.Fatal("the conduit moved already; this test needs it to be slow")
+	}
+	f.notify(old, "m1", "channel.chat.message", chatFrom("streamer", "in between"))
+	waitFor(t, "a line on the old connection", func() bool { l, _, _ := hub.snapshot(); return len(l) == 1 })
+	waitFor(t, "the conduit to move", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.conduits[pipe] != old
+	})
+}

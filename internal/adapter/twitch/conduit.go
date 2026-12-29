@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
 // Twitch lists a bot under Chat Bots only where its chat is read with the app's own
@@ -21,6 +23,7 @@ const (
 	// attachWithin leaves time to fall back to the bot's token: Twitch hangs up on a
 	// session that has nothing to do 10 seconds in.
 	attachWithin = 5 * time.Second
+	createWithin = 5 * time.Second
 	deleteWithin = 5 * time.Second
 	attachTries  = 4
 )
@@ -40,8 +43,9 @@ func toConduit(id string) transport { return transport{"method": "conduit", "con
 
 // conduit is one of the app's, with a single shard.
 type conduit struct {
-	api *helix
-	id  string
+	api    *helix
+	tokens oauth2.TokenSource
+	id     string
 }
 
 // openConduit makes a conduit for the chat session. nil means doing without: being
@@ -50,16 +54,19 @@ func (r *connection) openConduit(ctx context.Context) *conduit {
 	if !r.a.cfg.Conduit {
 		return nil
 	}
-	api, _ := r.appAPI(ctx)
+	api, ts := r.appAPI(ctx)
 	if api == nil {
 		return nil // appAPI has said why
 	}
-	id, err := api.createConduit(ctx)
+	// Seen through even if ctx ends meanwhile: one we never got the ID of can't be deleted.
+	create, cancel := context.WithTimeout(context.WithoutCancel(ctx), createWithin)
+	defer cancel()
+	id, err := api.createConduit(create)
 	if err != nil {
 		r.withoutConduit(ctx, err)
 		return nil
 	}
-	return &conduit{api: api, id: id}
+	return &conduit{api: api, tokens: ts, id: id}
 }
 
 func (r *connection) withoutConduit(ctx context.Context, err error) {
@@ -75,7 +82,8 @@ func (c *conduit) attach(ctx context.Context, session string) error {
 	return c.api.attachShard(ctx, c.id, session)
 }
 
-// follow is attach for a session Twitch has moved. It's worth more than one try.
+// follow is attach for a session Twitch is moving. It's worth more than one try, and
+// the old connection is read until it's done.
 func (c *conduit) follow(ctx context.Context, session string) error {
 	wait := subscribeRetry
 	for try := 1; ; try++ {
