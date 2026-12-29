@@ -15,6 +15,13 @@ const STEP = [0, 1, 0, 2]; // the walk cycle, as sprite frames
 const SHADOW = '#0c161455';
 const STALE = 20; // seconds after which a fight is old news
 const ROW = 3; // tiles from land: any further out and heroes take a boat
+// What a world event does to the light, and to the air: how many bits drift by, how
+// fast they cross the view each way, in views a second, and their colors.
+const OMENS = {
+  bloodmoon: { light: '#c8706c', bits: 26, dx: 0.012, dy: -0.05, colors: ['#ff6a50', '#c8303c', '#ffa070'] },
+  harvest: { light: '#ffe2a0', bits: 30, dx: 0.05, dy: 0.045, colors: ['#e8a030', '#c85c28', '#ffd860'] },
+  tempest: { light: '#b0a0ec', bits: 14, dx: -0.22, dy: 0.16, colors: ['#e4d8ff', '#a890ff', '#ffffff'] },
+};
 const FLAT = new Set(['prop/flower', 'prop/reeds']); // too low to throw a shadow
 
 export class TopDown {
@@ -196,9 +203,9 @@ export class TopDown {
     this.h = this.art.height = Math.max(1, Math.ceil(ch / this.scale));
   }
 
-  set({ weather, winter = false, lead, party }) {
+  set({ weather, winter = false, omen, lead, party }) {
     this.land.freeze(winter);
-    this.state = { weather, lead, party };
+    this.state = { weather, omen: OMENS[omen] && omen, lead, party };
     const here = new Set();
     for (const p of lead ? [...party, lead] : party) {
       if (!p.x || !p.y) continue; // not on the map until their first tick
@@ -306,6 +313,7 @@ export class TopDown {
       if (x > -60 && x < w + 60 && y > 0 && y < h + 20) this.label(o.name, x, y, '#ffe890', 140, 15);
     }
     this.sky(this.state.weather);
+    this.omen(this.state.omen);
     for (const f of this.floats) this.label(f.text, w / 2, h / 2 - 44 - f.age * 6, '#ffe28a', 160, 20);
   }
 
@@ -490,6 +498,25 @@ export class TopDown {
       const px = Math.round((x < 0 ? x + 1 : x) * w), py = Math.round(y * h);
       if (big) { g.fillStyle = '#7f9ac4'; g.fillRect(px, py + 1, 2, 2); g.fillStyle = '#ffffff'; }
       g.fillRect(px, py, big ? 2 : 1, big ? 2 : snow ? 1 : 4);
+    }
+  }
+
+  // omen turns the light for a world event, with embers, leaves or falling stars in it.
+  omen(kind) {
+    const { g, w, h, t } = this, o = OMENS[kind];
+    if (!o) return;
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = o.light;
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
+    const wrap = (n) => ((n % 1) + 1) % 1;
+    for (let i = 0; i < o.bits; i++) {
+      const pace = 0.7 + hash(i, 3, 101) * 0.6, sway = kind === 'tempest' ? 0 : Math.sin(t * 1.3 + i) * 0.012;
+      const x = Math.round(wrap(hash(i, 1, 101) + t * o.dx * pace + sway) * (w + 40)) - 20, y = Math.round(wrap(hash(i, 2, 101) + t * o.dy * pace) * (h + 40)) - 20;
+      g.fillStyle = o.colors[i % o.colors.length];
+      if (kind === 'harvest') { const flat = Math.sin(t * 2 + i * 2) > 0; g.fillRect(x, y, flat ? 4 : 2, flat ? 2 : 3); g.fillRect(x + 1, y - 1, 2, 1); }
+      else if (kind === 'tempest') { g.fillRect(x - 1, y - 1, 3, 3); for (let n = 1; n < 6; n++) { g.globalAlpha = 0.7 - n * 0.12; g.fillRect(x + n * 3, y - n * 2, 3, 1); } g.globalAlpha = 1; }
+      else g.fillRect(x, y, i % 3 ? 1 : 2, i % 3 ? 2 : 2);
     }
   }
 

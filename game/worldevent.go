@@ -38,6 +38,7 @@ var worldEventKinds = []worldEvent{
 
 // WorldEventView is a read-only view of an active world event.
 type WorldEventView struct {
+	Kind string `json:"kind"` // "bloodmoon", "harvest" or "tempest"
 	Name string `json:"name"`
 	Desc string `json:"desc"`
 	Left int64  `json:"left"` // seconds remaining
@@ -57,7 +58,7 @@ func ReadWorldEvent(ctx context.Context, store store.Store, now int64) (*WorldEv
 	if left < 0 {
 		left = 0
 	}
-	return &WorldEventView{Name: e.Name, Desc: e.Desc, Left: left}, nil
+	return &WorldEventView{Kind: e.Kind, Name: e.Name, Desc: e.Desc, Left: left}, nil
 }
 
 func (m *Manager) loadWorldEvent(ctx context.Context) error {

@@ -387,6 +387,7 @@ func TestBrowser(t *testing.T) {
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
 		{"towns have scenes", "Bob", browserScenes},
+		{"world events show on the map", "", browserOmens},
 		{"duels are acted out", "Bob", browserDuel},
 		{"a delve stays underground", "Bob", browserDelve},
 		{"captions fit a phone", "Bob", browserCaptions},
@@ -903,6 +904,42 @@ func browserSnow(_ *testing.T, _ *playWorld, b *tab) {
 	if got := b.must(`window.snowed`); got != "false,true true,false false,true" {
 		b.t.Errorf("snow, flowers before, during and after: %v", got)
 	}
+}
+
+// While a world event is on, the light on the map says so. The page reads which one
+// from the snapshot, and it's gone when the event is.
+func browserOmens(t *testing.T, pw *playWorld, b *tab) {
+	event := func(kind string) {
+		t.Helper()
+		blob := ""
+		if kind != "" {
+			blob = fmt.Sprintf(`{"kind":%q,"name":"a Test","desc":"things happen","deadline":%d}`, kind, time.Now().Add(time.Hour).Unix())
+		}
+		if err := pw.srv.World("default").Store.SetStr(t.Context(), "rpg:wevent", blob); err != nil {
+			t.Fatal(err)
+		}
+		b.load("")
+		b.scenery()
+	}
+	// Averaged over the whole view, so where the camera is doesn't matter much.
+	const light = `(() => {
+		const c = document.getElementById('scene'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, sum = [0, 0, 0];
+		for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k];
+		return sum.map((n) => n / (d.length / 4));
+	})()`
+	b.scenery()
+	b.must(`sessionStorage.plain = JSON.stringify(` + light + `), ''`)
+	for kind, tint := range map[string]string{
+		"bloodmoon": "now[1] < plain[1] * 0.6 && now[2] < plain[2] * 0.6 && now[0] > plain[0] * 0.7",
+		"harvest":   "now[2] < plain[2] * 0.85 && now[0] > plain[0] * 0.9",
+		"tempest":   "now[1] < plain[1] * 0.8 && now[2] > plain[2] * 0.8",
+	} {
+		event(kind)
+		b.until("the light of "+kind, `(() => { const plain = JSON.parse(sessionStorage.plain), now = `+light+`; return `+tint+`; })()`)
+	}
+	event("some later one")
+	b.until("a plain map for one we don't know", `(() => { const plain = JSON.parse(sessionStorage.plain), now = `+light+`; return now.every((n, i) => Math.abs(n - plain[i]) < 6); })()`)
+	event("")
 }
 
 // There's something to see on open water, it's the same for everyone, and a hero

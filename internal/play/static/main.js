@@ -114,7 +114,7 @@ function drawScene() {
   const known = Object.fromEntries(state.boards.map((b) => [b.key, b]));
   const party = online.map((o) => ({ ...o, class: o.class || known[o.key]?.class }));
   const biome = h?.dungeon ? 'dungeon' : h?.biome || 'plains';
-  scene?.set({ weather: w.weather?.find((s) => s.biome === biome)?.kind || 'clear', winter: w.season?.kind === 'midwinter', lead: h, party });
+  scene?.set({ weather: w.weather?.find((s) => s.biome === biome)?.kind || 'clear', winter: w.season?.kind === 'midwinter', omen: w.event?.kind, lead: h, party });
   drawLabel();
   $('where').textContent = !h ? '' : h.dungeon ? `In ${h.dungeon}` : h.location[0].toUpperCase() + h.location.slice(1);
   panels.boss($('boss'), w.boss);
