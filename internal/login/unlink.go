@@ -13,7 +13,7 @@ import (
 	"github.com/castwright/questwright/internal/look"
 )
 
-var unlinkPage = look.Page("unlink", "unlink", `<h1>Unlink {{title .Platform}} <code>{{.ID}}</code>?</h1>
+var unlinkPage = look.Page("unlink", "unlink", `<h1>Unlink {{.Name}}?</h1>
 {{if .Changed}}<div class="warn"><p><strong>Something changed since you last saw this,</strong> so nothing's unlinked yet. Have another look.</p></div>{{end}}
 <ul>
 {{if .Plan.Heroes}}<li>It goes back to its own heroes, and starts a new one anywhere else:
@@ -43,7 +43,7 @@ func (s *Service) unlink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), r.PostFormValue("id")
-	platform, name, _ := strings.Cut(id, "|")
+	platform, _, _ := strings.Cut(id, "|")
 	plan, err := s.accts.PlanLeave(ctx, sess.Account, sess.ident, id)
 	if err != nil {
 		s.cantUnlink(w, err)
@@ -53,6 +53,7 @@ func (s *Service) unlink(w http.ResponseWriter, r *http.Request) {
 	if s.runs != nil {
 		runs = s.runs(ctx, sess.Account, id)
 	}
+	called := s.called(ctx, id)
 	seen := digest(plan, runs)
 	confirmed := r.PostFormValue("confirm") != ""
 	if confirmed && r.PostFormValue("seen") == seen {
@@ -60,18 +61,18 @@ func (s *Service) unlink(w http.ResponseWriter, r *http.Request) {
 			s.cantUnlink(w, err)
 			return
 		}
-		s.message(w, http.StatusOK, "Unlinked", Title(platform)+" "+name+" is on its own now.")
+		s.message(w, http.StatusOK, "Unlinked", called+" is on its own now.")
 		return
 	}
 	v := struct {
 		Plan               account.LeavePlan
-		Platform, ID, CSRF string
+		Name, CSRF         string
 		SignsIn, Here, Old bool
 		Runs               Runs
 		Seen               string // what this page says, so a confirm can't be for anything else
 		Changed            bool
 	}{
-		Plan: plan, Platform: platform, ID: name, CSRF: sess.CSRF, Runs: runs, Seen: seen, Changed: confirmed,
+		Plan: plan, Name: called, CSRF: sess.CSRF, Runs: runs, Seen: seen, Changed: confirmed,
 		SignsIn: account.IsPlatform(platform), Here: sess.ident == id, Old: sess.ident == "",
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

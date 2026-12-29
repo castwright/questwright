@@ -14,7 +14,7 @@ var passwordPage = look.Page("password", "remove the password", `<h1>Remove the 
 <ul>
 <li><code>!link {{.Plan.Account}} &lt;password&gt;</code> stops working for everyone, you included. You can't set another one.</li>
 <li>Nobody's unlinked. These stay on the account, so if there's one you don't want, unlink it too:
-<ul>{{range .Stays}}<li><code>{{.ID}}</code>{{if not .SignsIn}} — can't sign in on the web{{end}}</li>{{end}}</ul></li>
+<ul>{{range .Stays}}<li><span title="{{.ID}}">{{.Name}}</span>{{if not .SignsIn}} — can't sign in on the web{{end}}</li>{{end}}</ul></li>
 {{if .Stuck}}<li>The ones that can't sign in on the web keep playing. If one's ever unlinked, it takes a link code from somebody signed in to get it back.</li>{{end}}
 </ul>
 <form method="post" action="/login/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}">
@@ -22,6 +22,7 @@ var passwordPage = look.Page("password", "remove the password", `<h1>Remove the 
 
 type stays struct {
 	ID      string
+	Name    string
 	SignsIn bool
 }
 
@@ -64,7 +65,7 @@ func (s *Service) removePassword(w http.ResponseWriter, r *http.Request) {
 	}{Plan: plan, CSRF: sess.CSRF, Seen: seen, Changed: confirmed}
 	for _, id := range plan.Identities {
 		platform, _, _ := strings.Cut(id, "|")
-		on := stays{ID: id, SignsIn: s.signsIn(platform)}
+		on := stays{ID: id, Name: s.called(ctx, id), SignsIn: s.signsIn(platform)}
 		v.Stays = append(v.Stays, on)
 		v.Stuck = v.Stuck || !on.SignsIn
 	}
