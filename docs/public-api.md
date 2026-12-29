@@ -188,7 +188,7 @@ since two heroes can share one.
 
 ### `GET /api/v1/worlds/{id}/feed`
 
-What's been happening, newest first. The game keeps the last 150 lines. A
+What's been happening, newest first. The game keeps the last 600 lines. A
 [list](#lists).
 
 ```json
