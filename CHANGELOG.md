@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.55.0](https://github.com/castwright/questwright/compare/v0.54.3...v0.55.0) (2026-12-29)
+
+
+### Features
+
+* **play:** show your own hero's news and everyone's business in the feed ([ade6b2b](https://github.com/castwright/questwright/commit/ade6b2be210da56fda38340288430ea09d4ec658))
+* **play:** show your own hero's news and everyone's business in the feed ([fb416b9](https://github.com/castwright/questwright/commit/fb416b9f39033f5dc047641522136ab07c794d06))
+
+
+### Bug Fixes
+
+* **play:** keep lines from the same second in order after a refresh ([5186560](https://github.com/castwright/questwright/commit/518656000f32f8e90ce19a6425b85b46e7416583))
+
 ## [0.54.3](https://github.com/castwright/questwright/compare/v0.54.2...v0.54.3) (2026-12-29)
 
 
