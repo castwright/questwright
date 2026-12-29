@@ -1207,10 +1207,6 @@ func TestStudioInvitesPageIsTheOperators(t *testing.T) {
 	if last.code != http.StatusTooManyRequests {
 		t.Errorf("a dozen codes = %d", last.code)
 	}
-	open := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
-	if p := open.browser().get("/studio/invites"); p.code != http.StatusNotFound {
-		t.Errorf("invites with open enrollment = %d", p.code)
-	}
 }
 
 // Two streamers back from the platform with one code at the same moment.
@@ -1250,7 +1246,13 @@ func TestStudioFailuresLeaveNothingHalfDone(t *testing.T) {
 		do    func(ann *browser, code string) reply
 	}{
 		"join shared": {do: func(ann *browser, code string) reply { return ann.connect("twitch", "1 Ann", "shared", code) }},
-		"join own":    {do: func(ann *browser, code string) reply { return ann.connect("twitch", "1 Ann", "own", code) }},
+		"taken out by the operator": {
+			setup: func(r *studioRig, ann *browser) { ann.mustConnect("twitch", "1 Ann", "own", r.invite()) },
+			do: func(ann *browser, _ string) reply {
+				return ann.operator().post("/studio/invites/remove", "adapter", "tw", "channel", "ann", "id", "1")
+			},
+		},
+		"join own": {do: func(ann *browser, code string) reply { return ann.connect("twitch", "1 Ann", "own", code) }},
 		"switch to own": {
 			setup: func(r *studioRig, ann *browser) { ann.mustConnect("twitch", "1 Ann", "shared", r.invite()) },
 			do:    func(ann *browser, _ string) reply { return ann.connect("twitch", "1 Ann", "own", "") },
@@ -2241,4 +2243,66 @@ func TestStudioRemovingAWorldAgain(t *testing.T) {
 	if p := remove(ann); p.code != http.StatusOK || strings.Contains(p.body, "is out") || r.worldOf("tw", "ann") != "everyone" {
 		t.Errorf("once she's in the shared world = %d %s", p.code, text(p.body))
 	}
+}
+
+// The operator takes Ann out: everything she has here, and nobody else's.
+func TestStudioOperatorTakesAStreamerOut(t *testing.T) {
+	r := newStudio(t)
+	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "own", r.invite())
+	ann.signIn("youtube", "UCannieannieannieanniean AnnTube").mustConnect("youtube", "UCannieannieannieanniean AnnTube", "shared", "")
+	bob := r.browser().signIn("twitch", "2 Bob").mustConnect("twitch", "2 Bob", "shared", r.invite())
+	op := r.operator()
+	list := text(op.get("/studio/invites").body)
+	if strings.Count(list, "Take Ann out")+strings.Count(list, "Take AnnTube out") != 1 || !strings.Contains(list, "Take Bob out") || strings.Contains(list, "somestreamer") {
+		t.Errorf("want one entry each for Ann and Bob, and none for the config's channels: %s", list)
+	}
+
+	anns := []string{"adapter", "tw", "channel", "ann", "id", "1"}
+	if p := bob.post("/studio/invites/remove", anns...); p.code != http.StatusForbidden || r.worldOf("tw", "ann") != "ann" {
+		t.Fatalf("a streamer took another one out: %d", p.code)
+	}
+	if p := op.post("/studio/invites/remove", append(anns, "csrf", "")...); p.code != http.StatusForbidden || r.worldOf("tw", "ann") != "ann" {
+		t.Fatalf("without a CSRF token = %d", p.code)
+	}
+	if p := op.post("/studio/invites/remove", "adapter", "tw", "channel", "ann", "id", "9"); p.code != http.StatusNotFound || r.worldOf("tw", "ann") != "ann" {
+		t.Fatalf("whoever had the name before = %d", p.code)
+	}
+
+	p := op.post("/studio/invites/remove", anns...)
+	if p.code != http.StatusOK || !strings.Contains(text(p.body), "Ann is out") || !strings.Contains(p.body, "new code") {
+		t.Errorf("taking her out = %d %s", p.code, text(p.body))
+	}
+	if r.worldOf("tw", "ann") != "" || r.worldOf("yt", "UCannieannieannieanniean") != "" || r.World("ann") != nil {
+		t.Error("Ann still has something here")
+	}
+	if r.worldOf("tw", "bob") != "everyone" {
+		t.Error("Bob went too")
+	}
+	if got := r.at.revocations(); !slices.Contains(got, "twitch 1") || !slices.Contains(got, "youtube UCannieannieannieanniean") {
+		t.Errorf("revoked %v", got)
+	}
+	r.consistent("taken out")
+	if p := op.post("/studio/invites/remove", anns...); p.code != http.StatusNotFound {
+		t.Errorf("again = %d", p.code)
+	}
+	if p := ann.connect("twitch", "1 Ann", "shared", ""); p.code != http.StatusForbidden || r.worldOf("tw", "ann") != "" {
+		t.Errorf("back in without a code = %d", p.code)
+	}
+}
+
+// Anyone can join with open enrollment, so that's where it's needed most.
+func TestStudioOperatorWithOpenEnrollment(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
+	op := r.operator()
+	if body := op.get("/studio/invites").body; strings.Contains(body, "Make a code") || !strings.Contains(body, "Take Ann out") {
+		t.Errorf("the page = %s", text(body))
+	}
+	if p := op.post("/studio/invites"); p.code != http.StatusNotFound && p.code != http.StatusMethodNotAllowed {
+		t.Errorf("made a code nobody needs: %d", p.code)
+	}
+	if p := op.post("/studio/invites/remove", "adapter", "tw", "channel", "ann", "id", "1"); p.code != http.StatusOK || !strings.Contains(p.body, "nothing stops them") {
+		t.Errorf("taking her out = %d %s", p.code, text(p.body))
+	}
+	r.consistent("taken out")
 }

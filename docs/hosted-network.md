@@ -54,9 +54,17 @@ With `enrollment: invite`, a streamer needs a code from you. Make them at
 - **It's per streamer, not per channel.** Someone who's already in can add their
   YouTube without asking you again. Someone who's left needs a new code.
 
-`open` lets in anyone with a channel. There's no approval step, and no page for
-taking a streamer out yourself yet, so think twice before putting that on the
-internet.
+`open` lets in anyone with a channel. There's no approval step, and someone you
+[take out](#taking-a-streamer-out) can walk straight back in, so think twice before
+putting that on the internet.
+
+### Taking a streamer out
+
+`/studio/invites` also lists who's in, with a **Take out** for each of them. It works
+with `open` too, just without the codes. It's what **Take it out** does on their own
+page, for every channel they have here: the game leaves their chats, the access they
+gave is deleted and cancelled with the platform, and a world of their own goes with
+its last channel. Heroes stay. With `invite` on, they need a new code to come back.
 
 ### Limits
 
