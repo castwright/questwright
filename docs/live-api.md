@@ -18,7 +18,7 @@ means it's no good, 503 that the server can't tell yet.
 
 | Route | What |
 |---|---|
-| `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet). 401 signed out, 503 if the server can't tell just then. |
+| `GET /api/me` | Your account and your hero in this world, stash included (`hero: null` if you haven't played here yet), and `feed`: the last 30 lines that are your hero's news or everyone's. 401 signed out, 503 if the server can't tell just then. |
 | `GET /api/hero/<key>` | One hero's sheet, by the `key` the other routes give. 404 if there's no such hero. |
 | `GET /api/boards` | The top 25 heroes by level. |
 | `GET /api/help` | The command reference `!rpg help` lists, in groups, plus classes, races, alignments, companions and item affixes. `admin` is the admin commands, left out in a world with no admins. |
@@ -39,7 +39,7 @@ show on your own hero.
 
 | Event | Who gets it | Data |
 |---|---|---|
-| `feed` | everyone | `{ts, text}` — a feed line. Heroes go by their `name`. Some never reach chat, depending on the world's [`announce`](idlerpg.md#running-questwright) |
+| `feed` | everyone | `{ts, text, who}` — a feed line. Heroes go by their `name`. `who` is the `key` of each hero it's about, left out when it's everyone's business: a world boss, a quest, a raid, a sub. Some never reach chat, depending on the world's [`announce`](idlerpg.md#running-questwright) |
 | `level` | everyone | `{key, name, level}` — the boards moved: a hero levelled up, or left the boards (refetch `/api/boards`) |
 | `online` | everyone | `{key, name, online, class, race, pet, level, x, y}`, plus `look` and `mount` if they have them — a hero came online, went offline or changed their look |
 | `moves` | everyone | `{secs, heroes: [{key, x, y}]}` — where everyone online is after a tick, 200 at most, and how long until the next one. It isn't kept for resume |

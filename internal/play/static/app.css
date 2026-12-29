@@ -89,6 +89,10 @@ select { font: inherit; font-size: .92rem; color: var(--text); background: var(-
 .tabs { display: flex; gap: .3rem; margin: -.2rem 0 .8rem; border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; border-radius: 0; border-bottom: 3px solid transparent; color: var(--dim); padding-inline: .7rem; }
 .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--ember); }
+.whose { display: flex; gap: .3rem; margin-bottom: .5rem; }
+.whose[hidden] { display: none; }
+.whose button { min-height: 0; padding: .15rem .7rem; font-size: .85rem; color: var(--dim); }
+.whose button[aria-pressed=true] { color: var(--text); border-color: var(--ember); }
 .feed { max-height: 30rem; overflow-y: auto; padding-right: .7rem; }
 .feed li { padding: .4rem 0; border-top: 1px solid var(--line); font-size: .92rem; overflow-wrap: anywhere; }
 .feed li:first-child { border-top: 0; }

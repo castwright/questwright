@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 
@@ -504,19 +505,17 @@ func ReadHall(ctx context.Context, store store.Store, n int) ([]HallBoard, error
 	return out, nil
 }
 
-// ReadCharFeed returns up to n recent feed events that mention a character by its
-// display name — that hero's own slice of the realm's activity, newest first.
-func ReadCharFeed(ctx context.Context, store store.Store, name string, n int) ([]FeedEvent, error) {
+// ReadHeroFeed returns up to n recent feed events that matter to the hero with this
+// HeroID, newest first: their own news, and everyone's.
+func ReadHeroFeed(ctx context.Context, store store.Store, id string, n int) ([]FeedEvent, error) {
 	all, err := ReadFeed(ctx, store, feedCap)
 	if err != nil {
 		return nil, err
 	}
-	needle := strings.ToLower(name)
 	out := make([]FeedEvent, 0, n)
 	for _, e := range all {
-		if strings.Contains(strings.ToLower(e.Text), needle) {
-			out = append(out, e)
-			if len(out) >= n {
+		if len(e.Who) == 0 || slices.Contains(e.Who, id) {
+			if out = append(out, e); len(out) == n {
 				break
 			}
 		}

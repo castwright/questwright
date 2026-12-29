@@ -402,6 +402,7 @@ func TestBrowser(t *testing.T) {
 		{"leaving and coming back works", "Bob", browserComesBack},
 		{"a slow snapshot undoes nothing", "Bob", browserSlowSnapshot},
 		{"old news goes under new", "Bob", browserOldNews},
+		{"your feed is yours in a crowd", "Bob", browserYourFeed},
 		{"a second try clears the notice", "Bob", browserSecondTry},
 		{"the raid button goes with the boss", "Bob", browserBossGone},
 		{"the clock starts again after a break", "Bob", browserClockAfterBreak},
@@ -1765,6 +1766,46 @@ func browserOldNews(t *testing.T, _ *playWorld, b *tab) {
 	b.sees("feed", "middle")
 	if s := b.must(`document.getElementById('feed').innerText.match(/newest|middle|oldest/g).join()`); s != "newest,middle,oldest" {
 		t.Errorf("the feed goes %s", s)
+	}
+}
+
+// With a crowd online, the feed has your own hero's news and everyone's business.
+// Others' is a press away, and a refresh or a reload loses none of yours.
+func browserYourFeed(t *testing.T, pw *playWorld, b *tab) {
+	pw.live(true)
+	b.until("no choice without a hero", `document.getElementById('whose').hidden`)
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.scenery()
+	ctx, st := t.Context(), pw.srv.World("default").Store
+	bob := game.HeroID(ctx, st, twitchBob)
+	push := func(text string, who ...string) {
+		t.Helper()
+		blob, _ := json.Marshal(game.FeedEvent{Ts: time.Now().Unix(), Text: text, Who: who})
+		if err := st.ListPush(ctx, "rpg:feed", string(blob), 600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	push("Bob did a thing", bob)
+	push("a comet for everyone")
+	for i := range 40 { // more than a refresh goes back
+		push(fmt.Sprintf("someone else's news %d", i), "somebody")
+	}
+	b.load("")
+	b.sees("feed", "Bob did a thing")
+	b.sees("feed", "a comet for everyone")
+	b.scenery()
+	b.realmTab("map") // fetches the world again
+	b.realmTab("feed")
+	if s := b.must(visibleText("feed")); strings.Contains(s, "someone else") || !strings.Contains(s, "Bob did a thing") {
+		t.Errorf("your feed: %q", s)
+	}
+	b.click("whose", "Everyone")
+	b.sees("feed", "someone else's news 39")
+	b.click("whose", "Yours")
+	b.until("only yours", `!document.getElementById('feed').innerText.includes('someone else')`)
+	if s := b.must(`document.getElementById('feed-yours').getAttribute('aria-pressed')`); s != "true" {
+		t.Errorf("Yours is pressed: %s", s)
 	}
 }
 

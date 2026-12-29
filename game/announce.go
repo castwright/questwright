@@ -61,7 +61,8 @@ func (m *Manager) big(network, channel, format string, args ...any) {
 	if m.announce != AnnounceNone {
 		m.out.Say(network, channel, fmt.Sprintf(format, args...))
 	}
-	m.recordPublic(format, args...)
+	text, _ := m.inPublic(format, args)
+	m.record(text) // everyone's business, whoever's in it
 }
 
 // answer is a highlight somebody's command caused, so chat always hears it. It
@@ -80,13 +81,21 @@ func (m *Manager) aside(network, channel, format string, args ...any) {
 	m.recordPublic(format, args...)
 }
 
-// recordPublic adds a line to the feed, with heroes under their public names.
+// recordPublic adds a line to the feed, with heroes under their public names. It's
+// those heroes' own news, or everyone's if there are none in it.
 func (m *Manager) recordPublic(format string, args ...any) {
+	text, about := m.inPublic(format, args)
+	m.record(text, about...)
+}
+
+// inPublic is a line as anyone can read it, and the heroes in it.
+func (m *Manager) inPublic(format string, args []any) (text string, about []player) {
 	public := slices.Clone(args)
 	for i, a := range public {
 		if p, ok := a.(player); ok {
 			public[i] = m.publicName(p)
+			about = append(about, p)
 		}
 	}
-	m.record(fmt.Sprintf(format, public...))
+	return fmt.Sprintf(format, public...), about
 }
