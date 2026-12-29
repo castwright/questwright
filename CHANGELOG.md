@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.57.0](https://github.com/castwright/questwright/compare/v0.56.0...v0.57.0) (2026-12-29)
+
+
+### Features
+
+* **server:** a front page at /, and a way back from a 404 ([5e6bb64](https://github.com/castwright/questwright/commit/5e6bb64699649487fac5a50672a211c23488dbec))
+* **server:** a front page at /, and a way back from a 404 ([e9b17ea](https://github.com/castwright/questwright/commit/e9b17ea690888be3ba7fec7994e99904b30459cb))
+
 ## [0.56.0](https://github.com/castwright/questwright/compare/v0.55.0...v0.56.0) (2026-12-29)
 
 
