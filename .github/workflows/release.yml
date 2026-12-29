@@ -172,20 +172,15 @@ jobs:
   # it without building anything again.
   announce:
     needs: [publish, image]
-    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.publish.result == 'success' || !inputs.upload) }}
+    if: inputs.upload && inputs.announce
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
     steps:
       - uses: actions/checkout@v7
       - name: Announce the release
-        if: inputs.upload && inputs.announce
         env:
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: scripts/announce-discord.sh post "$TAG"
-      - name: Check the webhook without posting
-        if: ${{ !inputs.upload }}
-        run: scripts/announce-discord.sh check

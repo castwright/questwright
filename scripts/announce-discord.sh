@@ -70,7 +70,7 @@ jq -r .body "$work/release.json" | tr -d '\r' |
   -e 's/^\* (\*\*[^*]+:\*\* )?/• /' \
   -e 's/,? closes .*$//' \
   -e 's/ \(\[[^]]*\]\([^)]*\)\)//g' |
-  awk '{ size += length($0) + 1; if (size > 1500) { print "…"; exit } print }' > "$work/notes"
+  awk '{ size += length($0) + 1; if (size > 1500) { if (!cut) print "…"; cut = 1; next } print }' > "$work/notes"
 if [ ! -s "$work/notes" ]; then
   echo "::notice::$tag has no new features, so it isn't announced."
   exit 0
