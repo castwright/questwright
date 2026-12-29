@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.65.0](https://github.com/castwright/questwright/compare/v0.64.0...v0.65.0) (2026-12-29)
+
+
+### Features
+
+* **studio:** tell the operator on Discord when a streamer signs up ([d6a9cd0](https://github.com/castwright/questwright/commit/d6a9cd0e68387a1098cf7ce7c5506b45f2ed1aec))
+
 ## [0.64.0](https://github.com/castwright/questwright/compare/v0.63.1...v0.64.0) (2026-12-29)
 
 
