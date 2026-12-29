@@ -32,6 +32,7 @@ type state struct {
 	Invites []invite `json:"invites,omitempty"`
 	Open    []op     `json:"open,omitempty"` // changes that aren't finished
 	Owed    []owed   `json:"owed,omitempty"` // grants the platforms still have to cancel
+	Barred  []barred `json:"barred,omitempty"`
 }
 
 const (
@@ -91,7 +92,7 @@ func (s *Service) save(ctx context.Context, next state) error {
 }
 
 func (st state) clone() state {
-	st.Invites, st.Open, st.Owed = slices.Clone(st.Invites), slices.Clone(st.Open), slices.Clone(st.Owed)
+	st.Invites, st.Open, st.Owed, st.Barred = slices.Clone(st.Invites), slices.Clone(st.Open), slices.Clone(st.Owed), slices.Clone(st.Barred)
 	return st
 }
 
@@ -267,6 +268,9 @@ func (s *Service) enroll(ctx context.Context, sess login.Session, why purpose, c
 		if err != nil {
 			return err
 		}
+		if s.isBarred(append(h.idents, c.ident())) {
+			return keptOut
+		}
 		o := op{Kind: joining, Account: why.Account, Channel: c}
 		if s.c.Enrollment == Invite && !h.member() {
 			if err := s.checkInvite(why.Invite); err != nil {
@@ -289,6 +293,9 @@ func (s *Service) enroll(ctx context.Context, sess login.Session, why purpose, c
 				detail: "You already have " + other.Title + " on " + login.Title(c.Platform) + ". Take it out first."}
 		}
 		at, bound := s.c.Net.Channel(c.Adapter, c.Name)
+		if !bound && len(o.Was) == 0 && s.isFull(c.Adapter) {
+			return noRoom(c.Platform)
+		}
 		if bound && at.ID != c.ID {
 			if at.FromConfig || at.ID == "" {
 				return operators

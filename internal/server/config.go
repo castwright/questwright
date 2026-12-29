@@ -48,6 +48,9 @@ type NetworkConfig struct {
 	// MaxWorlds is how many worlds of their own streamers can have, between them.
 	// 0 is none: everyone shares.
 	MaxWorlds *int `yaml:"max_worlds"`
+	// MaxChannels is how many channels an adapter plays in at most, the config's
+	// included. It only stops new ones.
+	MaxChannels int `yaml:"max_channels"`
 	// Contact is who streamers ask for an invite. Anyone can see it.
 	Contact ContactConfig `yaml:"contact"`
 }
@@ -295,7 +298,10 @@ const (
 	defaultWindow = 10 * time.Minute
 	defaultAddr   = ":8080"
 	defaultWorlds = 20 // network.max_worlds
-	liveAlways    = "always"
+
+	// network.max_channels. Twitch lets a bot hear about 100.
+	defaultChannels = 90
+	liveAlways      = "always"
 )
 
 // Load reads and validates a config file.
@@ -613,6 +619,12 @@ func (c *Config) validateNetwork() error {
 	if n.MaxWorlds == nil {
 		most := defaultWorlds
 		n.MaxWorlds = &most
+	}
+	if n.MaxChannels == 0 {
+		n.MaxChannels = defaultChannels
+	}
+	if n.MaxChannels < 0 {
+		return errors.New("network: max_channels must be more than 0")
 	}
 	if *n.MaxWorlds < 0 {
 		return errors.New("network: max_worlds must not be negative")

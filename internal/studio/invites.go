@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/castwright/questwright/internal/login"
 )
 
 // invite is a code that lets one streamer in, once. The code itself is only
@@ -176,6 +178,7 @@ type invitesView struct {
 	In        bool
 	Codes     bool // joining takes one
 	Streamers []streamerRow
+	Barred    []barred
 	CSRF      string
 	Code      string // the one just made
 	Rows      []inviteRow
@@ -198,6 +201,7 @@ func (s *Service) showInvites(w http.ResponseWriter, r *http.Request, v invitesV
 			if v.Streamers, err = s.streamers(ctx); err != nil {
 				return err
 			}
+			v.Barred = s.st.Barred
 			for _, i := range slices.Backward(s.st.Invites) {
 				st := s.status(i)
 				v.Rows = append(v.Rows, inviteRow{ID: i.ID, Note: i.Note, Status: st, Made: i.Made, Expires: i.Expires, Open: st == "open"})
@@ -310,6 +314,13 @@ func (s *Service) removeStreamer(w http.ResponseWriter, r *http.Request, _ pass)
 		if !slices.ContainsFunc(h.channels, func(o Channel) bool { return o.ident() == c.ident() }) {
 			in[c.World] = append(in[c.World], c) // nobody's on the account, and it's still playing
 		}
+		// First of all, so they can't be back before they're out.
+		b := barred{ID: strings.ToLower(rand.Text()[:10]), Who: c.Title + " on " + login.Title(c.Platform), Idents: slices.Compact(slices.Sorted(slices.Values(append(h.idents, c.ident())))), Since: s.c.Now().UTC()}
+		next := s.st.clone()
+		next.Barred = append(slices.DeleteFunc(next.Barred, func(o barred) bool { return slices.Contains(o.Idents, c.ident()) }), b)
+		if err := s.save(ctx, next); err != nil {
+			return err
+		}
 		for _, world := range slices.Sorted(maps.Keys(in)) {
 			g, err := s.takeOut(ctx, acct, world, in[world], false)
 			if err != nil {
@@ -324,11 +335,7 @@ func (s *Service) removeStreamer(w http.ResponseWriter, r *http.Request, _ pass)
 	s.c.Log.Info("studio: the operator took a streamer out", "streamer", who, "channels", len(grants))
 	went := s.cancel(context.WithoutCancel(r.Context()), grants)
 	p := &problem{status: http.StatusOK, title: who + " is out", detail: "The game's left their chat, and the access they gave is deleted here. Heroes stay.", link: passPath, label: "Back to the list"}
-	if s.c.Enrollment == Invite {
-		p.detail += " They'd need a new code to come back."
-	} else {
-		p.detail += " Anyone can join this server, so nothing stops them coming back."
-	}
+	p.detail += " They can't connect again until you let them back in, on the list."
 	for _, how := range went {
 		if how == refused {
 			p.detail += " The platform hasn't confirmed cancelling it on their side yet. We'll keep asking for a day."

@@ -43,7 +43,7 @@ func (s *Server) setupStudio(ctx context.Context) error {
 		return fmt.Errorf("network: shared_world %s: %w", nc.SharedWorld, err)
 	}
 	c.Contact = nc.Contact.look()
-	c.Enrollment, c.MaxWorlds = nc.Enrollment, *nc.MaxWorlds
+	c.Enrollment, c.MaxWorlds, c.MaxChannels = nc.Enrollment, *nc.MaxWorlds, nc.MaxChannels
 	s.studio, err = studio.New(ctx, c)
 	return err
 }
