@@ -128,6 +128,7 @@ type Config struct {
 	Enrollment     string      // Invite or Open. With Off there's only Run to call
 	SharedWorld    string
 	MaxWorlds      int // how many worlds of their own streamers can have, between them
+	MaxChannels    int // how many channels each adapter plays in at most, the config's included
 	Platforms      []Platform
 	TrustForwarded bool
 	Log            *slog.Logger
@@ -211,6 +212,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /studio/invites", s.invites)
 	mux.HandleFunc("POST /studio/invites/enter", s.enterInvites)
 	mux.HandleFunc("POST /studio/invites/remove", s.operator(s.removeStreamer))
+	mux.HandleFunc("POST /studio/invites/allow", s.operator(s.letBack))
 	mux.HandleFunc("POST /studio/invites/done", s.operator(s.leaveInvites))
 	if s.c.Enrollment == Invite {
 		mux.HandleFunc("POST /studio/invites", s.operator(s.newInvite))
@@ -467,6 +469,17 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, sess login.Ses
 	}
 	if h.linked(p.Type) == "" {
 		return linkFirst(p.Type)
+	}
+	// Both checked again when they're back, like the code. This only saves a trip.
+	barred, err := s.barredNow(r.Context(), h.idents)
+	if err != nil {
+		return err
+	}
+	if barred {
+		return keptOut
+	}
+	if s.isFull(p.Adapter) && !slices.ContainsFunc(h.channels, func(c Channel) bool { return c.Adapter == p.Adapter }) {
+		return noRoom(p.Type)
 	}
 	why := purpose{Account: sess.Account, Platform: p.Type, Own: r.PostFormValue("world") == "own"}
 	if s.c.Enrollment == Invite && !h.member() {
