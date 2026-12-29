@@ -131,7 +131,8 @@ runs the server.
    - **The shared world** — your viewers keep one hero across every streamer in it.
      Boss fights and quests are everybody's.
    - **A world of your own** — heroes, bosses and settings that are just your
-     community's.
+     community's. Viewers who already play on this server don't have to type `!rpg`
+     again: they get a hero here, at level 0, when they turn up in your chat.
 3. Put in your code, if it asks, then continue to the platform and allow access.
 
 That's it. Type `!rpg` in your chat to check. On more than one platform? Link the

@@ -110,6 +110,7 @@ type Server struct {
 	studio   *studio.Service    // nil without connections. It only serves /studio with enrollment on
 
 	heartbeat *presence.Heartbeat // open game tabs, across every world
+	roster    roster              // who has a hero in which world
 }
 
 type namedAdapter struct {
@@ -236,7 +237,8 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		w.present = presence.NewUnion(g)
 		w.present.Shared, w.present.Follow = shared, !fixed
 	}
-	if streaming {
+	if streaming { // in classic, talking costs you: that you have to ask for
+		g.SetPlays(func(key string) bool { return s.roster.playsOutside(w, key, s.topo.Load) })
 		w.activity = presence.NewActivity(s.cfg.Presence.ChatActivityWindow.D(), time.Now)
 		w.activity.Shared, w.activity.Follow = shared, !fixed
 		w.watch = newWatch(wc, s.platforms)
