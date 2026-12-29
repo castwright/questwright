@@ -12,7 +12,7 @@ import (
 func (s *Server) front() http.Handler {
 	return front.Handler(front.Config{
 		Worlds: s.frontWorlds, PublicURL: strings.TrimRight(s.cfg.HTTP.PublicURL, "/"), Login: s.login != nil, Studio: s.cfg.Network.on(),
-		Invite: s.cfg.Network.Enrollment == studio.Invite,
+		Invite: s.cfg.Network.Enrollment == studio.Invite, Contact: s.cfg.Network.Contact.look(),
 	})
 }
 

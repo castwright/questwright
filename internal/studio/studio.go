@@ -32,6 +32,7 @@ import (
 
 	"github.com/castwright/questwright/internal/connections"
 	"github.com/castwright/questwright/internal/login"
+	"github.com/castwright/questwright/internal/look"
 	"github.com/castwright/questwright/internal/ratelimit"
 	"github.com/castwright/questwright/store"
 )
@@ -121,11 +122,12 @@ type Platform struct {
 type Config struct {
 	Net            Network
 	Login          *login.Service
-	Store          store.Store // unscoped
-	Key            []byte      // 32 bytes; seals cookies
-	AdminToken     string      // guards the invites page
-	PublicURL      string      // https://questwright.example
-	Enrollment     string      // Invite or Open. With Off there's only Run to call
+	Store          store.Store  // unscoped
+	Key            []byte       // 32 bytes; seals cookies
+	AdminToken     string       // guards the invites page
+	PublicURL      string       // https://questwright.example
+	Contact        look.Contact // who has the invite codes
+	Enrollment     string       // Invite or Open. With Off there's only Run to call
 	SharedWorld    string
 	MaxWorlds      int // how many worlds of their own streamers can have, between them
 	MaxChannels    int // how many channels each adapter plays in at most, the config's included
@@ -197,7 +199,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 // Chrome holds a form to form-action through every redirect, and a platform can
 // send someone through a login page on any host. So no form here ends up at one:
 // connecting goes through a page with a link.
-var contentPolicy = "default-src 'none'; style-src '" + styleHash + "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+var contentPolicy = "default-src 'none'; img-src 'self'; style-src " + look.Hash(look.CSS) + "; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 // Handler serves the routes in the package doc.
 func (s *Service) Handler() http.Handler {

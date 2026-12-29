@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.61.0](https://github.com/castwright/questwright/compare/v0.60.0...v0.61.0) (2026-12-29)
+
+
+### Features
+
+* **play:** link the name to the front page ([612ef3a](https://github.com/castwright/questwright/commit/612ef3a708c47d8128e63ceb76e1bd29f9e86cac))
+
+## [0.60.0](https://github.com/castwright/questwright/compare/v0.59.1...v0.60.0) (2026-12-29)
+
+
+### Features
+
+* **studio:** let the operator take a streamer out ([fdd520f](https://github.com/castwright/questwright/commit/fdd520f218e6e2d32424a3964ef953de736a90e1))
+
 ## [0.59.1](https://github.com/castwright/questwright/compare/v0.59.0...v0.59.1) (2026-12-29)
 
 

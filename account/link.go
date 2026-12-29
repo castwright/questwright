@@ -51,6 +51,7 @@ var (
 )
 
 func displayKey(acct string) string { return "acct:display:" + acct }
+func nameKey(ident string) string   { return "acct:name:" + ident }
 func mergedKey(acct string) string  { return "acct:merged:" + acct }
 func codeKey(code string) string    { return "acct:code:" + code }
 func codeUsedKey(code string) string {
@@ -133,6 +134,21 @@ func (m *Manager) merged(ctx context.Context, acct string) (bool, error) {
 	}
 	ids, err := m.members(ctx, acct)
 	return len(ids) == 0, err
+}
+
+// NameIdentity remembers what a platform calls whoever ident belongs to. It's only
+// for showing: names aren't unique, and they change.
+func (m *Manager) NameIdentity(ctx context.Context, ident, name string) error {
+	if name == "" {
+		return nil
+	}
+	return m.store.SetStr(ctx, nameKey(ident), name)
+}
+
+// IdentityName is the name ident last signed in with, or "".
+func (m *Manager) IdentityName(ctx context.Context, ident string) string {
+	name, _ := m.store.GetStr(ctx, nameKey(ident))
+	return name
 }
 
 // Display is the account's display name: the one it signed in with, else the

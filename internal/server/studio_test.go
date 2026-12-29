@@ -359,7 +359,7 @@ func (b *browser) post(path string, form ...string) reply {
 	return b.do(req)
 }
 
-var onward = regexp.MustCompile(`<a class="btn" href="([^"]+/authorize[^"]+)"`)
+var onward = regexp.MustCompile(`<a class="btn go" href="([^"]+/authorize[^"]+)"`)
 
 // stateOf is the state on the way to a platform, by redirect or by link.
 func stateOf(p reply) string {
@@ -1370,12 +1370,14 @@ func TestNetworkConfig(t *testing.T) {
 	}
 	for network, want := range map[string]string{
 		line: "", "": "", "network: {enrollment: off}": "", "network: {enrollment: open, shared_world: x}": "",
-		"network: {enrollment: maybe}":                                  "off, invite or open",
-		"network: {enrollment: open}":                                   "shared_world",
-		"network: {enrollment: open, shared_world: No Spaces}":          "shared_world",
-		"network: {enrollment: open, shared_world: default}":            "under worlds:",
-		"network: {enrollment: open, shared_world: x, max_worlds: -1}":  "max_worlds",
-		"network: {enrollment: open, shared_world: x, max_streams: 12}": "max_streams",
+		"network: {enrollment: maybe}":                                                                   "off, invite or open",
+		"network: {enrollment: open}":                                                                    "shared_world",
+		"network: {enrollment: open, shared_world: No Spaces}":                                           "shared_world",
+		"network: {enrollment: open, shared_world: default}":                                             "under worlds:",
+		"network: {enrollment: open, shared_world: x, max_worlds: -1}":                                   "max_worlds",
+		`network: {enrollment: open, shared_world: x, contact: {url: "https://a.example"}}`:              "no name",
+		`network: {enrollment: open, shared_world: x, contact: {name: Ann, url: "javascript:alert(1)"}}`: "contact url",
+		"network: {enrollment: open, shared_world: x, max_streams: 12}":                                  "max_streams",
 	} {
 		err := parse(network)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
@@ -2403,4 +2405,19 @@ func TestStudioFull(t *testing.T) {
 	r.consistent("full")
 	ann.post("/studio/leave", "platform", "twitch", "channel", "newann")
 	bob.mustConnect("twitch", "2 Bob", "shared", "")
+}
+
+// Everywhere that talks about codes says who has them.
+func TestStudioNamesTheContact(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Contact = ContactConfig{Name: "Zoe <3", URL: "https://zoe.example"} })
+	const link = `<a href="https://zoe.example">Zoe &lt;3</a>`
+	ann := r.browser().signIn("twitch", "1 Ann")
+	for name, p := range map[string]reply{"signed out": r.browser().get("/studio"), "signed in": ann.get("/studio"), "the front page": r.browser().get("/")} {
+		if !strings.Contains(p.body, link) || strings.Contains(p.body, "whoever runs") {
+			t.Errorf("%s doesn't say who to ask: %s", name, text(p.body))
+		}
+	}
+	if p := ann.connect("twitch", "1 Ann", "shared", "nope"); !strings.Contains(p.body, "from Zoe &lt;3.") {
+		t.Errorf("a wrong code = %s", text(p.body))
+	}
 }

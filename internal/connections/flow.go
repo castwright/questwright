@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -12,6 +11,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/castwright/questwright/internal/look"
 	"github.com/castwright/questwright/internal/ratelimit"
 )
 
@@ -163,10 +163,7 @@ func noStore(h http.Handler) http.Handler {
 	})
 }
 
-var formPage = template.Must(template.New("form").Parse(`<!doctype html>
-<meta charset="utf-8"><title>questwright — connect</title>
-<style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem}label{display:block;margin:1rem 0 .3rem}.warn{border-left:4px solid #c60;padding-left:.7rem}input,select,button{font:inherit;padding:.4rem;width:100%}</style>
-<h1>Connect an account</h1>
+var formPage = look.Page("form", "connect", `<h1>Connect an account</h1>
 <p>Sign in once per platform. questwright stores the grant encrypted and refreshes it on its own.</p>
 <ul>{{range .Lines}}<li>{{.Label}}: <strong>{{.Status}}</strong></li>{{end}}</ul>
 {{range .Warnings}}<p class="warn">{{.}}</p>{{end}}
@@ -175,13 +172,10 @@ var formPage = template.Must(template.New("form").Parse(`<!doctype html>
 <select id="target" name="target" required>{{if .AllDone}}<option value="" selected disabled>Everything's connected. Pick one to redo it</option>{{end}}{{range .Lines}}<option value="{{.Value}}"{{if .Next}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 <label for="admin">Admin token</label>
 <input id="admin" name="admin" type="password" autocomplete="off" required>
-<p><button>Continue to sign-in</button></p>
-</form>`))
+<p><button class="go">Continue to sign-in</button></p>
+</form>`, nil)
 
-var donePage = template.Must(template.New("done").Parse(`<!doctype html>
-<meta charset="utf-8"><title>questwright — connected</title>
-<style>body{font:16px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem}.warn{border-left:4px solid #c60;padding-left:.7rem}</style>
-<h1>{{.Title}}</h1><p>{{.Detail}}</p>{{with .Warning}}<p class="warn">{{.}}</p>{{end}}`))
+var donePage = look.Page("done", "connected", `<h1>{{.Title}}</h1><p>{{.Detail}}</p>{{with .Warning}}<p class="warn">{{.}}</p>{{end}}`, nil)
 
 // line is one target on the form.
 type line struct {

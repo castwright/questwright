@@ -22,6 +22,9 @@ network:
   shared_world: everyone   # the world streamers join unless they want their own
   max_worlds: 20           # how many worlds of their own they can have, all told
   max_channels: 90         # how many channels on each platform, yours included
+  contact:                 # who to ask for an invite; leave it out and it's "whoever runs this server"
+    name: Ann on Discord
+    url: "https://discord.gg/…"   # or mailto:, or leave it out. Anyone can see it
 ```
 
 1. Put each platform under `adapters`, `connections` and `login`. `/studio` only
