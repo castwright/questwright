@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -166,13 +167,20 @@ type inviteRow struct {
 	Open             bool
 }
 
+// streamerRow is somebody with a channel here.
+type streamerRow struct {
+	Channels []Channel // the first one says who, if they're to be taken out
+}
+
 type invitesView struct {
-	In   bool
-	CSRF string
-	Code string // the one just made
-	Rows []inviteRow
-	Days []int
-	URL  string
+	In        bool
+	Codes     bool // joining takes one
+	Streamers []streamerRow
+	CSRF      string
+	Code      string // the one just made
+	Rows      []inviteRow
+	Days      []int
+	URL       string
 }
 
 func (s *Service) invites(w http.ResponseWriter, r *http.Request) {
@@ -183,9 +191,13 @@ func (s *Service) invites(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) showInvites(w http.ResponseWriter, r *http.Request, v invitesView) error {
-	v.Days, v.URL = inviteDays, s.c.PublicURL+"/studio"
+	v.Days, v.URL, v.Codes = inviteDays, s.c.PublicURL+"/studio", s.c.Enrollment == Invite
 	if v.In {
-		if err := s.inTurn(r.Context(), func(context.Context) error {
+		if err := s.inTurn(r.Context(), func(ctx context.Context) error {
+			var err error
+			if v.Streamers, err = s.streamers(ctx); err != nil {
+				return err
+			}
 			for _, i := range slices.Backward(s.st.Invites) {
 				st := s.status(i)
 				v.Rows = append(v.Rows, inviteRow{ID: i.ID, Note: i.Note, Status: st, Made: i.Made, Expires: i.Expires, Open: st == "open"})
@@ -233,6 +245,97 @@ func (s *Service) revokeInvite(w http.ResponseWriter, r *http.Request, _ pass) e
 		return err
 	}
 	http.Redirect(w, r, passPath, http.StatusSeeOther)
+	return nil
+}
+
+// streamers is everyone who's connected a channel, in the order of their first.
+func (s *Service) streamers(ctx context.Context) ([]streamerRow, error) {
+	var out []streamerRow
+	at := map[string]int{} // account → its row
+	for _, w := range s.c.Net.Worlds() {
+		for _, c := range w.Channels {
+			if c.FromConfig {
+				continue
+			}
+			acct, err := s.runs(ctx, c)
+			if err != nil {
+				return nil, err
+			}
+			i, ok := at[acct]
+			if !ok {
+				i = len(out)
+				at[acct], out = i, append(out, streamerRow{})
+			}
+			out[i].Channels = append(out[i].Channels, c)
+		}
+	}
+	return out, nil
+}
+
+// runs is the account behind a channel.
+func (s *Service) runs(ctx context.Context, c Channel) (string, error) {
+	if c.ID == "" {
+		return "", nil
+	}
+	acct, err := s.c.Net.Holder(ctx, c.ident())
+	if acct == "" {
+		acct = c.ident()
+	}
+	return acct, err
+}
+
+// removeStreamer takes out whoever runs a channel, with every channel they have.
+func (s *Service) removeStreamer(w http.ResponseWriter, r *http.Request, _ pass) error {
+	var grants []owed
+	var who string
+	if err := s.inTurn(r.Context(), func(ctx context.Context) error {
+		c, ok := s.c.Net.Channel(r.PostFormValue("adapter"), r.PostFormValue("channel"))
+		// The ID too: someone else can have the name by now.
+		if !ok || c.FromConfig || c.ID == "" || c.ID != r.PostFormValue("id") {
+			return &problem{status: http.StatusNotFound, title: "They're not in", detail: "That channel isn't playing here any more, so there's nothing to take out.", link: passPath, label: "Back to the list"}
+		}
+		who = c.Title
+		acct, err := s.runs(ctx, c)
+		if err != nil {
+			return err
+		}
+		h, err := s.holds(ctx, acct)
+		if err != nil {
+			return err
+		}
+		in := map[string][]Channel{}
+		for _, c := range h.channels {
+			in[c.World] = append(in[c.World], c)
+		}
+		if !slices.ContainsFunc(h.channels, func(o Channel) bool { return o.ident() == c.ident() }) {
+			in[c.World] = append(in[c.World], c) // nobody's on the account, and it's still playing
+		}
+		for _, world := range slices.Sorted(maps.Keys(in)) {
+			g, err := s.takeOut(ctx, acct, world, in[world], false)
+			if err != nil {
+				return err
+			}
+			grants = append(grants, g...)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	s.c.Log.Info("studio: the operator took a streamer out", "streamer", who, "channels", len(grants))
+	went := s.cancel(context.WithoutCancel(r.Context()), grants)
+	p := &problem{status: http.StatusOK, title: who + " is out", detail: "The game's left their chat, and the access they gave is deleted here. Heroes stay.", link: passPath, label: "Back to the list"}
+	if s.c.Enrollment == Invite {
+		p.detail += " They'd need a new code to come back."
+	} else {
+		p.detail += " Anyone can join this server, so nothing stops them coming back."
+	}
+	for _, how := range went {
+		if how == refused {
+			p.detail += " The platform hasn't confirmed cancelling it on their side yet. We'll keep asking for a day."
+			break
+		}
+	}
+	s.message(w, p)
 	return nil
 }
 

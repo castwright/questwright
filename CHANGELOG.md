@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.1](https://github.com/castwright/questwright/compare/v0.59.0...v0.59.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **play:** don't give a fight's ending away with a late refresh ([732ae31](https://github.com/castwright/questwright/commit/732ae31358232c150ce0af5ecbbc18811d8eca59))
+
 ## [0.59.0](https://github.com/castwright/questwright/compare/v0.58.0...v0.59.0) (2026-12-29)
 
 

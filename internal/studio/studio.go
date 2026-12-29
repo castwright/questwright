@@ -8,7 +8,7 @@
 //	POST /studio/world         change your own world's settings
 //	POST /studio/world/remove  remove it, and everything playing in it
 //	POST /studio/token         a new stream token, shown once
-//	     /studio/invites       the operator's invite codes; see invites.go
+//	     /studio/invites       the operator's page: invite codes, and who's in; see invites.go
 //
 // Nobody types which channel is theirs. It comes from the platform, asked with
 // the grant it just issued, and it's kept as the platform's own ID for whoever
@@ -210,12 +210,13 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /studio/world", s.signedIn(s.rules))
 	mux.HandleFunc("POST /studio/world/remove", s.signedIn(s.removeWorld))
 	mux.HandleFunc("POST /studio/token", s.signedIn(s.token))
+	mux.HandleFunc("GET /studio/invites", s.invites)
+	mux.HandleFunc("POST /studio/invites/enter", s.enterInvites)
+	mux.HandleFunc("POST /studio/invites/remove", s.operator(s.removeStreamer))
+	mux.HandleFunc("POST /studio/invites/done", s.operator(s.leaveInvites))
 	if s.c.Enrollment == Invite {
-		mux.HandleFunc("GET /studio/invites", s.invites)
-		mux.HandleFunc("POST /studio/invites/enter", s.enterInvites)
 		mux.HandleFunc("POST /studio/invites", s.operator(s.newInvite))
 		mux.HandleFunc("POST /studio/invites/revoke", s.operator(s.revokeInvite))
-		mux.HandleFunc("POST /studio/invites/done", s.operator(s.leaveInvites))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

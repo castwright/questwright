@@ -81,9 +81,12 @@ func TestBrowserStudio(t *testing.T) {
 	}
 	press("Make a token")
 	says("Your stream token")
-	open("/studio")
-	press("Take Ann out")
+	open("/studio/invites")
+	says("Who's in")
+	press("Take Ann out") // by the operator
 	says("Ann is out")
+	press("Back to the list")
+	says("Nobody's connected a channel yet.")
 
 	r.at.set(func() { r.at.person = "UCannieannieannieanniean AnnTube" })
 	open("/login")
