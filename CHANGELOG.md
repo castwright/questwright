@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.54.2](https://github.com/castwright/questwright/compare/v0.54.1...v0.54.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **game:** make named legends rare on stream worlds ([238161e](https://github.com/castwright/questwright/commit/238161eac227b689ad05e7d166953136f789cd37))
+* **game:** make named legends rare on stream worlds ([4c48b5e](https://github.com/castwright/questwright/commit/4c48b5e0974bd4d276ae07bcdc9afbaeee15d219))
+
 ## [0.54.1](https://github.com/castwright/questwright/compare/v0.54.0...v0.54.1) (2026-12-29)
 
 
