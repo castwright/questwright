@@ -75,6 +75,25 @@ func TestSharedReading(t *testing.T) {
 	}
 }
 
+// One lined up behind another does what its own caller asked for.
+func TestSharedReadingIsYours(t *testing.T) {
+	var s shared[string]
+	gate := make(chan struct{})
+	says := func(what string) func(context.Context) (string, error) {
+		return func(context.Context) (string, error) { <-gate; return what, nil }
+	}
+	first := make(chan string, 1)
+	go func() { v, _ := s.get(t.Context(), says("theirs")); first <- v }()
+	eventually(t, func() bool { return s.asked(false) })
+	second := make(chan string, 1)
+	go func() { v, _ := s.get(t.Context(), says("mine")); second <- v }()
+	eventually(t, func() bool { return s.asked(true) })
+	close(gate)
+	if a, b := <-first, <-second; a != "theirs" || b != "mine" {
+		t.Errorf("got %q and %q", a, b)
+	}
+}
+
 func TestSharedReadingFails(t *testing.T) {
 	var s shared[int]
 	if _, err := s.get(t.Context(), func(context.Context) (int, error) { panic("no") }); err == nil {

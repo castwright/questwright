@@ -21,6 +21,7 @@ type shared[T any] struct {
 }
 
 type reading[T any] struct {
+	read func(context.Context) (T, error)
 	done chan struct{} // closed once val and err are set
 	val  T
 	err  error
@@ -31,12 +32,12 @@ func (s *shared[T]) get(ctx context.Context, read func(context.Context) (T, erro
 	s.mu.Lock()
 	r := s.next
 	if r == nil {
-		r = &reading[T]{done: make(chan struct{})}
+		r = &reading[T]{read: read, done: make(chan struct{})}
 		if s.reading {
 			s.next = r
 		} else {
 			s.reading = true
-			go s.run(r, read)
+			go s.run(r)
 		}
 	}
 	s.mu.Unlock()
@@ -50,9 +51,9 @@ func (s *shared[T]) get(ctx context.Context, read func(context.Context) (T, erro
 }
 
 // run does r, then whatever was asked for meanwhile.
-func (s *shared[T]) run(r *reading[T], read func(context.Context) (T, error)) {
+func (s *shared[T]) run(r *reading[T]) {
 	for r != nil {
-		r.val, r.err = guarded(read)
+		r.val, r.err = guarded(r.read)
 		close(r.done)
 		s.mu.Lock()
 		r, s.next = s.next, nil
