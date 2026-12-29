@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.0](https://github.com/castwright/questwright/compare/v0.61.0...v0.62.0) (2026-12-29)
+
+
+### Features
+
+* **studio:** sign-in and sign-up pages that look like the front page ([379448b](https://github.com/castwright/questwright/commit/379448b04b21833306ae30758b899d12c2cc2ff6))
+
 ## [0.61.0](https://github.com/castwright/questwright/compare/v0.60.0...v0.61.0) (2026-12-29)
 
 
