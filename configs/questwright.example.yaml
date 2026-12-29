@@ -39,6 +39,7 @@ store: memory
 #   - name: twitch
 #     type: twitch                        # sign in at /connect; see connections below
 #     chatters_interval: 1m               # how often lurkers are counted
+#     conduit: true                       # lists the bot under Chat Bots; needs each streamer's channel grant
 #   - name: youtube
 #     type: youtube                       # sign in at /connect; worlds bind channel IDs (UC…)
 #     min_poll_interval: 5s               # raise it to spend less API quota

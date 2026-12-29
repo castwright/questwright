@@ -8,6 +8,9 @@
 // and each streamer's for their channel (it reads the channel's events and
 // chatters). A channel without a streamer grant still plays chat if the
 // broadcaster has made the bot a moderator, or granted channel:bot.
+//
+// With `conduit: true` chat is read with the app's own token instead of the bot
+// account's, which is what gets the bot listed under Chat Bots.
 package twitch
 
 import (
@@ -39,6 +42,7 @@ import (
 type Config struct {
 	ChattersInterval Duration `yaml:"chatters_interval"` // how often to read the chatters list; default 1m, 0 keeps the default
 	Rate             Rate     `yaml:"rate"`
+	Conduit          bool     `yaml:"conduit"` // read chat with the app's token, so the bot is listed under Chat Bots
 	APIURL           string   `yaml:"api_url"`
 	IDURL            string   `yaml:"id_url"`
 	EventSubURL      string   `yaml:"eventsub_url"`
@@ -203,11 +207,11 @@ type connection struct {
 	botAPI *helix
 	fail   func(error) // ends the run
 
-	chatID   atomic.Pointer[string] // the chat session's current ID; nil until Twitch says
-	chatUp   chan struct{}          // the chat session is ready for subscriptions
-	lost     chan lostSub           // Twitch took one of the chat session's back
-	stopChat func()                 // nil while there's no chat session
-	lookLive chan struct{}          // asks for a check of who's on air now
+	chat     atomic.Pointer[route] // where chat subscriptions go; nil until the chat session is up
+	chatUp   chan struct{}         // the chat session is ready for subscriptions
+	lost     chan lostSub          // Twitch took one of the chat session's back
+	stopChat func()                // nil while there's no chat session
+	lookLive chan struct{}         // asks for a check of who's on air now
 }
 
 // Run signs in as the bot, finds its channels, and runs chat, events and
@@ -319,7 +323,7 @@ func (r *connection) loop(ctx context.Context) {
 			continue
 		case <-rejoin.C:
 			waiting = false
-			if r.chatID.Load() != nil {
+			if r.chat.Load() != nil {
 				for _, c := range r.a.channels() {
 					r.joinChat(ctx, c)
 				}
@@ -379,7 +383,7 @@ func (r *connection) join(ctx context.Context, logins []string) error {
 		r.a.mu.Unlock()
 		if r.stopChat == nil {
 			r.startChat(ctx)
-		} else if r.chatID.Load() != nil {
+		} else if r.chat.Load() != nil {
 			r.joinChat(ctx, c)
 		}
 		r.startEvents(ctx, c)
@@ -409,7 +413,7 @@ func (r *connection) startOver(ctx context.Context, c *channel) {
 	c.mu.Lock()
 	c.asBotUntil = time.Time{} // the new grant may let the app in
 	c.mu.Unlock()
-	if r.chatID.Load() != nil {
+	if r.chat.Load() != nil {
 		c.inChat, c.refused = map[string]bool{}, false
 		r.joinChat(ctx, c)
 	}
@@ -433,7 +437,7 @@ func (r *connection) leave(ctx context.Context, c *channel) {
 		if id == "" {
 			continue
 		}
-		if err := r.botAPI.unsubscribe(ctx, id); err != nil && ctx.Err() == nil {
+		if err := r.chatAPI().unsubscribe(ctx, id); err != nil && ctx.Err() == nil {
 			r.a.log.Warn("can't unsubscribe; lines from this channel are ignored", "channel", c.login, "err", err)
 		}
 	}
@@ -446,20 +450,51 @@ func (r *connection) leave(ctx context.Context, c *channel) {
 // startChat opens the bot's session, which reads chat in every channel.
 func (r *connection) startChat(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
-	r.chatID.Store(nil)
+	r.chat.Store(nil)
 	select {
 	case <-r.chatUp: // from the session before
 	default:
 	}
 	heard := newRecent(1024)
+	var pipe *conduit // nil when the session's subscriptions are its own
+	var at string     // the session's ID
+	var cleanup sync.WaitGroup
+	onSession := func(id string) {
+		at = id
+		r.chat.Store(&route{api: r.botAPI, to: toSession(id)})
+	}
 	sess := &session{
 		url: r.a.cfg.EventSubURL, log: r.a.log.With("session", "chat"), seen: newRecent(1024),
-		subscribe: func(_ context.Context, id string) error {
-			r.chatID.Store(&id)
+		subscribe: func(ctx context.Context, id string) error {
+			onSession(id)
+			if pipe != nil {
+				if err := pipe.attach(ctx, id); err != nil {
+					r.withoutConduit(ctx, err)
+					unused := pipe
+					cleanup.Go(func() { r.closeConduit(ctx, unused) }) // chat has 10 seconds to subscribe
+					pipe = nil
+				} else {
+					r.chat.Store(&route{api: pipe.api, to: toConduit(pipe.id), conduit: true})
+				}
+			}
 			r.chatUp <- struct{}{} // room for one, and this is the only one
 			return nil
 		},
-		moved: func(id string) { r.chatID.Store(&id) },
+		moved: func(id string) {
+			if pipe == nil {
+				onSession(id)
+				return
+			}
+			if id == at {
+				return
+			}
+			at = id
+			cleanup.Go(func() {
+				if err := pipe.follow(ctx, id); err != nil && ctx.Err() == nil {
+					r.fail(err)
+				}
+			})
+		},
 		revoked: func(typ, channel string) {
 			select {
 			case r.lost <- lostSub{typ, channel}:
@@ -478,7 +513,12 @@ func (r *connection) startChat(ctx context.Context) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		pipe = r.openConduit(ctx)
 		err := sess.run(ctx)
+		cleanup.Wait()
+		if pipe != nil {
+			r.closeConduit(ctx, pipe)
+		}
 		if ctx.Err() == nil {
 			r.fail(err)
 		}
@@ -486,12 +526,40 @@ func (r *connection) startChat(ctx context.Context) {
 	r.stopChat = func() { cancel(); <-done }
 }
 
+func (r *connection) closeConduit(ctx context.Context, c *conduit) {
+	if err := c.close(ctx); err != nil {
+		r.a.log.Warn("can't delete the conduit; Twitch will, in 72 hours", "err", err)
+	}
+}
+
+// conduitLost reports whether err means the conduit, or the app's token, is no good
+// for any channel, not only for the one we asked about.
+func (r *connection) conduitLost(ctx context.Context, app *helix, err error) bool {
+	var ae *apiError
+	if notFound(err) {
+		return true
+	}
+	if !errors.As(err, &ae) || ae.Status != http.StatusUnauthorized {
+		return false
+	}
+	_, err = validate(ctx, r.a.http, r.a.cfg.IDURL, app.tokens)
+	return errors.Is(err, errInvalid)
+}
+
+// chatAPI is whoever makes the chat session's subscriptions. Only they can end them.
+func (r *connection) chatAPI() *helix {
+	if to := r.chat.Load(); to != nil {
+		return to.api
+	}
+	return r.botAPI
+}
+
 // lostSub is a chat session subscription Twitch revoked, by broadcaster ID.
 type lostSub struct{ typ, channel string }
 
 // missingChat reports whether the chat session is up without everything it needs.
 func (r *connection) missingChat() bool {
-	return r.chatID.Load() != nil && slices.ContainsFunc(r.a.channels(), func(c *channel) bool {
+	return r.chat.Load() != nil && slices.ContainsFunc(r.a.channels(), func(c *channel) bool {
 		return slices.ContainsFunc(chatEvents, func(typ string) bool { return !c.inChat[typ] })
 	})
 }
@@ -504,10 +572,14 @@ func (r *connection) joinChat(ctx context.Context, c *channel) {
 		if c.inChat[typ] {
 			return nil
 		}
-		session := r.chatID.Load()
-		id, err := r.botAPI.subscribe(ctx, typ, "1", cond, *session)
-		if now := r.chatID.Load(); err != nil && now != session { // it moved under us
-			id, err = r.botAPI.subscribe(ctx, typ, "1", cond, *now)
+		to := r.chat.Load()
+		id, err := to.api.subscribe(ctx, typ, "1", cond, to.to)
+		if now := r.chat.Load(); err != nil && now != to { // it moved under us
+			to = now
+			id, err = to.api.subscribe(ctx, typ, "1", cond, to.to)
+		}
+		if to.conduit && r.conduitLost(ctx, to.api, err) {
+			r.fail(fmt.Errorf("the conduit can't be used any more: %w", err)) // starting over makes another
 		}
 		if id != "" {
 			c.chatSub[typ] = id
@@ -630,7 +702,7 @@ func (a *Adapter) subscribeEvents(ctx context.Context, api *helix, c *channel, s
 				}
 				wait *= 2
 			}
-			if _, err = api.subscribe(ctx, s.typ, s.version, s.cond, sessionID); err == nil || refused(err) {
+			if _, err = api.subscribe(ctx, s.typ, s.version, s.cond, toSession(sessionID)); err == nil || refused(err) {
 				break
 			}
 		}

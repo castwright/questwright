@@ -749,6 +749,15 @@ What each grant does:
   or where the bot is a moderator. Nothing to set up. It never shows when the bot
   and the streamer are the same account. In a shared chat, those lines stay in the
   channel they're for.
+- **Chat Bots in the viewer list** is separate from the badge, and off by default.
+  Twitch only lists a bot there if its chat is read with the app's own token, so
+  set `conduit: true` on the adapter. It still needs no public endpoint. It does
+  need the streamer's channel grant: a channel where the bot is only a moderator
+  is still read, but isn't listed, and one with neither isn't read at all. Channels
+  read this way don't count toward the 100 chats Twitch lets one account be in. An
+  app can have five conduits, so leave this off past the fifth server on the same
+  app. If Twitch won't give it one, the bot reads chat the usual way and says so in
+  the log.
 - **A shared chat** puts every line in every channel that's in it. Each still counts
   once, and is answered in the channel it was typed in if the game plays there.
 - A channel with no streamer grant still plays chat if the streamer made the
@@ -765,6 +774,7 @@ What each grant does:
 | Setting | Default | |
 |---|---|---|
 | `chatters_interval` | `1m` | how often the chatters list is read |
+| `conduit` | `false` | read chat with the app's token, so the bot is listed under Chat Bots |
 | `rate` | `{burst: 5, per_second: 0.45}` | outbound pacing across every channel. Over 20 messages in 30 seconds and Twitch ignores the bot for an hour, so keep `burst` + 30 × `per_second` under 20. Lines in one channel are always a second apart as well |
 
 A player's identity is their Twitch user ID, so a rename keeps their hero.
