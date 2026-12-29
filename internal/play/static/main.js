@@ -475,7 +475,7 @@ async function boot() {
         state.world.feed = [...feed.slice(0, newer), line, ...feed.slice(newer)].slice(0, 60);
         panels.feed($('feed'), state.world.feed);
       };
-      // The line about a fight gets here just before the fight does.
+      // A line can get here just before the scene it gives away.
       if (scene) setTimeout(() => hold(show), 200);
       else show();
       soonWorld(); // quests, events and weather only announce themselves here

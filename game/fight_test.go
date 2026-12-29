@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/rand"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -107,5 +108,34 @@ func TestFightUnderground(t *testing.T) {
 	m.dungeonTick(ctx, p)
 	if len(got) != 1 || !got[0].Boss || got[0].Dungeon != dungeonNames[0] {
 		t.Fatalf("the lord's fight = %+v", got)
+	}
+}
+
+// A page acts a fight out before it says how it went, so it has to hear of the
+// fight first.
+func TestFightComesBeforeItsNews(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newMgr()
+	m.rng = rand.New(rand.NewSource(7))
+	var got []string
+	m.SetPublisher(func(e Event) { got = append(got, e.Kind) })
+	p := player{network: "net", nick: "alice", channel: "#chan", key: "net|alice"}
+	_ = m.store.HSet(ctx, sheetKey(p.key), "level", 9)
+	viper := monster{Name: "a wyvern", AC: 5, Atk: 40, DmgDie: 1, HP: 9, Gold: 5} // leaves you poisoned
+	for name, mon := range map[string]monster{
+		"won": {Name: "a rat", AC: 1, HP: 1, Gold: 5}, "poisoned": viper, "a boss": {Name: "Test", Boss: true, AC: 1, HP: 1, Gold: 5},
+		"lost": {Name: "a wall", AC: 99, Atk: 40, DmgDie: 900, HP: 50}, "fled": {Name: "a wall", AC: 99, Atk: -40, DmgDie: 1, HP: 50},
+	} {
+		got = nil
+		sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+		sheet["dmg"], sheet["poison"] = 0, 0
+		_ = m.store.HSet(ctx, sheetKey(p.key), "poison", 0)
+		m.resolveFight(ctx, p, sheet, "", mon)
+		if len(got) == 0 || got[0] != EventFight || slices.Contains(got[1:], EventFight) {
+			t.Errorf("%s: sent %v; want one fight, first", name, got)
+		}
+		if name != "fled" && !slices.Contains(got, EventFeed) {
+			t.Errorf("%s: sent %v; want news of it too", name, got)
+		}
 	}
 }
