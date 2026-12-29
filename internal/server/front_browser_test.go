@@ -45,6 +45,7 @@ func TestBrowserFront(t *testing.T) {
 		follow("questwright", "/")
 	}
 	pw.live(true)
+	open("/w/default/") // the front page itself may not fetch anything
 	b.until("the stream being live", `fetch('/').then((r) => r.text()).then((s) => { window.__front = s; }), (window.__front || '').includes('Live now')`)
 
 	open("/play")
