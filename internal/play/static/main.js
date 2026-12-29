@@ -349,6 +349,7 @@ async function refreshWorld() {
       world = await get('world');
       late = lastEvent() > world.last_id;
     }
+    if (scene?.busy) return refreshWorld(); // it started while we asked, and this knows how it ends
     state.world = world;
     drawWorld();
     if (late) soonWorld();

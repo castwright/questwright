@@ -384,6 +384,7 @@ func TestBrowser(t *testing.T) {
 		{"heroes walk where the game says", "Bob", browserWalk},
 		{"the sea has things in it", "Bob", browserSea},
 		{"it snows in midwinter", "Bob", browserSnow},
+		{"an early answer keeps quiet", "Bob", browserEarlyAnswer},
 		{"fights are acted out", "Bob", browserFights},
 		{"a replay adds up", "Bob", browserReplay},
 		{"towns have scenes", "Bob", browserScenes},
@@ -1749,6 +1750,44 @@ func browserSlowSnapshot(_ *testing.T, pw *playWorld, b *tab) {
 	if s := b.must(visibleText("presence")); !strings.Contains(s, "0 heroes") {
 		b.t.Errorf("Alice is back: %q", s)
 	}
+}
+
+// The page asks how the world is, and Bob's fight starts before the answer's here.
+// The answer knows how it went, so it waits like the rest of the news.
+func browserEarlyAnswer(t *testing.T, pw *playWorld, b *tab) {
+	b.inPage(`(() => {
+  const real = window.fetch.bind(window);
+  window.fetch = async (url, opts) => {
+    if (String(url) !== 'api/world' || !window.__hold) return real(url, opts);
+    window.__hold = false;
+    await new Promise((go) => { window.__go = go; });
+    const res = await real(url, opts);
+    window.__got = true;
+    return res;
+  };
+})()`)
+	b.load("")
+	pw.live(true)
+	b.makeHero("Bob")
+	b.sees("presence", online)
+	b.scenery()
+	g := pw.srv.World("default").Game
+	g.Tick() // onto the map
+	b.until("the hero on the map", `!document.getElementById('where').innerText.startsWith('Not on')`)
+	b.must(`(window.__hold = true, document.getElementById('tab-map').click(), document.getElementById('tab-feed').click(), '')`)
+	b.until("the question", `!!window.__go`)
+	pw.inLastRoom(t, twitchBob)
+	g.Tick()
+	const fighting = `document.getElementById('scene').getAttribute('aria-label').includes('Bob is fighting the lord')`
+	const told = `document.getElementById('feed').innerText.includes('Test Cellar')`
+	b.until("the battle", fighting)
+	b.must(`(window.__go(), '')`)
+	b.until("the answer", `!!window.__got`)
+	time.Sleep(500 * time.Millisecond)
+	if got := b.must(`String(` + fighting + `) + ' ' + String(` + told + `)`); got != "true false" {
+		t.Errorf("fighting, told = %s; want the fight, and no word of how it went", got)
+	}
+	b.until("the news, once it's over", told)
 }
 
 // A line from before the newest one goes under it, not on top.
