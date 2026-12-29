@@ -109,3 +109,15 @@ func TestClearingADungeonEarnsDelverAndCounts(t *testing.T) {
 		t.Fatalf("the realm should count one cleared dungeon, got %d", got)
 	}
 }
+
+// inDungeon reports whether a character is currently delving.
+func (m *Manager) inDungeon(ctx context.Context, key string) bool {
+	s, _ := m.store.HGetAll(ctx, sheetKey(key))
+	return s["dgn"] > 0
+}
+
+// sheetNow is a hero's sheet as it is now.
+func (m *Manager) sheetNow(ctx context.Context, key string) map[string]int64 {
+	s, _ := m.store.HGetAll(ctx, sheetKey(key))
+	return s
+}

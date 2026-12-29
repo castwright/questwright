@@ -60,6 +60,7 @@ type Resolver func(network, account, nick string) string
 // Manager runs the game for one bot.
 type Manager struct {
 	store    store.Store
+	sheets   *heroStore // the same one: every write goes through it
 	out      chat.Sender
 	resolve  Resolver
 	log      *slog.Logger
@@ -154,8 +155,9 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 	if resolve == nil {
 		resolve = func(network, _, nick string) string { return strings.ToLower(network) + "|" + strings.ToLower(nick) }
 	}
+	sheets := &heroStore{Store: store}
 	m := &Manager{
-		store: &heroStore{Store: store}, out: out, resolve: resolve, log: log,
+		store: sheets, sheets: sheets, out: out, resolve: resolve, log: log,
 		interval: interval, baseTTL: baseTTL,
 		questInterval: questInterval, questDuration: questDuration,
 		now:          time.Now,
@@ -1298,6 +1300,7 @@ func (m *Manager) Tick() {
 	if step < 1 {
 		step = 1
 	}
+	m.sheets.recheck()
 	m.tellArrivals(context.Background())
 	m.weatherTick(context.Background())    // roll a fresh sky when the old one blows out
 	m.worldEventTick(context.Background()) // begin/end a realm-wide modifier
@@ -1311,15 +1314,7 @@ func (m *Manager) Tick() {
 	fellows := fellowshipPct(len(roster)) // idling together speeds everyone up
 	for _, p := range roster {
 		ctx := context.Background()
-		if m.inDungeon(ctx, p.key) {
-			m.dungeonTick(ctx, p) // delving: push into the next room instead of roaming
-		} else {
-			m.moveOnMap(ctx, p) // wander the world map (or travel to a town)
-			m.maybeDiscoverDungeon(ctx, p)
-		}
-		m.tickStatus(ctx, p) // poison and other timed effects sap/decay
-		m.drinkIfDowned(ctx, p)
-		if m.tickHP(ctx, p.key) {
+		if m.tickBody(ctx, p) {
 			continue // downed and recovering — no progress this tick
 		}
 		pstep := m.speedUp(step, fellows, m.guildPct(p.key, roster)+m.guildSwiftness(p.key)) // guildmates + vault perks
@@ -1336,6 +1331,47 @@ func (m *Manager) Tick() {
 		m.publish(Event{Kind: EventHero, Hero: p.key})
 	}
 	m.publish(Event{Kind: EventMoves})
+}
+
+// tickBody is a tick for everything about a hero but their level: where they are, what
+// ails them, their health. It reports whether they're down. They're read once, and
+// again only after something that could have changed what the rest looks at: with a
+// store across a network, reading is most of what a tick costs.
+func (m *Manager) tickBody(ctx context.Context, p player) (down bool) {
+	read := func() (map[string]int64, bool) {
+		sheet, err := m.store.HGetAll(ctx, sheetKey(p.key))
+		return sheet, err == nil
+	}
+	sheet, ok := read()
+	if !ok {
+		return false
+	}
+	if sheet["dgn"] > 0 {
+		m.dungeonTick(ctx, p) // delving: push into the next room instead of roaming
+		if sheet, ok = read(); !ok {
+			return false
+		}
+	} else {
+		m.moveOnMap(ctx, p, sheet) // wander the world map (or travel to a town)
+		m.maybeDiscoverDungeon(ctx, p)
+	}
+	poisoned := sheet["poison"] > 0
+	m.tickStatus(ctx, p, sheet) // poison and other timed effects sap/decay
+	if poisoned {
+		if sheet, ok = read(); !ok {
+			return false
+		}
+	}
+	if sheet["dmg"] <= 0 {
+		return false // unhurt
+	}
+	class, _ := m.store.GetStr(ctx, classKey(p.key))
+	if isDowned(sheet, class) && m.drinkIfDowned(ctx, p) {
+		if sheet, ok = read(); !ok {
+			return false
+		}
+	}
+	return m.tickHP(ctx, p.key, class, sheet)
 }
 
 // speedUp is a tick's seconds with both bonuses, each a percentage with 100 for none.

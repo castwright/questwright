@@ -63,12 +63,7 @@ func (m *Manager) freshen(ctx context.Context, key string) {
 
 // tickHP applies natural healing for one tick and reports whether the character is
 // still downed afterward (so the caller can freeze their progress).
-func (m *Manager) tickHP(ctx context.Context, key string) bool {
-	sheet, err := m.store.HGetAll(ctx, sheetKey(key))
-	if err != nil {
-		return false
-	}
-	class, _ := m.store.GetStr(ctx, classKey(key))
+func (m *Manager) tickHP(ctx context.Context, key, class string, sheet map[string]int64) bool {
 	dmg := sheet["dmg"]
 	if dmg > 0 {
 		regen := sheet["level"]/2 + abilityMod(sheet["con"]) + 1

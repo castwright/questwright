@@ -17,11 +17,11 @@ func TestPoisonSapsAndFades(t *testing.T) {
 		t.Fatal("alice should be poisoned")
 	}
 	// two ticks of status: damage accrues, poison counts down to 0
-	m.tickStatus(ctx, p)
+	m.tickStatus(ctx, p, m.sheetNow(ctx, p.key))
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); s["dmg"] <= 0 {
 		t.Fatal("poison should deal damage")
 	}
-	m.tickStatus(ctx, p)
+	m.tickStatus(ctx, p, m.sheetNow(ctx, p.key))
 	if s, _ := st.HGetAll(ctx, sheetKey("net|alice")); poisoned(s) {
 		t.Fatal("poison should have worn off after its duration")
 	}

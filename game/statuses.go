@@ -33,8 +33,7 @@ const (
 )
 
 // tickStatus applies active status effects for one tick and counts them down.
-func (m *Manager) tickStatus(ctx context.Context, p player) {
-	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+func (m *Manager) tickStatus(ctx context.Context, p player, sheet map[string]int64) {
 	if sheet["poison"] > 0 {
 		m.damage(ctx, p.key, poisonDamage(sheet["level"]))
 		if left, _ := m.store.HIncr(ctx, sheetKey(p.key), "poison", -1); left <= 0 {

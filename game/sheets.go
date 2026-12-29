@@ -19,7 +19,32 @@ var errNoHero = errors.New("no hero under that key")
 // so that's always allowed.
 type heroStore struct {
 	store.Store
-	mu sync.RWMutex // held to write while a sheet is deleted, so no write lands just after
+	mu   sync.RWMutex // held to write while a sheet is deleted, so no write lands just after
+	here sync.Map     // the sheets known to be there. Only add one under mu
+	dels int          // how many sheets have been deleted, under mu
+}
+
+// recheck forgets who's known to be there. A tick starts with it, so a sheet that
+// somebody deleted behind our back isn't written to for longer than that.
+func (s *heroStore) recheck() { s.here.Clear() }
+
+// HGetAll also notes that a hero is there, which saves exists from asking.
+func (s *heroStore) HGetAll(ctx context.Context, key string) (map[string]int64, error) {
+	if !isSheet(key) {
+		return s.Store.HGetAll(ctx, key)
+	}
+	s.mu.RLock()
+	before := s.dels
+	s.mu.RUnlock()
+	sheet, err := s.Store.HGetAll(ctx, key) // not under mu: a wipe needn't wait for every read
+	if _, ok := sheet["level"]; ok && err == nil {
+		s.mu.RLock()
+		if s.dels == before { // or it may be gone since
+			s.here.Store(key, true)
+		}
+		s.mu.RUnlock()
+	}
+	return sheet, err
 }
 
 // wonBy is what a hero picks up in a fight, kept outside the sheet, and the look
@@ -47,15 +72,19 @@ func winner(key string) (hero string, ok bool) {
 
 func isSheet(key string) bool { return strings.HasPrefix(key, sheetKey("")) }
 
-// exists is errNoHero if there's no hero on the sheet at key.
+// exists is errNoHero if there's no hero on the sheet at key. Hold mu.
 func (s *heroStore) exists(ctx context.Context, key string) error {
-	sheet, err := s.HGetAll(ctx, key)
+	if _, ok := s.here.Load(key); ok {
+		return nil
+	}
+	sheet, err := s.Store.HGetAll(ctx, key)
 	if err != nil {
 		return err
 	}
 	if _, ok := sheet["level"]; !ok {
 		return errNoHero
 	}
+	s.here.Store(key, true)
 	return nil
 }
 
@@ -105,6 +134,8 @@ func (s *heroStore) Del(ctx context.Context, key string) error {
 	if isSheet(key) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		s.dels++
+		s.here.Delete(key)
 		for _, k := range wonBy(strings.TrimPrefix(key, sheetKey(""))) {
 			if err := s.Store.Del(ctx, k); err != nil {
 				return err
