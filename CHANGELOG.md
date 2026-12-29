@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.56.0](https://github.com/castwright/questwright/compare/v0.55.0...v0.56.0) (2026-12-29)
+
+
+### Features
+
+* **twitch:** read chat with the app's token over a conduit, so the bot is listed under Chat Bots ([b68c043](https://github.com/castwright/questwright/commit/b68c043a32e30b3e8aea9e9111128c3d9a76122a))
+* **twitch:** read chat with the app's token over a conduit, so the bot is listed under Chat Bots ([019caf5](https://github.com/castwright/questwright/commit/019caf526c959dc1910b460227d38845a21c881c))
+
+
+### Bug Fixes
+
+* **twitch:** keep the conduit's chat whole while it attaches, moves and closes ([1c49b41](https://github.com/castwright/questwright/commit/1c49b41bbdf0eaabeffcd14f8daf71c7c0982e6c))
+
 ## [0.55.0](https://github.com/castwright/questwright/compare/v0.54.3...v0.55.0) (2026-12-29)
 
 
