@@ -13,6 +13,7 @@ code { font: .95em ui-monospace, Menlo, Consolas, monospace; background: var(--p
 
 .top, main, footer { max-width: 1080px; margin: 0 auto; padding: 0 1rem; }
 .top { display: flex; justify-content: space-between; align-items: center; padding-block: .8rem; }
+.top nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .2rem 1.2rem; }
 .brand { display: flex; align-items: center; gap: .6rem; font-size: 1.15rem; font-weight: 600; color: var(--text); text-decoration: none; }
 section { margin-top: 3rem; }
 section > p { max-width: 42rem; margin-top: .6rem; }

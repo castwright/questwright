@@ -138,6 +138,7 @@ type toolsView struct {
 
 type homeView struct {
 	SignedIn  bool
+	Invite    bool // joining takes a code
 	Display   string
 	CSRF      string
 	Notice    string
@@ -158,10 +159,12 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 <label><input type="radio" name="world" value="shared"{{if not .Own}} checked{{end}}> The shared world. Your viewers keep one hero across every streamer in it.</label>
 {{if .Room}}<label><input type="radio" name="world" value="own"{{if .Own}} checked{{end}}> {{if .OwnWorld}}Your own world, <code>{{.OwnWorld}}</code>.{{else}}A world of your own. Your viewers' heroes only live there.{{end}}</label>
 {{else}}<p class="dim">There's no room for more separate worlds right now.</p>{{end}}</fieldset>
-{{if .NeedsInvite}}<label>Invite code <input type="text" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>{{end}}
+{{if .NeedsInvite}}<label>Invite code <input type="text" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+<p class="dim">No code? Ask whoever runs this server for one.</p>{{end}}
 <button>{{.Button}}</button></form>{{end}}
 {{if not .SignedIn}}<h1>Bring your stream</h1>
 <p>questwright is an idle RPG your viewers play from your chat. Connect your channel and it starts there. There's nothing to install.</p>
+{{if .Invite}}<p class="warn">It's invite only for now. If your channel isn't in yet, you'll need a code from whoever runs this server, so get that first.</p>{{end}}
 <p>Sign in with the account you stream on:</p>
 <p>{{range .Logins}}<a class="btn" href="/login/{{.}}?next=/studio">{{title .}}</a>{{end}}</p>
 {{else}}<h1>{{.Display}}'s studio</h1>
@@ -201,6 +204,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		v.Invite = s.c.Enrollment == Invite
 		for _, p := range s.c.Platforms {
 			v.Logins = append(v.Logins, p.Type)
 		}

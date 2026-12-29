@@ -2242,3 +2242,14 @@ func TestStudioRemovingAWorldAgain(t *testing.T) {
 		t.Errorf("once she's in the shared world = %d %s", p.code, text(p.body))
 	}
 }
+
+// Find out you need a code before you sign in, not after. And only if you do.
+func TestStudioSaysItsInviteOnly(t *testing.T) {
+	for enrollment, want := range map[string]bool{"invite": true, "open": false} {
+		r := newStudio(t, func(c *Config) { c.Network.Enrollment = enrollment })
+		p := r.browser().get("/studio")
+		if got := strings.Contains(p.body, "invite only"); p.code != http.StatusOK || got != want {
+			t.Errorf("%s: %d, says it's invite only: %v; want %v", enrollment, p.code, got, want)
+		}
+	}
+}

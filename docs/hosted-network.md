@@ -38,6 +38,9 @@ config while the server's running, so it refuses to start if you do. Pick an ID 
 like, too — it's in every link to the world, and naming another one later starts an
 empty world beside it.
 
+The [front page](self-hosting.md#the-front-page) gets an **Add it to your channel**
+button that goes to `/studio`, so that's the address to give people.
+
 `off` takes `/studio` away, and that's all it does. Streamers who joined keep
 playing, but they can't leave or change anything until it's back.
 
