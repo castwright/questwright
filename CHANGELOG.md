@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.54.1](https://github.com/castwright/questwright/compare/v0.54.0...v0.54.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **game:** send a fight before the news of how it went ([5775092](https://github.com/castwright/questwright/commit/5775092c4f73b50eb3633e22799f8ca5408a62cc))
+* **play:** let duels you didn't ask for take over your page once a minute at most ([28341eb](https://github.com/castwright/questwright/commit/28341eb15a6e3bcd5775f19017275229d9846bf7))
+* **play:** let duels you didn't ask for take over your page once a minute at most ([ec19db2](https://github.com/castwright/questwright/commit/ec19db2f32f338762ebad9620a94302b2269b61b))
+
 ## [0.54.0](https://github.com/castwright/questwright/compare/v0.53.1...v0.54.0) (2026-12-29)
 
 
