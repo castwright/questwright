@@ -277,6 +277,14 @@ comes from `offers` on your own hero: what they could do right now.
   get a refusal and not the wrong item. Send it back with `do` as it came.
 - `no` is why it wouldn't work right now. It's left out when it would.
 
+Two are about somebody else. Their `key` is the one the other routes give, whichever
+platform they're on:
+
+- `{"do": "duel", "what": "<key>"}` spars with a hero who's online. After one, yours
+  needs 30 seconds to catch their breath.
+- `{"do": "give", "what": "<key> 50"}` gives gold, and `<key> item 2 epic weapon 12` an
+  item from your stash, written as `equip` has it. There's no taking it back.
+
 `{"do": "look", "what": "hair:bun hat:none skin:1"}` picks what your hero looks like,
 on the play page only. The parts are `skin`, `eye`, `hair`, `shade`, `beard`, `hat`,
 `cloth` and `gear`. Any you leave out stay as they were dealt, and an empty `what` puts

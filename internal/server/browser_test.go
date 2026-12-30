@@ -398,6 +398,7 @@ func TestBrowser(t *testing.T) {
 		{"you can pick your look", phoneViewer, browserMirror},
 		{"towns have buttons", phoneViewer, browserTown},
 		{"your hero is yours to shape", phoneViewer, browserOwn},
+		{"you can deal with others", phoneViewer, browserDealings},
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
 		{"a dead connection is noticed", "Bob", browserSilence},
@@ -1685,6 +1686,52 @@ func browserOwn(t *testing.T, pw *playWorld, b *tab) {
 	b.sees("hero", "Level 0")
 	b.until("no second rebirth", `![...document.querySelectorAll('#own button')].some((b) => b.innerText === 'Be reborn')`)
 	b.fits("a hero reborn")
+}
+
+// A duel and a gift start from the other hero's sheet, and chat hears neither.
+func browserDealings(t *testing.T, pw *playWorld, b *tab) {
+	b.phone()
+	pw.live(true)
+	pw.aliceJoins()
+	b.makeHero(phoneViewer)
+	b.sees("presence", online)
+	pw.standIn(t, "inn", map[string]int64{"gold": 100, "item:ring": 12, "ir:ring": 2})
+	b.load("")
+	b.scenery()
+	b.until("the live connection", `!!window.__streaming`)
+	b.click("own", "Stash")
+	b.sees("own", "Stash, 1 of 12")
+	b.until("Alice to be here", `[...document.getElementById('own-who')?.options || []].some((o) => o.innerText === 'Alice')`)
+	b.fits("with someone to visit")
+	b.click("own", "Visit")
+	b.sees("other", "You and Alice")
+	b.until("the buttons to be in view", `(() => { const e = document.getElementById('give-gold').getBoundingClientRect(); return e.top > 0 && e.bottom < innerHeight; })()`)
+	fill := func(id, value string) {
+		b.must(fmt.Sprintf(`(() => { const i = document.getElementById(%q); i.value = %s; i.form.requestSubmit(); return ''; })()`, id, value))
+	}
+	fill("give-gold", `'40'`)
+	b.sees("other", "gives 40g to Alice")
+	if s := b.must(`document.getElementById('give-gold').value`); s != "" {
+		t.Errorf("%q is still there to give again", s)
+	}
+	fill("give-item", `i.options[1].value`)
+	b.sees("other", "gives Alice a rare ring lvl 12")
+	b.sees("other", "To give an item, put it in your stash first.")
+	b.sees("own", "Stash, 0 of 12")
+	b.click("other", "Duel")
+	b.until("the duel", `document.getElementById('scene').getAttribute('aria-label').includes('is dueling Alice')`)
+	if b.must(`String(document.getElementById('other').open)`) == "true" {
+		t.Error("her sheet's still over the scene")
+	}
+	b.sees("own", "spar")
+	b.fits("after a duel")
+
+	b.realmTab("boards")
+	b.click("panel-boards", phoneViewer)
+	b.until("your own sheet", `document.getElementById('other').open`)
+	if s := b.must(visibleText("other")); strings.Contains(s, "You and") {
+		t.Errorf("you can deal with yourself: %q", s)
+	}
 }
 
 // playing makes Bob's hero and waits until the page hears everything.

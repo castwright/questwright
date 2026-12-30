@@ -22,11 +22,13 @@ export class Deeds {
   fill(kids) {
     const focus = this.body.contains(document.activeElement) ? document.activeElement : null, at = focus?.dataset.do;
     const picked = new Map([...this.body.querySelectorAll('select')].filter((s) => !s.selectedOptions[0]?.defaultSelected).map((s) => [s.id, s.value]));
+    const typed = new Map([...this.body.querySelectorAll('input')].map((i) => [i.id, i.value]));
     this.body.replaceChildren(...kids);
     for (const s of this.body.querySelectorAll('select')) {
       const was = picked.get(s.id);
       if ([...s.options].some((o) => o.value === was)) { s.value = was; s.onchange?.(); }
     }
+    for (const i of this.body.querySelectorAll('input')) i.value = typed.get(i.id) || '';
     if (!focus) return;
     const same = focus.id ? document.getElementById(focus.id) : this.body.querySelector(`[data-do="${at}"]:not(:disabled)`);
     (same || this.body.querySelector('select, button:not(:disabled)'))?.focus();
@@ -35,7 +37,7 @@ export class Deeds {
   async go(what, which) {
     if (this.waiting) return;
     this.waiting = true;
-    const held = [...this.body.querySelectorAll('button:not(:disabled), select')], focus = document.activeElement?.dataset?.do;
+    const held = [...this.body.querySelectorAll('button:not(:disabled), select, input')], focus = document.activeElement?.dataset?.do;
     for (const b of held) b.disabled = true;
     try {
       this.said.textContent = await this.act(what, which);

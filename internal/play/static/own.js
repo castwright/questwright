@@ -7,25 +7,28 @@ import { item } from './panels.js';
 const STASH = 12; // as many as fit
 
 export class Own extends Deeds {
-  // lists is what there is to choose from: help, from the server.
-  constructor(root, act, lists) {
+  // lists is what there is to choose from: help, from the server. look opens
+  // somebody else's sheet.
+  constructor(root, act, lists, look) {
     super(root, act);
     this.asking = lists;
+    this.look = look;
   }
 
   // draw rebuilds this only when something in it changed: it's called every tick, and
   // you may be in the middle of choosing.
-  draw(hero) {
-    this.now = [hero];
+  draw(hero, online) {
+    this.now = [hero, online];
     this.root.hidden = !hero;
     if (!hero) { this.sure = this.drawn = null; this.said.textContent = ''; return; }
     if (!this.lists) this.load();
     if (this.waiting) return;
     const offers = hero.offers.filter((o) => ['stash', 'equip', 'rebirth'].includes(o.do));
-    const what = JSON.stringify([hero.class, hero.race, hero.align, hero.items, hero.stash, offers, !!this.lists, this.sure]);
+    const others = online.filter((o) => o.key !== hero.key).map(({ key, name }) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name));
+    const what = JSON.stringify([others, hero.class, hero.race, hero.align, hero.items, hero.stash, offers, !!this.lists, this.sure]);
     if (what === this.drawn) return;
     this.drawn = what;
-    this.fill([...this.gear(hero, offers), ...(this.lists ? this.choices(hero) : []), ...this.again(offers)]);
+    this.fill([...this.gear(hero, offers), ...(this.lists ? this.choices(hero) : []), ...this.company(others), ...this.again(offers)]);
   }
 
   async load() {
@@ -78,6 +81,15 @@ export class Own extends Deeds {
     const form = el('form', { class: 'pick' }, el('label', { for: pick.id }, label), pick, set, more);
     form.onsubmit = (e) => { e.preventDefault(); go(pick.value); };
     return form;
+  }
+
+  // company is who else is here, to duel or give something to.
+  company(others) {
+    if (!others.length) return [];
+    const pick = el('select', { id: 'own-who' }, others.map((o) => el('option', { value: o.key }, o.name)));
+    const form = el('form', { class: 'pick' }, el('label', { for: pick.id }, 'Hero'), pick, el('button', { 'data-do': 'look' }, 'Visit'));
+    form.onsubmit = (e) => { e.preventDefault(); this.look(pick.value); };
+    return [el('h3', {}, "Who's here"), el('p', { class: 'sub' }, 'Duel them, or give them something.'), form];
   }
 
   again(offers) {
