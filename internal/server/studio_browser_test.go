@@ -5,6 +5,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -73,8 +74,13 @@ func TestBrowserStudio(t *testing.T) {
 	says("Over to Twitch")
 	press("Continue to Twitch")
 	says("Your world: ann")
+	says("Type !rpg in chat to make one, or sign in at " + r.cfg().HTTP.PublicURL + "/w/ann/")
 	press("Keep it out of my chat")
 	says("The bot stays out of your chat.")
+	says("Sign in at " + r.cfg().HTTP.PublicURL + "/w/ann/ and press \"Make my hero\"")
+	if got := b.must(`document.querySelector('.paste').innerText`); strings.Contains(got, "!rpg") {
+		t.Errorf("no bot, and they're to tell people %q", got)
+	}
 	press("Let the bot into my chat")
 	says("The bot reads your chat")
 	b.must(`(document.querySelector('[name=strict]').checked = true, '')`)
