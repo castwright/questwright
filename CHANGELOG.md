@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.69.0](https://github.com/castwright/questwright/compare/v0.68.0...v0.69.0) (2026-12-30)
+
+
+### Features
+
+* **play:** run your guild without typing in chat ([cf74357](https://github.com/castwright/questwright/commit/cf74357b1088b8bc472195f80e04a773e65cae93))
+
 ## [0.68.0](https://github.com/castwright/questwright/compare/v0.67.0...v0.68.0) (2026-12-30)
 
 
