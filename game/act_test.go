@@ -2,8 +2,10 @@ package game
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // at is a new world with alice standing in a town of that kind.
@@ -184,6 +186,82 @@ func TestActRebirth(t *testing.T) {
 	}
 	if feed, err := ReadFeed(context.Background(), m.store, 5); err != nil || len(feed) == 0 || !strings.Contains(feed[0].Text, "REBORN") {
 		t.Errorf("the feed has %+v, %v", feed, err)
+	}
+}
+
+// Duels and gifts from the page go to a hero by ID, whatever network they're on.
+// Both heroes' feeds say so, and chat isn't told.
+func TestActWithOthers(t *testing.T) {
+	const key = "net|alice"
+	ctx := context.Background()
+	m, r := at(t, "", map[string]int64{"gold": 100, itemField("ring"): 3, itemField("boots"): 50, rarityField("boots"): 2})
+	m.Handle(chanMsg("bob", "!rpg"))
+	now := m.now()
+	m.now = func() time.Time { return now }
+	bob, me := HeroID(ctx, m.store, "net|bob"), HeroID(ctx, m.store, key)
+	n := len(r.lines)
+	gold := func(k string) int64 { s, _ := m.store.HGetAll(ctx, sheetKey(k)); return s["gold"] }
+	wins := func() int64 {
+		a, _ := m.store.HGetAll(ctx, sheetKey(key))
+		b, _ := m.store.HGetAll(ctx, sheetKey("net|bob"))
+		return a[duelWinsField()] + b[duelWinsField()]
+	}
+
+	if said, _ := m.Act(key, ActGive, bob+" 40"); gold(key) != 60 || gold("net|bob") != 40 || !strings.Contains(said, "gives 40g to bob") {
+		t.Errorf("said %q, leaving %d and %d", said, gold(key), gold("net|bob"))
+	}
+	feed, _ := ReadFeed(ctx, m.store, 1)
+	if len(feed) != 1 || !strings.Contains(feed[0].Text, "40g") || !slices.Contains(feed[0].Who, bob) || !slices.Contains(feed[0].Who, me) {
+		t.Errorf("the feed has %+v", feed)
+	}
+	for _, bad := range []string{"", bob, bob + " 0", bob + " -5", bob + " 61", bob + " lots", bob + " item", bob + " item 1", "bob 5", me + " 5", bob[:8] + " 5"} {
+		if said, _ := m.Act(key, ActGive, bad); said == "" || gold(key) != 60 {
+			t.Errorf("give %q said %q, leaving %d", bad, said, gold(key))
+		}
+	}
+	if after, _ := ReadFeed(ctx, m.store, 1); after[0].Text != feed[0].Text {
+		t.Errorf("a gift that didn't happen made the feed: %q", after[0].Text)
+	}
+
+	m.Act(key, ActStash, "ring")
+	m.Act(key, ActStash, "boots")
+	if said, _ := m.Act(key, ActGive, bob+" item 1 rare boots 50"); said != stashMoved || len(ReadStash(ctx, m.store, "net|bob")) != 0 {
+		t.Errorf("the wrong number said %q", said)
+	}
+	if said, _ := m.Act(key, ActGive, bob+" item 2 rare boots 50"); !strings.Contains(said, "gives bob a rare boots") {
+		t.Errorf("said %q", said)
+	}
+	if got := ReadStash(ctx, m.store, "net|bob"); len(got) != 1 || got[0].Slot != "boots" {
+		t.Errorf("bob has %+v", got)
+	}
+
+	if said, _ := m.Act(key, ActDuel, bob); !strings.Contains(said, "spar") || wins() != 1 {
+		t.Errorf("said %q, %d won", said, wins())
+	}
+	if said, _ := m.Act(key, ActDuel, bob); !strings.Contains(said, "catching their breath. try again in 30 seconds") || wins() != 1 {
+		t.Errorf("again at once: %q, %d won", said, wins())
+	}
+	now = now.Add(sparRest)
+	if said, _ := m.Act(key, ActDuel, bob); wins() != 2 {
+		t.Errorf("later: %q, %d won", said, wins())
+	}
+	now = now.Add(sparRest)
+	for _, bad := range []string{"", "bob", me, strings.Repeat("0", len(bob))} {
+		if said, _ := m.Act(key, ActDuel, bad); said == "" || wins() != 2 {
+			t.Errorf("duel %q said %q, %d won", bad, said, wins())
+		}
+	}
+	m.Enlist("elsewhere|1", "elsewhere", "carl")
+	carl := HeroID(ctx, m.store, "elsewhere|1")
+	if said, _ := m.Act(key, ActDuel, carl); !strings.Contains(said, "aren't around") {
+		t.Errorf("not here yet: %q", said)
+	}
+	m.PresentHero("elsewhere|1", "elsewhere", "#there")
+	if said, _ := m.Act(key, ActDuel, carl); !strings.Contains(said, "and carl [") {
+		t.Errorf("only on the page, on another network: %q", said)
+	}
+	if len(r.lines) != n {
+		t.Errorf("chat heard %q", r.lines[n:])
 	}
 }
 

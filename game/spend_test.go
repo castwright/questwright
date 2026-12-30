@@ -596,8 +596,8 @@ func TestNothingIsGivenToAWipedHero(t *testing.T) {
 	ctx := context.Background()
 	m, gap, _ := spender(t, map[string]int64{"gold": 50}, stashItem{Slot: "helm", Level: 2})
 	m.wipeChar(ctx, "net|zed")
-	gold := m.giveGold(ctx, "ann", "net|ann", "net|zed", "zed", 50)
-	item := m.giveItem(ctx, "ann", "net|ann", "net|zed", "zed", []string{"!rpg", "give", "zed", "item", "1"})
+	gold, _ := m.giveGold(ctx, "ann", "net|ann", "net|zed", "zed", 50)
+	item, _ := m.giveItem(ctx, "ann", "net|ann", "net|zed", "zed", []string{"1"})
 	if sheet, _ := gap.HGetAll(ctx, sheetKey("net|ann")); sheet["gold"] != 50 {
 		t.Errorf("ann has %dg; want all 50 back\n%s", sheet["gold"], gold)
 	}

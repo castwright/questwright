@@ -42,7 +42,8 @@ func (m *Manager) give(msg chat.Message, fields []string) {
 	}
 
 	if strings.EqualFold(fields[3], "item") {
-		m.out.Say(msg.Network, msg.Channel, m.giveItem(ctx, msg.Nick, fromKey, toKey, target, fields))
+		said, _ := m.giveItem(ctx, msg.Nick, fromKey, toKey, target, fields[4:])
+		m.out.Say(msg.Network, msg.Channel, said)
 		return
 	}
 
@@ -51,61 +52,103 @@ func (m *Manager) give(msg chat.Message, fields []string) {
 		m.out.Say(msg.Network, msg.Channel, "the amount must be a positive number of gold.")
 		return
 	}
-	m.out.Say(msg.Network, msg.Channel, m.giveGold(ctx, msg.Nick, fromKey, toKey, target, amt))
+	said, _ := m.giveGold(ctx, msg.Nick, fromKey, toKey, target, amt)
+	m.out.Say(msg.Network, msg.Channel, said)
 }
 
-func (m *Manager) giveGold(ctx context.Context, nick, fromKey, toKey, target string, amt int64) string {
+// giveQuietly is give from the page: what is a hero's ID, then an amount of gold, or
+// "item" and one from the stash as stashPick has it. It makes both their feeds, since
+// chat isn't told.
+func (m *Manager) giveQuietly(p player, what string) string {
+	const usage = "say who, and how much gold or which item."
+	words := strings.Fields(what)
+	if len(words) < 2 {
+		return usage
+	}
+	if _, ok := m.HeroLevel(p.key); !ok {
+		return "you're not playing. !rpg to start the grind."
+	}
+	ctx := context.Background()
+	toKey, ok := HeroByID(ctx, m.store, words[0])
+	switch {
+	case !ok:
+		return "they aren't playing."
+	case toKey == p.key:
+		return "you can't give to yourself."
+	}
+	to := player{nick: HeroName(ctx, m.store, toKey), key: toKey}
+	var said string
+	if words[1] == "item" {
+		said, ok = m.giveItem(ctx, p.nick, p.key, toKey, to.nick, words[2:])
+	} else {
+		amt, err := strconv.ParseInt(words[1], 10, 64)
+		if err != nil || amt <= 0 {
+			return "the amount must be a positive number of gold."
+		}
+		said, ok = m.giveGold(ctx, p.nick, p.key, toKey, to.nick, amt)
+	}
+	if ok {
+		m.record(said, p, to)
+	}
+	return said
+}
+
+// giveGold and giveItem say how it went, and whether it did.
+func (m *Manager) giveGold(ctx context.Context, nick, fromKey, toKey, target string, amt int64) (said string, ok bool) {
 	m.smu.Lock()
 	defer m.smu.Unlock()
 	from, _ := m.store.HGetAll(ctx, sheetKey(fromKey))
 	if from["gold"] < amt {
-		return fmt.Sprintf("%s only has %dg to give.", nick, from["gold"])
+		return fmt.Sprintf("%s only has %dg to give.", nick, from["gold"]), false
 	}
 	if _, ok := m.HeroLevel(toKey); !ok { // wiped since we looked them up
-		return target + " isn't playing."
+		return target + " isn't playing.", false
 	}
 	c := m.change()
 	c.add(ctx, fromKey, "gold", -amt)
 	c.add(ctx, toKey, "gold", amt)
 	if m.undone(ctx, c) {
-		return notSaved
+		return notSaved, false
 	}
-	return fmt.Sprintf("💸 %s gives %dg to %s.", nick, amt, target)
+	return fmt.Sprintf("💸 %s gives %dg to %s.", nick, amt, target), true
 }
 
-// giveItem transfers a stashed item (by the giver's stash number) to the target's stash.
-func (m *Manager) giveItem(ctx context.Context, nick, fromKey, toKey, target string, fields []string) string {
+// giveItem transfers a stashed item (by the giver's stash number, or as stashPick has it) to the target's stash.
+func (m *Manager) giveItem(ctx context.Context, nick, fromKey, toKey, target string, which []string) (said string, ok bool) {
 	m.smu.Lock()
 	defer m.smu.Unlock()
-	if len(fields) < 5 {
-		return "usage: !rpg give <name> item <#> (the number from !rpg stash)"
+	if len(which) == 0 {
+		return "usage: !rpg give <name> item <#> (the number from !rpg stash)", false
 	}
-	n, err := strconv.Atoi(fields[4])
+	n, err := strconv.Atoi(which[0])
 	mine, stuck := m.readStash(ctx, fromKey)
 	if stuck != nil {
 		m.log.Warn("stash read failed", "err", stuck)
-		return stashStuck
+		return stashStuck, false
 	}
 	if err != nil || n < 1 || n > len(mine) {
-		return "no such stash item. !rpg stash to see yours."
+		return "no such stash item. !rpg stash to see yours.", false
 	}
 	if _, ok := m.HeroLevel(toKey); !ok { // wiped since we looked them up
-		return target + " isn't playing."
+		return target + " isn't playing.", false
 	}
 	theirs, stuck := m.readStash(ctx, toKey)
 	if stuck != nil {
 		m.log.Warn("stash read failed", "err", stuck)
-		return stashStuck
+		return stashStuck, false
 	}
 	if len(theirs) >= stashCap {
-		return target + "'s stash is full — they can't accept it."
+		return target + "'s stash is full — they can't accept it.", false
 	}
 	it := mine[n-1]
+	if len(which) == 4 && strings.Join(which, " ") != stashPick(n-1, it) {
+		return stashMoved, false
+	}
 	c := m.change()
 	c.stash(ctx, toKey, append(theirs, it))
 	c.stash(ctx, fromKey, slices.Delete(mine, n-1, n))
 	if m.undone(ctx, c) {
-		return notSaved
+		return notSaved, false
 	}
-	return fmt.Sprintf("🎁 %s gives %s a %s.", nick, target, stashLabel(it))
+	return fmt.Sprintf("🎁 %s gives %s a %s.", nick, target, stashLabel(it)), true
 }

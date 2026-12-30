@@ -25,6 +25,8 @@ const (
 	ActStash   = "stash"   // bank what they wear in a slot
 	ActEquip   = "equip"   // wear something from the stash; see stashPick
 	ActRebirth = "rebirth" // start over, for good
+	ActDuel    = "duel"    // the hero with the ID what
+	ActGive    = "give"    // see giveQuietly
 	ActLook    = "look"    // drawn as what says; see lookKey. The one with no command
 )
 
@@ -72,6 +74,10 @@ func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 		return m.wear(p.nick, p.key, append([]string{"!rpg", ActEquip}, strings.Fields(what)...)), true
 	case ActRebirth:
 		return m.rebirthQuietly(p), true
+	case ActDuel:
+		return m.sparQuietly(p, what), true
+	case ActGive:
+		return m.giveQuietly(p, what), true
 	case ActLook:
 		if !lookOK(what) {
 			return "", false

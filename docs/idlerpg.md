@@ -383,6 +383,10 @@ the leaderboard. It updates live.
   alignment, move gear in and out of the stash, and be reborn once you're level 50. No
   chat commands needed, and chat doesn't hear about it. A race and a rebirth are for
   good, so those ask twice.
+- **Duels and gifts.** Open another hero's sheet — from the leaderboard, or the list of
+  who's here — to duel them, or give them gold or something from your stash. It makes
+  both your feeds, and chat doesn't hear about it. A duel from the page needs 30
+  seconds' rest before the next.
 - **Buttons for towns.** Pick a town and set out for it. Once you're there, rest,
   shop, enchant or get revived without typing — each button says what it costs.
   They follow the same rules as the `!rpg` commands, and chat doesn't hear

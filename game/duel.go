@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/castwright/questwright/chat"
 )
@@ -91,9 +92,15 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 		m.sayWhich(msg, target, keys)
 		return
 	}
-	opp := opps[0]
+	ch := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: chKey}
+	m.answer(msg.Network, msg.Channel, sparLine, m.spar(ctx, ch, opps[0])...)
+}
 
-	chPow, oppPow := m.duelPower(ctx, chKey), m.duelPower(ctx, opp.key)
+const sparLine = "⚔️ %s [%d] and %s [%d] spar — %s takes it %d–%d! (friendly; %s's %s career win.)"
+
+// spar settles a duel, and returns what goes in sparLine.
+func (m *Manager) spar(ctx context.Context, ch, opp player) []any {
+	chPow, oppPow := m.duelPower(ctx, ch.key), m.duelPower(ctx, opp.key)
 	chWins, oppWins := 0, 0
 	rounds := make([]bool, 3)
 	for r := range rounds {
@@ -104,17 +111,56 @@ func (m *Manager) duel(msg chat.Message, fields []string) {
 			oppWins++
 		}
 	}
-
-	ch := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: chKey}
 	winner, ws, ls := ch, chWins, oppWins
 	if oppWins > chWins {
 		winner, ws, ls = opp, oppWins, chWins
 	}
 	wins, _ := m.store.HIncr(ctx, sheetKey(winner.key), duelWinsField(), 1)
-	m.publish(Event{Kind: EventDuel, Hero: chKey, Duel: &Duel{Rival: opp.key, Power: chPow, RivalPower: oppPow, Rounds: rounds, Won: chWins > oppWins}})
-	m.answer(msg.Network, msg.Channel,
-		"⚔️ %s [%d] and %s [%d] spar — %s takes it %d–%d! (friendly; %s's %s career win.)",
-		ch, chPow, opp, oppPow, winner, ws, ls, winner, ordinal(wins))
+	m.publish(Event{Kind: EventDuel, Hero: ch.key, Duel: &Duel{Rival: opp.key, Power: chPow, RivalPower: oppPow, Rounds: rounds, Won: chWins > oppWins}})
+	return []any{ch, chPow, opp, oppPow, winner, ws, ls, winner, ordinal(wins)}
+}
+
+// sparRest is how long a hero takes to get their breath back after a duel from the
+// page. In chat, everybody sees who's making a nuisance of themselves.
+const sparRest = 30 * time.Second
+
+// sparQuietly is a duel from the page with the hero whose ID that is, on whatever
+// network they're here through. It makes the feed, and chat isn't told.
+func (m *Manager) sparQuietly(p player, id string) string {
+	ctx := context.Background()
+	if _, ok := m.HeroLevel(p.key); !ok {
+		return "you're not playing yet — !rpg to enlist."
+	}
+	key, _ := HeroByID(ctx, m.store, id)
+	if key == p.key {
+		return p.nick + " shadowboxes for a while. it's a draw."
+	}
+	var opp player
+	m.mu.Lock()
+	for _, on := range m.online {
+		if key != "" && on.key == key {
+			opp = on
+		}
+	}
+	now := m.now()
+	wait := sparRest - now.Sub(m.sparred[p.key])
+	if opp.key != "" && wait <= 0 {
+		maps.DeleteFunc(m.sparred, func(_ string, at time.Time) bool { return now.Sub(at) >= sparRest })
+		if m.sparred == nil {
+			m.sparred = map[string]time.Time{}
+		}
+		m.sparred[p.key] = now
+	}
+	m.mu.Unlock()
+	switch {
+	case opp.key == "":
+		return "they aren't around to spar."
+	case wait > 0:
+		return p.nick + " is still catching their breath. try again in " + dur(int64((wait+time.Second-1)/time.Second)) + "."
+	}
+	args := m.spar(ctx, p, opp)
+	m.recordPublic(sparLine, args...)
+	return fmt.Sprintf(sparLine, args...)
 }
 
 // ordinal renders 1→"1st", 2→"2nd", 3→"3rd", 11→"11th", 21→"21st", …

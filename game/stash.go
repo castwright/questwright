@@ -34,6 +34,9 @@ func stashKey(player string) string { return "rpg:stash:" + player }
 // stashStuck is the answer when a stash can't be read.
 const stashStuck = "that stash won't open right now. try again in a moment."
 
+// stashMoved is the answer when what they picked isn't at that number any more.
+const stashMoved = "your stash has changed since. take another look."
+
 // readStash returns what a hero has banked. Don't write a stash back after an
 // error: it isn't empty, it's unknown, and that would lose what's in it.
 func (m *Manager) readStash(ctx context.Context, key string) ([]stashItem, error) {
@@ -156,7 +159,7 @@ func (m *Manager) wear(nick, pkey string, fields []string) string {
 	}
 	it := items[n-1]
 	if len(fields) == 6 && strings.Join(fields[2:], " ") != stashPick(n-1, it) {
-		return "your stash has changed since. take another look."
+		return stashMoved
 	}
 	c := m.change()
 

@@ -6,6 +6,7 @@ import { loadPack, loadSprites } from './sprites.js';
 import { TopDown } from './topdown.js';
 import { Town } from './town.js';
 import { Own } from './own.js';
+import { Dealings } from './dealings.js';
 import { Mirror } from './mirror.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
@@ -13,8 +14,8 @@ import { PAGES } from './pages.js';
 const state = { who: null, hero: null, world: null, boards: [], beat: null, link: true, code: null, online: false };
 const watch = new Watch($('watch'));
 const town = new Town($('town'), act);
-const own = new Own($('own'), act, () => get('help'));
-let scene, heart;
+const own = new Own($('own'), act, () => get('help'), (key) => openHero(key, true));
+let scene, heart, dealings;
 let lastEvent = () => 0; // the ID of the last thing the stream said
 
 const PLATFORMS = { twitch: 'Twitch', youtube: 'YouTube', kick: 'Kick', discord: 'Discord' };
@@ -307,7 +308,8 @@ function setHero(h) {
   if (before && h.level > before.level) scene?.float(`Level ${h.level}!`);
   drawHero();
   town.draw(h, state.world.map.towns);
-  own.draw(h);
+  own.draw(h, state.world.online);
+  if ($('other').open) dealings?.draw(...dealings.now);
   drawScene();
   drawPresence();
   drawMap();
@@ -389,19 +391,33 @@ const soonWorld = later(refreshWorld, 5000);
 const soonBoards = later(refreshBoards, 1500);
 const soonHero = later(checkHero, 5000);
 
-async function openHero(key) {
+// openHero shows somebody's sheet. visit goes straight to what you can do with them.
+async function openHero(key, visit) {
   const d = $('other');
   const close = el('button', { type: 'button', class: 'close' }, 'Close');
   close.onclick = () => d.close();
-  let body;
+  let body, box;
+  dealings = null;
   try {
     const h = await get(`hero/${encodeURIComponent(key)}`);
-    body = panels.sheet(h, portrait(h));
+    box = el('div');
+    dealings = new Dealings(box, act, () => state.hero, duel);
+    dealings.draw(h);
+    body = [...panels.sheet(h, portrait(h)), box];
   } catch {
     body = [el('p', {}, "Couldn't open that hero. Try again in a moment.")];
   }
   d.replaceChildren(close, ...body);
   if (!d.open) d.showModal();
+  if (visit === true) box?.scrollIntoView();
+}
+
+// duel gets everything out of the way of the scene. How it went shows by your hero.
+function duel(key) {
+  $('other').close();
+  $('page').close();
+  $('scene').scrollIntoView({ block: 'nearest' });
+  own.go('duel', key);
 }
 
 // The address says which page is open (#help, #hall, #bestiary), so pages can be

@@ -77,8 +77,9 @@ type Manager struct {
 	paused   atomic.Bool             // when set, Tick freezes the whole game
 	pausedAt atomic.Int64            // when that was, in unix seconds; 0 when it isn't
 
-	mu     sync.Mutex
-	online map[string]player // SharedNicks.Key, or webEntry -> online player
+	mu      sync.Mutex
+	online  map[string]player    // SharedNicks.Key, or webEntry -> online player
+	sparred map[string]time.Time // hero -> their last duel from the page
 
 	qmu sync.Mutex
 	// questSave is held while the quest is written to the store, so saves don't overlap.
