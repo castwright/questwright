@@ -2,6 +2,8 @@ package game
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 
 	"github.com/castwright/questwright/chat"
 	"github.com/castwright/questwright/store"
@@ -17,7 +19,13 @@ const (
 	ActEnchant = "enchant" // a slot, at a market
 	ActBless   = "bless"   // at a temple
 	ActRevive  = "revive"
-	ActLook    = "look" // drawn as what says; see lookKey. The one with no command
+	ActClass   = "class"   // become a what
+	ActRace    = "race"    // be born a what, once
+	ActAlign   = "align"   // one of Alignments
+	ActStash   = "stash"   // bank what they wear in a slot
+	ActEquip   = "equip"   // wear something from the stash; see stashPick
+	ActRebirth = "rebirth" // start over, for good
+	ActLook    = "look"    // drawn as what says; see lookKey. The one with no command
 )
 
 // asker is the hero behind a chat command, answered where they asked.
@@ -52,6 +60,18 @@ func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 		return m.bless(p), true
 	case ActRevive:
 		return m.revive(p), true
+	case ActClass:
+		return m.setClass(p, what), true
+	case ActRace:
+		return m.setRace(p, what), true
+	case ActAlign:
+		return m.setAlign(p, strings.Fields(what)), true
+	case ActStash:
+		return m.bank(p.nick, p.key, []string{"!rpg", ActStash, what}), true
+	case ActEquip:
+		return m.wear(p.nick, p.key, append([]string{"!rpg", ActEquip}, strings.Fields(what)...)), true
+	case ActRebirth:
+		return m.rebirthQuietly(p), true
 	case ActLook:
 		if !lookOK(what) {
 			return "", false
@@ -64,16 +84,17 @@ func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 // Offer is something a hero could do where they are.
 type Offer struct {
 	Do     string `json:"do"`
-	What   string `json:"what,omitempty"`   // the slot, "potion" or "mount"
+	What   string `json:"what,omitempty"`   // the slot, "potion", "mount", or which of the stash
 	Level  int64  `json:"level,omitempty"`  // of what's for sale
 	Rarity string `json:"rarity,omitempty"` // what enchanting makes it
 	Price  int64  `json:"price,omitempty"`  // gold
 	No     string `json:"no,omitempty"`     // why they can't, if they can't
 }
 
-// ReadOffers lists what the hero under key could do right now, besides travel:
-// whatever the town they're in is for, and a draught if they carry one. Gear
-// that wouldn't be an improvement isn't listed.
+// ReadOffers lists what the hero under key could do right now, besides travel and
+// choosing who they are: whatever the town they're in is for, a draught if they
+// carry one, what they wear into the stash and what's in it back out, and rebirth.
+// Gear that wouldn't be an improvement isn't listed at the market.
 func ReadOffers(ctx context.Context, st store.Store, key string) []Offer {
 	sheet, _ := st.HGetAll(ctx, sheetKey(key))
 	out := []Offer{}
@@ -98,6 +119,21 @@ func ReadOffers(ctx context.Context, st store.Store, key string) []Offer {
 	hurt := curHP(sheet, class) < maxHP(sheet, class) || poisoned(sheet)
 	if sheet["pots"] > 0 && hurt {
 		add(Offer{Do: ActQuaff}, "")
+	}
+	var banked []stashItem
+	blob, err := st.GetStr(ctx, stashKey(key))
+	if err == nil && (blob == "" || json.Unmarshal([]byte(blob), &banked) == nil) {
+		for _, s := range itemSlots {
+			if sheet[itemField(s)] > 0 {
+				add(Offer{Do: ActStash, What: s}, unless(len(banked) < stashCap, "the stash is full"))
+			}
+		}
+		for i, it := range banked {
+			add(Offer{Do: ActEquip, What: stashPick(i, it)}, "")
+		}
+	}
+	if lvl >= rebirthLevel {
+		add(Offer{Do: ActRebirth}, "")
 	}
 	x, y, placed := playerPos(sheet)
 	t := atTown(x, y)

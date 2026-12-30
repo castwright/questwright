@@ -121,6 +121,12 @@ func (m *Manager) bank(nick, pkey string, fields []string) string {
 	return fmt.Sprintf("🎒 %s banks their %s (%d/%d stashed).", nick, slot, len(items), stashCap)
 }
 
+// stashPick names a stashed item for the page: its number, then what it is, so a
+// stash that's changed since can't hand over something else.
+func stashPick(i int, it stashItem) string {
+	return fmt.Sprintf("%d %s %s %d", i+1, rarityName(it.Rarity), it.Slot, it.Level)
+}
+
 // equip handles !rpg equip <#> — equip a stashed item, swapping the current one
 // in that slot back into the stash.
 func (m *Manager) equip(msg chat.Message, fields []string) {
@@ -149,6 +155,9 @@ func (m *Manager) wear(nick, pkey string, fields []string) string {
 		return "no such stash item. !rpg stash to see yours."
 	}
 	it := items[n-1]
+	if len(fields) == 6 && strings.Join(fields[2:], " ") != stashPick(n-1, it) {
+		return "your stash has changed since. take another look."
+	}
 	c := m.change()
 
 	// swap the currently-equipped item in that slot back into the stash

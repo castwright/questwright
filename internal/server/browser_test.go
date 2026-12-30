@@ -397,6 +397,7 @@ func TestBrowser(t *testing.T) {
 		{"heroes ride what they own", "Bob", browserMounts},
 		{"you can pick your look", phoneViewer, browserMirror},
 		{"towns have buttons", phoneViewer, browserTown},
+		{"your hero is yours to shape", phoneViewer, browserOwn},
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
 		{"a dead connection is noticed", "Bob", browserSilence},
@@ -1628,7 +1629,7 @@ func browserTown(t *testing.T, pw *playWorld, b *tab) {
 	b.click("town", "Weapon")
 	b.sees("town", "buys a level-10 weapon for 80g")
 	b.sees("town", "You have 20g")
-	b.sees("hero", "common weapon 10")
+	b.sees("own", "common weapon 10")
 	if n := b.must(`String([...document.querySelectorAll('#town button:not(:disabled)')].map((b) => b.innerText))`); n != "Set out" {
 		t.Errorf("with 20g you could still press %q", n)
 	}
@@ -1638,6 +1639,52 @@ func browserTown(t *testing.T, pw *playWorld, b *tab) {
 	b.sees("town", "sets out for Idlecrest")
 	b.sees("town", "At the market") // until they're out of it
 	b.sees("where", "Travelling to Idlecrest")
+}
+
+// Who your hero is, what they wear and starting over, all without a word in chat.
+func browserOwn(t *testing.T, pw *playWorld, b *tab) {
+	b.phone()
+	if s := b.must(visibleText("own")); s != "" {
+		t.Errorf("signed out, but there's %q to choose", s)
+	}
+	b.makeHero(phoneViewer)
+	pw.standIn(t, "inn", map[string]int64{"level": 50, "gold": 100, "item:ring": 12, "ir:ring": 2, "item:boots": 7})
+	b.load("")
+	b.sees("own", "Who they are")
+	b.fits("everything you can choose")
+	pick := func(what, value string) {
+		b.must(fmt.Sprintf(`(() => { const s = document.getElementById('own-%s'); s.value = %q; s.onchange(); s.form.requestSubmit(); return ''; })()`, what, value))
+	}
+
+	pick("class", "wizard")
+	b.sees("own", "is now a wizard")
+	b.sees("hero", "wizard")
+	pick("align", "chaotic good")
+	b.sees("own", "is now chaotic good")
+
+	// A race is for good, so it asks first.
+	pick("race", "elf")
+	b.sees("own", "Be elf for good?")
+	b.click("own", "Not now")
+	b.until("the list again", `!!document.getElementById('own-race')`)
+	pick("race", "dwarf")
+	b.sees("own", "Be dwarf for good?")
+	b.click("own", "Yes")
+	b.sees("own", "is now a dwarf")
+	b.until("no more races", `!document.getElementById('own-race')`)
+
+	b.click("own", "Stash") // the first: rings come before boots, or the other way round
+	b.sees("own", "Stash, 1 of 12")
+	b.click("own", "Equip")
+	b.sees("own", "Stash, 0 of 12")
+
+	b.click("own", "Be reborn")
+	b.sees("own", "Go back to level 0?")
+	b.click("own", "Yes")
+	b.sees("own", "REBORN")
+	b.sees("hero", "Level 0")
+	b.until("no second rebirth", `![...document.querySelectorAll('#own button')].some((b) => b.innerText === 'Be reborn')`)
+	b.fits("a hero reborn")
 }
 
 // playing makes Bob's hero and waits until the page hears everything.

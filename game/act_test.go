@@ -43,6 +43,7 @@ func TestOffersAreTrue(t *testing.T) {
 			{"gold": 9000, "dmg": 5, "pots": 1},
 			{"gold": 9000, "poison": 3, "pots": 1},
 			{"gold": 9000, "dmg": 9999, "bless": 2},
+			{"level": rebirthLevel},
 			{"gold": 900, itemField("ring"): 3, itemField("boots"): 50, itemField("helm"): 8, rarityField("helm"): 4, itemField("charm"): 9, rarityField("charm"): 2},
 		} {
 			first, _ := at(t, service, sheet)
@@ -70,7 +71,7 @@ func TestOffersAreTrue(t *testing.T) {
 			}
 		}
 	}
-	for _, do := range []string{ActQuaff, ActRest, ActBuy, ActEnchant, ActBless, ActRevive} {
+	for _, do := range []string{ActQuaff, ActRest, ActBuy, ActEnchant, ActBless, ActRevive, ActStash, ActRebirth} {
 		if !seen[do] {
 			t.Errorf("%s was never on offer", do)
 		}
@@ -84,7 +85,106 @@ func itemsAnd(m *Manager, key string) string {
 	for _, i := range c.Items {
 		b.WriteString(i.Slot + i.Rarity + dur(i.Level))
 	}
-	return b.String() + dur(c.HP) + dur(c.Gold) + dur(c.Draughts) + c.Mount + strings.Repeat("p", boolInt(c.Poisoned)) + strings.Repeat("b", boolInt(c.Blessed))
+	for _, i := range ReadStash(context.Background(), m.store, key) {
+		b.WriteString("stashed" + i.Slot + i.Rarity + dur(i.Level))
+	}
+	return b.String() + dur(c.Rebirths) + dur(c.HP) + dur(c.Gold) + dur(c.Draughts) + c.Mount + strings.Repeat("p", boolInt(c.Poisoned)) + strings.Repeat("b", boolInt(c.Blessed))
+}
+
+// Who your hero is can be chosen from the page, in the words of the lists it's given.
+func TestActChoices(t *testing.T) {
+	const key = "net|alice"
+	m, r := at(t, "", nil)
+	n := len(r.lines)
+	look := func() CharView { c, _ := ReadChar(context.Background(), m.store, key); return c }
+	for _, c := range Classes() {
+		if said, ok := m.Act(key, ActClass, c.Name); !ok || look().Class != c.Name {
+			t.Errorf("class %s said %q", c.Name, said)
+		}
+	}
+	for _, a := range Alignments() {
+		if said, ok := m.Act(key, ActAlign, a); !ok || look().Align != a {
+			t.Errorf("align %s said %q, and they're %s", a, said, look().Align)
+		}
+	}
+	if said, _ := m.Act(key, ActRace, "elf"); look().Race != "elf" {
+		t.Errorf("race said %q", said)
+	}
+	if said, _ := m.Act(key, ActRace, "dwarf"); look().Race != "elf" || !strings.Contains(said, "already set") {
+		t.Errorf("born twice: %q", said)
+	}
+	before := look()
+	for _, do := range []string{ActClass, ActRace, ActAlign, ActStash, ActEquip, ActRebirth} {
+		for _, what := range []string{"", "nonsense"} {
+			if said, ok := m.Act(key, do, what); !ok || said == "" {
+				t.Errorf("%s %q said %q", do, what, said)
+			}
+			if said, _ := m.Act("net|nobody", do, what); said == "" {
+				t.Errorf("nobody's %s %q said nothing", do, what)
+			}
+		}
+	}
+	if after := look(); after.Class != before.Class || after.Align != before.Align || after.Race != before.Race || after.Level != before.Level {
+		t.Errorf("nonsense changed %+v to %+v", before, after)
+	}
+	if len(r.lines) != n {
+		t.Errorf("chat heard %q", r.lines[n:])
+	}
+}
+
+// What's in the stash can move between looking and pressing. You get what you
+// picked, or nothing.
+func TestActEquip(t *testing.T) {
+	const key = "net|alice"
+	m, _ := at(t, "", map[string]int64{itemField("ring"): 3, itemField("boots"): 50, rarityField("boots"): 2})
+	for _, slot := range []string{"ring", "boots"} {
+		m.Act(key, ActStash, slot)
+	}
+	picks := func() (out []string) {
+		for _, o := range ReadOffers(context.Background(), m.store, key) {
+			if o.Do == ActEquip {
+				out = append(out, o.What)
+			}
+		}
+		return out
+	}
+	old := picks()
+	if len(old) != 2 {
+		t.Fatalf("offered %q", old)
+	}
+	if said, _ := m.Act(key, ActEquip, old[0]); !strings.Contains(said, "equips the common ring") {
+		t.Fatalf("said %q", said)
+	}
+	for _, stale := range old {
+		if said, _ := m.Act(key, ActEquip, stale); len(picks()) != 1 || !strings.Contains(said, "changed") && !strings.Contains(said, "no such") {
+			t.Errorf("%q, from before, said %q", stale, said)
+		}
+	}
+	if said, _ := m.Act(key, ActEquip, picks()[0]); !strings.Contains(said, "equips the rare boots") {
+		t.Errorf("said %q", said)
+	}
+	m.Act(key, ActStash, "ring")
+	m.Handle(chanMsg("alice", "!rpg equip 1 please")) // chat's never had to be exact
+	if len(picks()) != 0 {
+		t.Errorf("chat couldn't equip: %q left", picks())
+	}
+}
+
+// Rebirth from the page makes the realm's feed, but chat isn't told.
+func TestActRebirth(t *testing.T) {
+	m, r := at(t, "", map[string]int64{"level": rebirthLevel})
+	n := len(r.lines)
+	said, _ := m.Act("net|alice", ActRebirth, "")
+	c, _ := ReadChar(context.Background(), m.store, "net|alice")
+	if !strings.Contains(said, "REBORN") || c.Level != 0 || c.Rebirths != 1 {
+		t.Errorf("said %q, level %d, reborn %d times", said, c.Level, c.Rebirths)
+	}
+	if len(r.lines) != n {
+		t.Errorf("chat heard %q", r.lines[n:])
+	}
+	if feed, err := ReadFeed(context.Background(), m.store, 5); err != nil || len(feed) == 0 || !strings.Contains(feed[0].Text, "REBORN") {
+		t.Errorf("the feed has %+v, %v", feed, err)
+	}
 }
 
 func boolInt(b bool) int {

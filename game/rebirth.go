@@ -41,18 +41,27 @@ func stars(reb int64) string {
 	return fmt.Sprintf("★%d ", reb)
 }
 
+const rebornLine = "🌟 %s is REBORN — prestige ★%d! their level falls to 0, but they keep their gold, gear, and glory, and now grind %d%% faster forever. a legend begins anew."
+
 // rebirth handles !rpg rebirth — the prestige reset, available at high level.
 func (m *Manager) rebirth(msg chat.Message) {
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
-	reb, refusal := m.reborn(context.Background(), msg.Nick, pkey)
+	p := m.asker(msg)
+	reb, refusal := m.reborn(context.Background(), p.nick, p.key)
 	if refusal != "" {
 		m.out.Say(msg.Network, msg.Channel, refusal)
 		return
 	}
-	p := player{network: msg.Network, nick: msg.Nick, channel: msg.Channel, key: pkey}
-	m.answer(p.network, p.channel,
-		"🌟 %s is REBORN — prestige ★%d! their level falls to 0, but they keep their gold, gear, and glory, and now grind %d%% faster forever. a legend begins anew.",
-		p, reb, 100-rebSpeed(reb))
+	m.answer(p.network, p.channel, rebornLine, p, reb, 100-rebSpeed(reb))
+}
+
+// rebirthQuietly is rebirth from the page: it makes the feed, and chat isn't told.
+func (m *Manager) rebirthQuietly(p player) string {
+	reb, refusal := m.reborn(context.Background(), p.nick, p.key)
+	if refusal != "" {
+		return refusal
+	}
+	m.recordPublic(rebornLine, p, reb, 100-rebSpeed(reb))
+	return fmt.Sprintf(rebornLine, p, reb, 100-rebSpeed(reb))
 }
 
 // reborn starts a hero over, and returns how many times they have. If they can't,
