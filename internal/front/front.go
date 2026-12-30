@@ -81,6 +81,8 @@ type Stream struct {
 	Channel
 	World  string
 	Shared bool // with other streamers
+	// PageOnly is no bot in its chat, so there's no use typing there.
+	PageOnly bool
 }
 
 // Path is where its world's play page is.

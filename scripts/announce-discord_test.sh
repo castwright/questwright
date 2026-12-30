@@ -137,4 +137,15 @@ run "$hook" 404 check
 [ "$rc" -ne 0 ] || fail "check, dead webhook: should have failed"
 echo "ok: check -> says if the webhook works, posts nothing"
 
+release false false '## 1.2.3
+
+### Features
+
+* the shop closes at night ([3bd01ce](https://example.test/c/3bd01ce)), closes [#5](https://example.test/5)'
+run "$hook" 200 post v1.2.3
+[ "$rc" -eq 0 ] || fail "closes: exited $rc: $log"
+jq -e '.embeds[0].description | startswith("• the shop closes at night\n")' "$work/sent.json" > /dev/null ||
+  fail "closes: $(jq .embeds[0].description "$work/sent.json")"
+echo "ok: \"closes\" in a sentence -> kept, the issue link isn't"
+
 echo "All Discord announcement checks passed."

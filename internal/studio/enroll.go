@@ -436,7 +436,16 @@ func (s *Service) place(ctx context.Context, o op, grant connections.Token) erro
 		}
 	}
 	if len(o.Was) == 1 && o.Was[0].World == o.World && o.Was[0].Name == o.Channel.Name {
-		return nil // it's there already, with a new grant
+		// It's there already, with a new grant. They may have changed their mind about these.
+		if o.Was[0].Listed != o.Channel.Listed {
+			if err := s.c.Net.SetListed(ctx, o.Channel, o.Channel.Listed); err != nil {
+				return err
+			}
+		}
+		if o.Was[0].PageOnly != o.Channel.PageOnly {
+			return s.c.Net.SetPageOnly(ctx, o.Channel, o.Channel.PageOnly)
+		}
+		return nil
 	}
 	return s.c.Net.MoveChannel(ctx, o.World, o.Channel, o.Was...)
 }

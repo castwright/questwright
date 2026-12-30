@@ -255,7 +255,7 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 		var app atomic.Pointer[helix]
 		app.Store(api)
 		wg.Go(func() { r.keepApp(ctx, &app, ts) })
-		a.sendLoop(ctx, &app, r.botAPI, bot.UserID)
+		a.sendLoop(ctx, hub, &app, r.botAPI, bot.UserID)
 	})
 	wg.Go(func() { r.checkLive(ctx) })
 	wg.Go(func() { r.fail(a.revalidate(ctx, botTS)) })
@@ -807,8 +807,8 @@ func (a *Adapter) onChat(hub adapter.Hub, bot identity, heard *recent, raw json.
 	if ev.ChatterID == bot.UserID {
 		return // our own line
 	}
-	if a.channel(ev.BroadcasterLogin) == nil {
-		return // we've left, so this copy mustn't stand in for one that counts
+	if a.channel(ev.BroadcasterLogin) == nil || hub.PageOnly(ev.BroadcasterLogin) {
+		return // we've left, or we don't read it: this copy mustn't stand in for one that counts
 	}
 	id, channel := ev.MessageID, ev.BroadcasterLogin
 	if ev.SourceMessageID != "" {
