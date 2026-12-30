@@ -25,7 +25,7 @@ export function sheet(h, picture) {
     el('p', { class: 'meter' }, el('span', {}, 'Next level'), el('span', { 'data-ttl': '' }, dur(h.ttl))),
     el('p', { class: 'meter' }, el('span', {}, `Hit points${h.poisoned ? ' (poisoned)' : ''}${h.blessed ? ' (blessed)' : ''}`), el('span', {}, `${num(h.hp)} of ${num(h.max_hp)}`)),
     bar('hp', h.hp, h.max_hp),
-    el('dl', { class: 'stats' }, [['Power', h.power], ['Gold', h.gold], ['Kills', h.kills], ['Duels won', h.duel_wins], ['Draughts', h.draughts], ['Species', `${h.species}/${h.species_all}`]]
+    el('dl', { class: 'stats' }, [['Power', h.power], ['Gold', h.gold], ['Kills', h.kills], ['Duels won', h.duel_wins], ['Draughts', h.draughts], ['Species', `${h.species}/${h.species_all}`], ...(h.streams ? [['Streams', h.streams]] : [])]
       .map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, typeof v === 'number' ? num(v) : v)))),
   ];
   if (h.abilities?.length) {

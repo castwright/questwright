@@ -129,6 +129,7 @@ type Manager struct {
 	plays    func(key string) bool     // whether someone with no hero here already plays; see SetPlays
 
 	streams func(network, channel string) string // whose stream a channel is, nil when they're all one
+	stays   map[stay]time.Time                   // since when, zero once it's been counted; see wanderTick
 }
 
 // Manager is the presence sink for its world.
@@ -1299,6 +1300,7 @@ func (m *Manager) Tick() {
 	m.guildRaidTick(context.Background())  // advance any guild raids
 	m.worldBossTick(context.Background())  // advance an active raid
 	m.maybeWorldBoss(context.Background()) // or rarely raise one
+	m.wanderTick(context.Background())
 	roster := m.snapshot()
 	fellows := fellowshipPct(len(roster)) // idling together speeds everyone up
 	for _, p := range roster {
