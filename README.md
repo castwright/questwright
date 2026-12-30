@@ -37,11 +37,13 @@ questwright doesn't need either.
   bot calls out the fights, loot and level-ups.
 - **On the play page**, their hero walks through whatever terrain they're in, with
   their sheet, the feed, a map and the leaderboards underneath. Signed in with the
-  page open, they level up while the stream is live without typing a word.
+  page open, they level up while the stream is live without typing a word. They can
+  run the hero from there too: class, race, gear, duels, gifts and their guild.
 - **When the stream does something**, the game notices. A raid brings a world boss, a
   sub drops loot, and cheers and Super Chats are a push from the gods.
 
-Link a few platforms and they all drive the same hero.
+Link a few platforms and they all drive the same hero. On a server with several
+streams, one `!rpg` covers all of them, except worlds on the `classic` rules.
 
 ## What works today
 
