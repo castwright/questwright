@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.71.0](https://github.com/castwright/questwright/compare/v0.70.0...v0.71.0) (2026-12-30)
+
+
+### Features
+
+* **studio:** keep the bot out of your chat and play from the page ([ee36f90](https://github.com/castwright/questwright/commit/ee36f90f477727183a21caed5a73c42601672221))
+* **studio:** play on a stream with no bot in its chat ([d94c8cc](https://github.com/castwright/questwright/commit/d94c8ccc0babb3ac0ada2328fdc9e5b52d84f7f0))
+
 ## [0.70.0](https://github.com/castwright/questwright/compare/v0.69.0...v0.70.0) (2026-12-30)
 
 
