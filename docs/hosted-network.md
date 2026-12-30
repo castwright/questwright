@@ -173,7 +173,8 @@ runs the server.
 2. Pick where it plays:
    - **The shared world** — your viewers keep one hero across every streamer in it.
      Ten minutes in a stream that's new to them earns their hero some gold, once per
-     streamer, and the hero sheet counts the streams they've played in.
+     streamer, and the hero sheet counts the streams they've played in. They have to be in
+     the chat for it, not only have the game open.
      Boss fights and quests are everybody's.
    - **A world of your own** — heroes, bosses and settings that are just your
      community's. Viewers who already play on this server don't have to type `!rpg`

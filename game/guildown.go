@@ -27,6 +27,7 @@ type OwnGuild struct {
 	Raid      string      `json:"raid"`       // who they're fighting, empty if nobody
 	RaidPct   int64       `json:"raid_pct"`   // how much of it is left
 	RaidPrice int64       `json:"raid_price"` // to call one, from the vault
+	Raided    int64       `json:"raided"`     // unix, when they last did. On stream there are two hours between them
 }
 
 // ReadOwnGuild is the guild of the hero under key, or nil if they're in none.
@@ -43,7 +44,7 @@ func ReadOwnGuild(ctx context.Context, st store.Store, key string) (*OwnGuild, e
 		if !slices.Contains(g.Members, key) {
 			continue
 		}
-		out := &OwnGuild{Name: g.Name, Vault: g.Vault, RaidPrice: guildRaidCost}
+		out := &OwnGuild{Name: g.Name, Vault: g.Vault, RaidPrice: guildRaidCost, Raided: g.Raided}
 		for _, member := range g.Members {
 			out.Members = append(out.Members, HeroName(ctx, st, member))
 		}
@@ -90,7 +91,7 @@ func (m *Manager) guildQuietly(p player, what string) string {
 	case "perk":
 		return m.perkCmd(ctx, p.nick, p.key, args)
 	case "raid":
-		if p.network == "" {
+		if !m.IsOnline(p.key) {
 			return p.nick + " has to be online to call a raid."
 		}
 		line, refusal := m.summonRaid(ctx, p.network, p.channel, p.nick, p.key)

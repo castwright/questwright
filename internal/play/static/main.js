@@ -17,7 +17,7 @@ const state = { who: null, hero: null, world: null, boards: [], beat: null, link
 const watch = new Watch($('watch'));
 const town = new Town($('town'), act);
 const own = new Own($('own'), act, () => get('help'), (key) => openHero(key, true));
-const guild = new Guild($('guild'), act, () => get('guild'), () => hasChat());
+const guild = new Guild($('guild'), act, () => get('guild'), () => hasChat(), () => isStream());
 const party = new Party($('party'), act, () => get('party'));
 let scene, heart, dealings;
 let lastEvent = () => 0; // the ID of the last thing the stream said
@@ -155,7 +155,7 @@ const hold = (fn) => { if (scene?.busy) held.push(fn); else fn(); };
 async function act(what, which) {
   const { hero, said } = await post('api/act', state.who.csrf, { do: what, what: which });
   heard(hero);
-  await new Promise((done) => { setTimeout(() => hold(() => { if (hero) setHero(hero); done(); }), 200); });
+  await new Promise((done) => { setTimeout(() => hold(() => { try { if (hero) setHero(hero); } finally { done(); } }), 200); });
   return said;
 }
 
@@ -424,6 +424,7 @@ async function openHero(key, visit) {
 
 // duel gets everything out of the way of the scene. How it went shows by your hero.
 function duel(key) {
+  if (own.waiting) return; // still busy with the last thing you pressed
   $('other').close();
   $('page').close();
   $('scene').scrollIntoView({ block: 'nearest' });

@@ -39,8 +39,9 @@ type guild struct {
 	Founder string           `json:"founder"`
 	Members []string         `json:"members"`
 	Vault   int64            `json:"vault"`
-	Perks   map[string]int64 `json:"perks,omitempty"` // perk name -> level
-	Raid    *guildRaid       `json:"raid,omitempty"`  // the active guild raid, if any
+	Perks   map[string]int64 `json:"perks,omitempty"`  // perk name -> level
+	Raid    *guildRaid       `json:"raid,omitempty"`   // the active guild raid, if any
+	Raided  int64            `json:"raided,omitempty"` // unix, when they last called one
 }
 
 // guildBook is every guild in the realm, keyed by the guild's slug.
@@ -393,7 +394,17 @@ func (m *Manager) guildLeave(ctx context.Context, nick, key string) string {
 	name := g.Name
 	left := m.dropFromGuild(ctx, key)
 	if left > 0 && m.rules.Name() == "stream" { // classic lets it go down with the guild
-		_, _ = m.store.HIncr(ctx, sheetKey(key), "gold", left)
+		if _, err := m.store.HIncr(ctx, sheetKey(key), "gold", left); err != nil {
+			m.log.Warn("a vault wasn't paid out, so its guild stands", "err", err)
+			m.gmu.Lock()
+			if slug := guildSlug(name); m.book().Guilds[slug] == nil {
+				g.Members, g.Vault = []string{key}, left
+				m.book().Guilds[slug] = g
+			}
+			m.gmu.Unlock()
+			m.saveGuilds(ctx)
+			return notSaved
+		}
 		return fmt.Sprintf("🛡 %s leaves %s, the last one out, and takes the %dg left in its vault.", nick, name, left)
 	}
 	return fmt.Sprintf("🛡 %s leaves %s.", nick, name)

@@ -76,9 +76,14 @@ func (m *Manager) reborn(ctx context.Context, nick, key string) (reb int64, refu
 	if sheet["level"] < rebirthLevel {
 		return 0, fmt.Sprintf("%s must reach level %d to be reborn — you're only level %d.", nick, rebirthLevel, sheet["level"])
 	}
-	reb, _ = m.store.HIncr(ctx, sheetKey(key), "reb", 1)
-	_ = m.store.HSet(ctx, sheetKey(key), "level", 0)
-	_ = m.store.HSet(ctx, sheetKey(key), "ttl", m.ttlForReb(0, reb))
+	reb = sheet["reb"] + 1
+	c := m.change()
+	c.add(ctx, key, "reb", 1)
+	c.set(ctx, key, "ttl", m.ttlForReb(0, reb), sheet["ttl"])
+	c.set(ctx, key, "level", 0, sheet["level"])
+	if m.undone(ctx, c) {
+		return 0, notSaved
+	}
 	_, _ = m.store.ZIncr(ctx, boardKey(), key, -sheet["level"]) // rank falls back to 0
 	m.freshen(ctx, key)
 	return reb, ""

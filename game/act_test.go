@@ -49,7 +49,7 @@ func TestOffersAreTrue(t *testing.T) {
 			{"gold": 900, itemField("ring"): 3, itemField("boots"): 50, itemField("helm"): 8, rarityField("helm"): 4, itemField("charm"): 9, rarityField("charm"): 2},
 		} {
 			first, _ := at(t, service, sheet)
-			for _, o := range ReadOffers(ctx, first.store, key) {
+			for _, o := range ReadOffers(ctx, first.store, key, ReadStash(ctx, first.store, key)) {
 				m, r := at(t, service, sheet) // each from the same start
 				before, chat := itemsAnd(m, key), len(r.lines)
 				said, ok := m.Act(key, o.Do, o.What)
@@ -143,7 +143,7 @@ func TestActEquip(t *testing.T) {
 		m.Act(key, ActStash, slot)
 	}
 	picks := func() (out []string) {
-		for _, o := range ReadOffers(context.Background(), m.store, key) {
+		for _, o := range ReadOffers(context.Background(), m.store, key, ReadStash(context.Background(), m.store, key)) {
 			if o.Do == ActEquip {
 				out = append(out, o.What)
 			}
@@ -337,6 +337,86 @@ func TestActGuild(t *testing.T) {
 	}
 }
 
+// A duel answers with the name everyone knows them by, not the account they're on.
+func TestADuelKeepsTheOtherAccountToItself(t *testing.T) {
+	ctx := context.Background()
+	m, _ := at(t, "", nil)
+	m.Enlist("acct-9", "net", "Known")
+	m.mu.Lock()
+	m.online["irc|secret_nick"] = player{network: "irc", nick: "secret_nick", channel: "#c", key: "acct-9"}
+	m.mu.Unlock()
+	said, _ := m.Act("net|alice", ActDuel, HeroID(ctx, m.store, "acct-9"))
+	if !strings.Contains(said, "and Known [") || strings.Contains(said, "secret_nick") {
+		t.Errorf("said %q", said)
+	}
+}
+
+// Gifts can't be turned down, so there's a limit to how many one hero can press on
+// another. What they don't want they can throw away.
+func TestGiftsHaveALimit(t *testing.T) {
+	const key = "net|alice"
+	ctx := context.Background()
+	m, _ := at(t, "", map[string]int64{"gold": 100})
+	now := m.now()
+	m.now = func() time.Time { return now }
+	for _, n := range []string{"bob", "cat"} {
+		m.Handle(chanMsg(n, "!rpg"))
+	}
+	bob, cat := HeroID(ctx, m.store, "net|bob"), HeroID(ctx, m.store, "net|cat")
+	gold := func(k string) int64 { s, _ := m.store.HGetAll(ctx, sheetKey(k)); return s["gold"] }
+	m.Act(key, ActGive, bob+" 9999") // one that doesn't happen doesn't count
+	for range giftsMost + 3 {
+		m.Act(key, ActGive, bob+" 1")
+	}
+	if gold("net|bob") != giftsMost {
+		t.Errorf("bob was given %d", gold("net|bob"))
+	}
+	if m.Act(key, ActGive, cat+" 1"); gold("net|cat") != 1 {
+		t.Error("cat's turn was used up on bob")
+	}
+	now = now.Add(time.Hour)
+	if m.Act(key, ActGive, bob+" 1"); gold("net|bob") != giftsMost+1 {
+		t.Error("an hour later, bob still can't be given anything")
+	}
+}
+
+func TestTossingFromTheStash(t *testing.T) {
+	const key = "net|alice"
+	ctx := context.Background()
+	m, _ := at(t, "", map[string]int64{itemField("ring"): 3, itemField("boots"): 50, "gold": 7})
+	m.Act(key, ActStash, "ring")
+	m.Act(key, ActStash, "boots")
+	stash := func() []ItemView { return ReadStash(ctx, m.store, key) }
+	for _, bad := range []string{"", "0", "3", "x", "1 common boots 50"} {
+		if said, ok := m.Act(key, ActToss, bad); !ok || said == "" || len(stash()) != 2 {
+			t.Errorf("toss %q said %q, leaving %v", bad, said, stash())
+		}
+	}
+	if said, _ := m.Act(key, ActToss, "1 common ring 3"); len(stash()) != 1 || stash()[0].Slot != "boots" {
+		t.Errorf("said %q, leaving %v", said, stash())
+	}
+	m.Handle(chanMsg("alice", "!rpg toss 1"))
+	if s, _ := m.store.HGetAll(ctx, sheetKey(key)); len(stash()) != 0 || s["gold"] != 7 {
+		t.Errorf("left with %v and %dg", stash(), s["gold"])
+	}
+}
+
+// A guildmate got there first: the price isn't what the button said.
+func TestAPerkAtTheLevelYouSaw(t *testing.T) {
+	m, _ := at(t, "", map[string]int64{"gold": 9000})
+	m.Handle(chanMsg("alice", "!rpg guild create Owls"))
+	m.Act("net|alice", ActGuild, "deposit 8000")
+	for _, c := range []struct {
+		what  string
+		level int64
+	}{{"perk might 0", 1}, {"perk might 0", 1}, {"perk might 1", 2}, {"perk might", 3}} {
+		said, _ := m.Act("net|alice", ActGuild, c.what)
+		if got := m.guildOf("net|alice").Perks["might"]; got != c.level {
+			t.Errorf("%q left might at %d, want %d: %s", c.what, got, c.level, said)
+		}
+	}
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1
@@ -365,7 +445,7 @@ func TestActTravel(t *testing.T) {
 	if said, _ := m.Act("net|nobody", ActRest, ""); !strings.Contains(said, "not playing") {
 		t.Errorf("nobody rested: %q", said)
 	}
-	if len(ReadOffers(context.Background(), m.store, "net|nobody")) != 0 {
+	if len(ReadOffers(context.Background(), m.store, "net|nobody", ReadStash(context.Background(), m.store, "net|nobody"))) != 0 {
 		t.Error("offers for nobody")
 	}
 	if len(r.lines) != n {

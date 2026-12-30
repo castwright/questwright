@@ -35,6 +35,9 @@ func (m *Manager) wanderTick(ctx context.Context) {
 	}
 	now, still := m.now(), map[stay]time.Time{}
 	for _, p := range m.entries() {
+		if p.web { // which stream an open tab goes with is only a guess
+			continue
+		}
 		at := stay{p.key, m.streams(p.network, p.channel)}
 		if _, twice := still[at]; twice || at.stream == "" {
 			continue

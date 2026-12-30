@@ -22,6 +22,7 @@ const (
 	huntRest  = 2 * 60 * 60      // between one hero's hunts, from start to start
 	partyIdle = 10 * 60          // offline this long while a party's still gathering, and they're out of it
 	askAgain  = 10 * time.Minute // before the same hero can ask the same one along again
+	askMost   = 6                // heroes one can ask in that time
 )
 
 func partiesKey() string { return "rpg:parties" }
@@ -188,7 +189,7 @@ func (m *Manager) partyDo(p player, words []string, find func(string) (key, no s
 			return "that's you."
 		}
 	}
-	if do != "" && do != "leave" && !m.IsOnline(p.key) {
+	if do != "" && do != "leave" && do != "decline" && do != "no" && !m.IsOnline(p.key) {
 		return p.nick + " has to be online for that."
 	}
 	defer m.saveParties(ctx)
@@ -205,6 +206,8 @@ func (m *Manager) partyDo(p player, words []string, find func(string) (key, no s
 		return m.partyGo(ctx, p)
 	case "leave":
 		return m.partyLeave(p)
+	case "decline", "no":
+		return m.partyDecline(p)
 	}
 	return partyUsage
 }
@@ -240,8 +243,14 @@ func (m *Manager) partyOpen(ctx context.Context, p player) string {
 		return alreadyIn
 	}
 	m.parties = append(m.parties, &party{Members: []partyMember{me}})
+	fresh := m.asksOf(p.key, p.key) == 0 // or opening and leaving would fill the feed
+	if fresh {
+		m.asks[[2]string{p.key, p.key}] = m.now()
+	}
 	m.pmu.Unlock()
-	m.recordPublic("🏹 %s is getting a hunting party together.", p)
+	if fresh {
+		m.recordPublic("🏹 %s is getting a hunting party together.", p)
+	}
 	return fmt.Sprintf("🏹 %s is getting a hunting party together. !rpg party join %s to come along.", p.nick, p.nick)
 }
 
@@ -259,6 +268,8 @@ func (m *Manager) partyJoin(ctx context.Context, p player, other string) string 
 		return alreadyGone
 	case len(y.Members) >= partyMax:
 		return "that party's full."
+	case me.Rest > m.now().Unix(): // the others would have to wait for them
+		return fmt.Sprintf("%s has to rest another %s before the next hunt.", p.nick, dur(me.Rest-m.now().Unix()))
 	}
 	y.Members = append(y.Members, me)
 	y.Asked = slices.DeleteFunc(y.Asked, func(k string) bool { return k == p.key })
@@ -271,7 +282,6 @@ func (m *Manager) partyAsk(ctx context.Context, p player, other string) string {
 		return name + " isn't around."
 	}
 	me := m.asMember(ctx, p)
-	now, pair := m.now(), [2]string{p.key, other}
 	m.pmu.Lock()
 	y := m.partyOf(p.key)
 	no := ""
@@ -282,8 +292,10 @@ func (m *Manager) partyAsk(ctx context.Context, p player, other string) string {
 		no = "your party's full."
 	case m.partyOf(other) != nil:
 		no = name + " is in a party already."
-	case y != nil && slices.Contains(y.Asked, other), now.Sub(m.asks[pair]) < askAgain:
+	case m.asksOf(p.key, other) > 0:
 		no = "you've just asked " + name + ". give them a moment."
+	case m.asksOf(p.key, "") >= askMost:
+		no = "you've asked a lot of people. give them a moment."
 	}
 	if no != "" {
 		m.pmu.Unlock()
@@ -293,19 +305,39 @@ func (m *Manager) partyAsk(ctx context.Context, p player, other string) string {
 		y = &party{Members: []partyMember{me}}
 		m.parties = append(m.parties, y)
 	}
-	y.Asked = append(y.Asked, other)
-	for k, at := range m.asks {
-		if now.Sub(at) >= askAgain {
-			delete(m.asks, k)
-		}
+	if !slices.Contains(y.Asked, other) {
+		y.Asked = append(y.Asked, other)
 	}
-	if m.asks == nil {
-		m.asks = map[[2]string]time.Time{}
-	}
-	m.asks[pair] = now
+	m.asks[[2]string{p.key, other}] = m.now()
 	m.pmu.Unlock()
 	m.recordPublic("🏹 %s asks %s along on a hunt.", p, player{key: other, nick: name})
 	return fmt.Sprintf("🏹 %s asks %s along on a hunt. !rpg party join %s to go.", p.nick, name, p.nick)
+}
+
+// asksOf counts who the hero under key has asked along lately: other, or anyone if
+// that's "". Opening a party counts as asking yourself. Hold pmu.
+func (m *Manager) asksOf(key, other string) (n int) {
+	if m.asks == nil {
+		m.asks = map[[2]string]time.Time{}
+	}
+	for pair, at := range m.asks {
+		if m.now().Sub(at) >= askAgain {
+			delete(m.asks, pair)
+		} else if pair[0] == key && (pair[1] == other || other == "" && pair[1] != key) {
+			n++
+		}
+	}
+	return n
+}
+
+// partyDecline takes the hero off the list of whoever's asked them.
+func (m *Manager) partyDecline(p player) string {
+	m.pmu.Lock()
+	defer m.pmu.Unlock()
+	for _, y := range m.parties {
+		y.Asked = slices.DeleteFunc(y.Asked, func(k string) bool { return k == p.key })
+	}
+	return p.nick + " stays home this time."
 }
 
 func (m *Manager) partyLeave(p player) string {
@@ -351,6 +383,10 @@ func (m *Manager) partyGo(ctx context.Context, p player) string {
 	var going []partyMember
 	target := int64(0)
 	for _, o := range y.Members {
+		if _, known := here[o.Key]; !known {
+			m.pmu.Unlock()
+			return o.Nick + " has just joined. say that again to set off together."
+		}
 		if !here[o.Key] {
 			continue
 		}
@@ -366,7 +402,7 @@ func (m *Manager) partyGo(ctx context.Context, p player) string {
 		m.pmu.Unlock()
 		return fmt.Sprintf("a hunt takes at least %d of you, online.", partyMin)
 	}
-	y.Members, y.Asked = going, nil
+	y.Members, y.Asked = slices.Clone(going), nil                     // ours to go through below
 	y.Target = max(target*m.ticksIn(huntSecs)/180, int64(len(going))) // huntShare is for a tick every ten seconds
 	y.Progress, y.Ticks, y.Deadline = 0, 0, now+huntSecs
 	line, who := fmt.Sprintf("🏹 %s set off on a hunt: %d monsters between them, in %s.", y.nicks(), y.Target, dur(huntSecs)), y.players()
@@ -411,6 +447,18 @@ func (m *Manager) partyKill(ctx context.Context, key string) {
 		m.bumpStat("gold", huntGold(level))
 	}
 	m.record(fmt.Sprintf("🏆 the hunt is done! %s felled %d monsters together, and come home richer and closer to their next level.", nicks, target), who...)
+}
+
+// putOffHunts gives every hunt secs more, after a pause.
+func (m *Manager) putOffHunts(ctx context.Context, secs int64) {
+	m.pmu.Lock()
+	for _, y := range m.parties {
+		if y.hunting() {
+			y.Deadline += secs
+		}
+	}
+	m.pmu.Unlock()
+	m.saveParties(ctx)
 }
 
 // over ends a hunt. The party stays together. Hold pmu.

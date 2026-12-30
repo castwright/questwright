@@ -38,7 +38,7 @@ func TestGuildRaidFitsWhosHere(t *testing.T) {
 		if got := m.callRaid(ctx, "net", "#chan", "h0", "net|h0"); got != "" {
 			t.Fatalf("%+v: %s", tc, got)
 		}
-		if want := 300 + (tc.here+tc.away)*(tc.level+1)*30; g.Raid.Purse != want {
+		if want := 300 + tc.here*(tc.level+1)*30; g.Raid.Purse != want {
 			t.Errorf("%+v: a purse of %d, want %d", tc, g.Raid.Purse, want)
 		}
 		began := now
@@ -86,6 +86,33 @@ func TestGuildRaidPurseIsNotItsHP(t *testing.T) {
 		after, _ := st.HGetAll(ctx, sheetKey("net|alice"))
 		if got, want := after["gold"]-before["gold"], tc.want+tc.want/2; got != want { // a share, and the champion's cut
 			t.Errorf("%s: paid %dg, want %dg", name, got, want)
+		}
+	}
+}
+
+// One hero can't call raid after raid, or they'd pay for themselves for ever.
+func TestAGuildRestsBetweenRaids(t *testing.T) {
+	for _, rules := range []Ruleset{&Stream{}, Classic{}} {
+		m, _, st := newMgr()
+		m.SetRuleset(rules)
+		now := time.Unix(1_800_000_000, 0)
+		m.now = func() time.Time { return now }
+		foundGuild(t, m, st, "alice", "Owls", guildFoundCost)
+		g := m.guildOf("net|alice")
+		g.Vault = 5 * guildRaidCost
+		call := func() string { return m.callRaid(t.Context(), "net", "#chan", "alice", "net|alice") }
+		if said := call(); said != "" {
+			t.Fatal(said)
+		}
+		g.Raid = nil
+		now = now.Add((guildRaidRest - 1) * time.Second)
+		if said := call(); (said == "") != (rules.Name() == "classic") {
+			t.Errorf("%s: too soon, and it said %q", rules.Name(), said)
+		}
+		g.Raid = nil
+		now = now.Add(guildRaidRest * time.Second)
+		if said := call(); said != "" {
+			t.Errorf("%s: rested, and it said %q", rules.Name(), said)
 		}
 	}
 }

@@ -130,6 +130,36 @@ func stashPick(i int, it stashItem) string {
 	return fmt.Sprintf("%d %s %s %d", i+1, rarityName(it.Rarity), it.Slot, it.Level)
 }
 
+// toss throws a stashed item away, for nothing: gold for it would make buying and
+// tossing a trade.
+func (m *Manager) toss(nick, pkey string, which []string) string {
+	m.smu.Lock()
+	defer m.smu.Unlock()
+	ctx := context.Background()
+	if len(which) == 0 {
+		return "usage: !rpg toss <#> — see !rpg stash for the numbers."
+	}
+	items, err := m.readStash(ctx, pkey)
+	if err != nil {
+		m.log.Warn("stash read failed", "err", err)
+		return stashStuck
+	}
+	n, err := strconv.Atoi(which[0])
+	if err != nil || n < 1 || n > len(items) {
+		return "no such stash item. !rpg stash to see yours."
+	}
+	it := items[n-1]
+	if len(which) == 4 && strings.Join(which, " ") != stashPick(n-1, it) {
+		return stashMoved
+	}
+	c := m.change()
+	c.stash(ctx, pkey, slices.Delete(items, n-1, n))
+	if m.undone(ctx, c) {
+		return notSaved
+	}
+	return fmt.Sprintf("%s throws away the %s.", nick, stashLabel(it))
+}
+
 // equip handles !rpg equip <#> — equip a stashed item, swapping the current one
 // in that slot back into the stash.
 func (m *Manager) equip(msg chat.Message, fields []string) {

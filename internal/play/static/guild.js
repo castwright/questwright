@@ -1,17 +1,18 @@
 // Your guild: who's in it, what's in its vault and what that buys. Or the ones you
 // could join. It's looked up when you open it, not every tick.
-import { el, num } from './dom.js';
+import { el, num, dur } from './dom.js';
 import { Deeds } from './deeds.js';
 
 const FULL = 12; // members
 
 export class Guild extends Deeds {
-  // ask fetches how things stand. chat is whether there's one to type in.
-  constructor(root, act, ask, chat) {
+  // ask fetches how things stand. chat is whether there's one to type in, and
+  // rests whether guilds here have to rest between raids.
+  constructor(root, act, ask, chat, rests) {
     const inside = el('div'), box = el('details', {}, el('summary', {}, 'Guild'), inside);
     super(inside, act);
     root.append(box);
-    Object.assign(this, { outer: root, box, ask, chat });
+    Object.assign(this, { outer: root, box, ask, chat, rests });
     box.ontoggle = () => { if (box.open) this.load(); };
   }
 
@@ -19,7 +20,8 @@ export class Guild extends Deeds {
     this.now = [hero];
     this.outer.hidden = !hero;
     if (!hero) { this.box.open = false; this.at = this.drawn = this.sure = null; this.said.textContent = ''; return; }
-    if (this.box.open && this.of !== hero.guild) this.load(); // they came or went, in chat maybe
+    // They came or went, in chat maybe. And the others in it spend the same vault.
+    if (this.box.open && (this.of !== hero.guild || Date.now() - this.asked > 9000)) this.load();
     if (!this.at || this.waiting) return;
     const what = JSON.stringify([this.at, this.sure]);
     if (what === this.drawn) return;
@@ -30,6 +32,7 @@ export class Guild extends Deeds {
   async load() {
     if (this.loading) return;
     this.loading = true;
+    this.asked = Date.now();
     try {
       this.of = this.now?.[0]?.guild;
       this.at = await this.ask();
@@ -56,6 +59,7 @@ export class Guild extends Deeds {
       this.go('guild', `deposit ${n}`);
     };
     const buy = (text, which, price) => this.button(`${text}, ${num(price)}g`, 'guild', which, { disabled: price > g.vault });
+    const rest = this.rests() ? g.raided + 7200 - Date.now() / 1000 : 0;
     return [
       el('h3', {}, g.name),
       el('p', { class: 'sub' }, g.members.join(', ')),
@@ -64,11 +68,12 @@ export class Guild extends Deeds {
       el('h3', {}, 'Spend the vault'),
       el('ul', { class: 'items' }, g.perks.map((p) => el('li', { class: 'act' },
         el('span', {}, `${p.name[0].toUpperCase()}${p.name.slice(1)} ${p.level}/${p.max}`, el('small', {}, p.desc)),
-        p.price ? buy('Raise', `perk ${p.name}`, p.price) : el('span', { class: 'sub' }, 'Mastered')))),
+        p.price ? buy('Raise', `perk ${p.name} ${p.level}`, p.price) : el('span', { class: 'sub' }, 'Mastered')))),
+      !g.raid && rest > 0 && el('p', { class: 'sub' }, `Your guild can call another raid in ${dur(rest)}.`),
       g.raid ? el('p', { class: 'sub' }, `Fighting ${g.raid}, ${g.raid_pct}% left.`)
-        : el('div', { class: 'row' }, buy('Call a guild raid', 'raid', g.raid_price)),
+        : rest <= 0 && el('div', { class: 'row' }, buy('Call a guild raid', 'raid', g.raid_price)),
       this.sure ? this.leaving(g) : this.leave(),
-    ];
+    ].filter(Boolean);
   }
 
   leave() {

@@ -158,6 +158,7 @@ func (m *Manager) sparQuietly(p player, id string) string {
 	case wait > 0:
 		return p.nick + " is still catching their breath. try again in " + dur(int64((wait+time.Second-1)/time.Second)) + "."
 	}
+	opp.nick = m.publicName(opp) // not whichever of their accounts is here
 	args := m.spar(ctx, p, opp)
 	m.recordPublic(sparLine, args...)
 	return fmt.Sprintf(sparLine, args...)

@@ -107,6 +107,10 @@ func (m *Manager) perkCmd(ctx context.Context, nick, key string, fields []string
 		g.Perks = map[string]int64{}
 	}
 	lvl := g.Perks[p.name]
+	if len(fields) == 5 && fields[4] != fmt.Sprint(lvl) { // the page says which level it was offered from
+		m.gmu.Unlock()
+		return "someone's raised " + p.name + " since. take another look."
+	}
 	if lvl >= p.max {
 		gname := g.Name
 		m.gmu.Unlock()

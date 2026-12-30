@@ -102,6 +102,9 @@ func TestAFailedWriteChangesNothing(t *testing.T) {
 		{cmd: "race half-orc", writes: 3},
 		{cmd: "guild create Owls", writes: 1},
 		{cmd: "guild deposit 100", guild: true, writes: 1},
+		{cmd: "guild leave", guild: true, writes: 1}, // the last one out, with 700g in the vault
+		{cmd: "toss 1", writes: 1},
+		{cmd: "rebirth", writes: 3},
 	} {
 		for _, landed := range []bool{false, true} {
 			failed := 0
@@ -127,8 +130,11 @@ func TestAFailedWriteChangesNothing(t *testing.T) {
 				if c.cmd == "revive" {
 					_ = st.HSet(ctx, ann, "dmg", 1000)
 				}
+				if c.cmd == "rebirth" {
+					_ = st.HSet(ctx, ann, "level", rebirthLevel)
+				}
 				if c.guild {
-					m.book().Guilds["g"] = &guild{Name: "g", Founder: "net|ann", Members: []string{"net|ann"}}
+					m.book().Guilds["g"] = &guild{Name: "g", Founder: "net|ann", Members: []string{"net|ann"}, Vault: 700}
 				}
 				m.ensureAbilities(ctx, "net|ann")
 
