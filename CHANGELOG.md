@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.73.0](https://github.com/castwright/questwright/compare/v0.72.0...v0.73.0) (2026-12-30)
+
+
+### Features
+
+* **game:** hunting parties players make themselves ([ff275d2](https://github.com/castwright/questwright/commit/ff275d2d0f1330fa4bcd220acc81e7fac7c3f000))
+* **play:** get a party together and go hunting ([d22ce1e](https://github.com/castwright/questwright/commit/d22ce1ebeeaea2120c41b025ac8c38205351aab0))
+
 ## [0.72.0](https://github.com/castwright/questwright/compare/v0.71.0...v0.72.0) (2026-12-30)
 
 
