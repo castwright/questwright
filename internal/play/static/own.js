@@ -89,7 +89,7 @@ export class Own extends Deeds {
     const pick = el('select', { id: 'own-who' }, others.map((o) => el('option', { value: o.key }, o.name)));
     const form = el('form', { class: 'pick' }, el('label', { for: pick.id }, 'Hero'), pick, el('button', { 'data-do': 'look' }, 'Visit'));
     form.onsubmit = (e) => { e.preventDefault(); this.look(pick.value); };
-    return [el('h3', {}, "Who's here"), el('p', { class: 'sub' }, 'Duel them, or give them something.'), form];
+    return [el('h3', {}, "Who's here"), el('p', { class: 'sub' }, 'Open their sheet to duel them, give them something and more.'), form];
   }
 
   again(offers) {

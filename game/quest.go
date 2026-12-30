@@ -223,9 +223,11 @@ func (m *Manager) failHuntQuest(ctx context.Context) {
 		"🌑 the hunt fails — the party slew only %d of %d foes before time ran out. they slink home empty-handed.", q.Progress, q.Target)
 }
 
-// questKillCredit counts a monster kill toward an active hunt quest, if the
+// questKillCredit counts a monster kill toward the killer's own party's hunt, and
+// toward an active hunt quest, if the
 // killer is on the party. Completes the hunt when the target is reached.
 func (m *Manager) questKillCredit(ctx context.Context, key string) {
+	m.partyKill(ctx, key)
 	m.qmu.Lock()
 	q := m.quest
 	if q == nil || q.Kind != "hunt" {

@@ -8,6 +8,7 @@ import { Town } from './town.js';
 import { Own } from './own.js';
 import { Dealings } from './dealings.js';
 import { Guild } from './guild.js';
+import { Party } from './party.js';
 import { Mirror } from './mirror.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
@@ -17,6 +18,7 @@ const watch = new Watch($('watch'));
 const town = new Town($('town'), act);
 const own = new Own($('own'), act, () => get('help'), (key) => openHero(key, true));
 const guild = new Guild($('guild'), act, () => get('guild'), () => hasChat());
+const party = new Party($('party'), act, () => get('party'));
 let scene, heart, dealings;
 let lastEvent = () => 0; // the ID of the last thing the stream said
 
@@ -314,6 +316,7 @@ function setHero(h) {
   town.draw(h, state.world.map.towns);
   own.draw(h, state.world.online);
   guild.draw(h);
+  party.draw(isStream() ? h : null); // classic worlds have none
   if ($('other').open) dealings?.draw(...dealings.now);
   drawScene();
   drawPresence();
@@ -344,6 +347,7 @@ async function checkHero() {
     town.draw(null);
     own.draw(null);
     guild.draw(null);
+    party.draw(null);
     drawScene();
     drawPresence();
     drawMap();
@@ -407,7 +411,7 @@ async function openHero(key, visit) {
   try {
     const h = await get(`hero/${encodeURIComponent(key)}`);
     box = el('div');
-    dealings = new Dealings(box, act, () => state.hero, duel);
+    dealings = new Dealings(box, act, () => state.hero, duel, isStream());
     dealings.draw(h);
     body = [...panels.sheet(h, portrait(h)), box];
   } catch {

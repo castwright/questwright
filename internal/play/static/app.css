@@ -74,7 +74,7 @@ select, input[type=number] { font: inherit; font-size: .92rem; color: var(--text
 
 .bar { height: .55rem; border-radius: 99px; background: #0d1615; overflow: hidden; margin: .25rem 0 .1rem; }
 .bar i { display: block; height: 100%; width: 0; background: var(--ember); transition: width .4s; }
-.bar.hp i { background: var(--leaf); }
+.bar.hp i, .bar.hunt i { background: var(--leaf); }
 .bar.hp.low i, .bar.foe i { background: var(--hurt); }
 .meter { display: flex; justify-content: space-between; margin-top: .8rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
 
@@ -91,6 +91,7 @@ select, input[type=number] { font: inherit; font-size: .92rem; color: var(--text
 .items li > span { min-width: 0; overflow-wrap: anywhere; }
 .items .act button, .items .act > .sub { margin-left: auto; }
 .items .act .what + button { margin-left: 0; }
+.items li > .sub { overflow-wrap: normal; text-align: right; }
 .items button { flex: none; min-height: 2rem; padding-block: .2rem; }
 .own { margin-bottom: 1rem; overflow-wrap: anywhere; }
 .pick { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: .2rem .5rem; align-items: center; margin-top: .5rem; }

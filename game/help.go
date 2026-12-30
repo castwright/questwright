@@ -54,6 +54,7 @@ func CommandHelp() []HelpGroup {
 			{"!rpg town", "Where you are on the map (at a town, travelling, or roaming)."},
 			{"!rpg dungeon (delve)", "Your delve — found by roaming; each tick clears a room, the last holds the dungeon's lord."},
 			{"!rpg quest", "The active quest's party, objective, and time left."},
+			{"!rpg party [open|join <name>|ask <name>|go|leave]", "Hunt with friends: two to four of you, half an hour, and every kill counts for all."},
 			{"!rpg duel <name>", "A friendly best-of-three spar with a present player."},
 			{"!rpg give <name> <amount|item #>", "Give gold, or hand a stashed item, to another player."},
 			{"!rpg rest / shop / buy <slot> / revive / bless", "Town services — heal, buy gear, revive, buy a combat blessing."},

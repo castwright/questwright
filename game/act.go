@@ -28,6 +28,7 @@ const (
 	ActDuel    = "duel"    // the hero with the ID what
 	ActGive    = "give"    // see giveQuietly
 	ActGuild   = "guild"   // see guildQuietly
+	ActParty   = "party"   // "open", "join <hero ID>", "ask <hero ID>", "go" or "leave"
 	ActLook    = "look"    // drawn as what says; see lookKey. The one with no command
 )
 
@@ -81,6 +82,13 @@ func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 		return m.giveQuietly(p, what), true
 	case ActGuild:
 		return m.guildQuietly(p, what), true
+	case ActParty:
+		return m.partyDo(p, strings.Fields(what), func(id string) (string, string) {
+			if key, ok := HeroByID(context.Background(), m.store, id); ok {
+				return key, ""
+			}
+			return "", "they aren't playing."
+		}), true
 	case ActLook:
 		if !lookOK(what) {
 			return "", false

@@ -400,6 +400,7 @@ func TestBrowser(t *testing.T) {
 		{"your hero is yours to shape", phoneViewer, browserOwn},
 		{"you can deal with others", phoneViewer, browserDealings},
 		{"guilds work from the page", phoneViewer, browserGuild},
+		{"parties hunt from the page", phoneViewer, browserParty},
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
 		{"a dead connection is noticed", "Bob", browserSilence},
@@ -1777,6 +1778,43 @@ func browserGuild(t *testing.T, pw *playWorld, b *tab) {
 	b.click("guild", "Yes, leave")
 	b.sees("guild", "leaves "+name)
 	b.until("the list again", `[...document.querySelectorAll('#guild button')].some((b) => b.innerText === 'Join')`)
+}
+
+// Ask someone along, set off, and see the hunt through, on a phone.
+func browserParty(t *testing.T, pw *playWorld, b *tab) {
+	b.phone()
+	pw.live(true)
+	pw.aliceJoins()
+	b.makeHero(phoneViewer)
+	b.sees("presence", online)
+	b.until("the live connection", `!!window.__streaming`)
+	g := pw.srv.World("default").Game
+	me, alice := game.HeroID(t.Context(), pw.srv.World("default").Store, twitchBob), "twitch|9"
+	b.must(`(document.querySelector('#party summary').click(), '')`)
+	b.sees("party", "Nobody's getting one together")
+	b.fits("no parties")
+	b.click("party", "Start a party")
+	b.sees("party", "It takes at least two of you.")
+	b.sees("party", "Hunting party: 1 of 4")
+
+	b.until("Alice to be here", `[...document.getElementById('own-who')?.options || []].some((o) => o.innerText === 'Alice')`)
+	b.click("own", "Visit")
+	b.click("other", "Ask along on a hunt")
+	b.sees("other", "asks Alice along on a hunt")
+	b.must(`(document.getElementById('other').close(), '')`)
+	if n := g.PartyNote(alice); n == nil || n.By != phoneViewer {
+		t.Errorf("Alice is told %+v", n)
+	}
+	g.Act(alice, game.ActParty, "join "+me)
+	g.Tick() // which is when the page hears
+	b.sees("party", "Hunting party: 2 of 4")
+	b.click("party", "Set off")
+	b.sees("party", "set off on a hunt")
+	b.sees("party", "Monsters felled")
+	b.fits("a hunt")
+	b.click("party", "Leave the party")
+	b.sees("party", "leaves the hunting party")
+	b.sees("party", "Start a party")
 }
 
 // playing makes Bob's hero and waits until the page hears everything.
