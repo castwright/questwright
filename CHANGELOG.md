@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.73.1](https://github.com/castwright/questwright/compare/v0.73.0...v0.73.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **studio:** connecting again keeps to what's ticked ([759537e](https://github.com/castwright/questwright/commit/759537e8b02aeded25d263dd48703c76be2523ed))
+* what a review of the streamer side turned up ([78458ad](https://github.com/castwright/questwright/commit/78458adeac38d923e9c9ce612df12ead30fe4b1b))
+
 ## [0.73.0](https://github.com/castwright/questwright/compare/v0.72.0...v0.73.0) (2026-12-30)
 
 
