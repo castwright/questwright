@@ -397,7 +397,18 @@ func (r *connection) join(ctx context.Context, logins []string) error {
 
 // chatEvents is what the chat session subscribes to in each channel: its chat,
 // and whether it's live.
-var chatEvents = []string{"channel.chat.message", "stream.online", "stream.offline"}
+var chatEvents = []string{chatMessage, "stream.online", "stream.offline"}
+
+const chatMessage = "channel.chat.message"
+
+// wants is what the chat session should have in c. A page-only channel keeps the rest:
+// who's live is public, and has nothing to do with chat.
+func (r *connection) wants(c *channel) []string {
+	if r.hub.PageOnly(c.login) {
+		return chatEvents[1:]
+	}
+	return chatEvents
+}
 
 func (r *connection) startEvents(ctx context.Context, c *channel) {
 	ctx, c.stop = context.WithCancel(ctx)
@@ -556,10 +567,12 @@ func (r *connection) chatAPI() *helix {
 // lostSub is a chat session subscription Twitch revoked, by broadcaster ID.
 type lostSub struct{ typ, channel string }
 
-// missingChat reports whether the chat session is up without everything it needs.
+// missingChat reports whether the chat session is up without everything it needs, or
+// with a chat it shouldn't have any more.
 func (r *connection) missingChat() bool {
 	return r.chat.Load() != nil && slices.ContainsFunc(r.a.channels(), func(c *channel) bool {
-		return slices.ContainsFunc(chatEvents, func(typ string) bool { return !c.inChat[typ] })
+		return slices.ContainsFunc(r.wants(c), func(typ string) bool { return !c.inChat[typ] }) ||
+			c.chatSub[chatMessage] != "" && r.hub.PageOnly(c.login)
 	})
 }
 
@@ -591,9 +604,11 @@ func (r *connection) joinChat(ctx context.Context, c *channel) {
 	if c.refused {
 		warn = r.a.log.Debug
 	}
-	had := c.inChat[chatEvents[0]]
+	had := c.inChat[chatMessage]
 	c.refused = false
-	if err := sub(chatEvents[0], map[string]string{"broadcaster_user_id": c.id, "user_id": r.bot.UserID}); err != nil {
+	if r.hub.PageOnly(c.login) {
+		r.stopReading(ctx, c)
+	} else if err := sub(chatMessage, map[string]string{"broadcaster_user_id": c.id, "user_id": r.bot.UserID}); err != nil {
 		c.refused = true
 		warn("can't read this channel's chat; still trying. grant the channel at /connect, or make the bot a moderator",
 			"channel", c.login, "err", err)
@@ -608,6 +623,23 @@ func (r *connection) joinChat(ctx context.Context, c *channel) {
 			warn("can't subscribe; still trying. live status will lag by up to 5 minutes", "channel", c.login, "event", typ, "err", err)
 		}
 	}
+}
+
+// stopReading takes back the subscription to a channel's chat, if there is one.
+func (r *connection) stopReading(ctx context.Context, c *channel) {
+	id := c.chatSub[chatMessage]
+	if id == "" {
+		return
+	}
+	if err := r.chatAPI().unsubscribe(ctx, id); err != nil {
+		if ctx.Err() == nil {
+			r.a.log.Warn("can't unsubscribe yet; this channel's chat is ignored", "channel", c.login, "err", err)
+		}
+		return
+	}
+	delete(c.chatSub, chatMessage)
+	delete(c.inChat, chatMessage)
+	r.a.log.Info("not reading chat: the channel's page-only", "channel", c.login)
 }
 
 // followEvents reads a channel's events and chatters on the streamer's grant,

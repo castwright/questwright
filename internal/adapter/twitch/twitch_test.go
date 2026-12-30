@@ -44,6 +44,7 @@ type fakeTwitch struct {
 	live         []string // user IDs on air
 	nextID       int
 	deleted      []string // subscription IDs
+	stuck        int      // how many unsubscribes fail
 	usersOK      bool     // GET /users works
 	revoked      map[string]bool
 	made         map[string]string // session, type and broadcaster → subscription ID
@@ -254,6 +255,12 @@ func newFakeTwitch(t *testing.T) *fakeTwitch {
 	})
 	mux.HandleFunc("DELETE /helix/eventsub/subscriptions", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
+		if f.stuck > 0 {
+			f.stuck--
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		f.deleted = append(f.deleted, r.URL.Query().Get("id"))
 		maps.DeleteFunc(f.made, func(_, id string) bool { return id == r.URL.Query().Get("id") })
 		f.mu.Unlock()
@@ -382,6 +389,7 @@ type fakeHub struct {
 	events   []game.StreamEvent
 	live     []string // "channel:true" as reported
 	presence []string
+	pageOnly map[string]bool
 }
 
 func (h *fakeHub) Deliver(m chat.Message) {
@@ -424,6 +432,18 @@ func (h *fakeHub) setChannels(cs ...string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.channels = cs
+}
+
+func (h *fakeHub) PageOnly(channel string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.pageOnly[strings.ToLower(channel)]
+}
+
+func (h *fakeHub) setPageOnly(channel string, on bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pageOnly = map[string]bool{channel: on}
 }
 
 func (h *fakeHub) AppToken(context.Context) (oauth2.TokenSource, error) {

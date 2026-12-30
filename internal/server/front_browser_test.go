@@ -83,6 +83,11 @@ func TestBrowserLiveStreams(t *testing.T) {
 		t.Errorf("the page links to %q; want Ann once, Cat, and not Bob, who isn't live", got)
 	}
 	b.fits("the play page")
+	open("/w/everyone/#help")
+	b.sees("page-body", "type it in the stream chat")
+	must(t, r.SetPageOnly(t.Context(), "tw", "cat", true)) // hers has nowhere to type it
+	open("/w/cat/#help")
+	b.sees("page-body", "There's no bot in this stream's chat")
 	open("/")
 	b.sees("live", "Ann on Twitch")
 	b.sees("live", "plays in the shared realm")

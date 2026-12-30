@@ -215,6 +215,8 @@ func (h *fakeHub) setGrant(ch, token string) {
 	h.grants[ch] = token
 }
 
+func (h *fakeHub) PageOnly(string) bool { return false }
+
 func (h *fakeHub) AppToken(context.Context) (oauth2.TokenSource, error) {
 	return nil, fmt.Errorf("not used here")
 }

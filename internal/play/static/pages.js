@@ -10,9 +10,11 @@ const terms = (rows) => el('dl', { class: 'terms' }, rows.map(([name, ...what]) 
 
 const commands = (items) => terms(items.map((i) => [el('code', {}, i.cmd), i.desc]));
 
-function help(d, { stream }) {
+function help(d, { stream, chat }) {
   return [
-    el('p', { class: 'pitch' }, stream
+    el('p', { class: 'pitch' }, !chat
+      ? "Your hero levels up on their own while you watch. There's no bot in this stream's chat: use the buttons by your hero. The commands below say what each thing does."
+      : stream
       ? 'Your hero levels up on their own while you watch. Everything here is optional: type it in the stream chat, or use the buttons by your hero for a lot of it.'
       : 'Your hero levels up on their own while you sit quietly in the channel. Talking sets them back, and leaving sets them back more. Type these in the channel.'),
     ...d.groups.flatMap((g) => section(g.title, commands(g.items))),

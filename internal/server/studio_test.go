@@ -2543,3 +2543,75 @@ func TestStudioLiveList(t *testing.T) {
 		t.Errorf("after a restart the list = %s; want only Bob, in the shared world", got)
 	}
 }
+
+// A streamer can keep the bot out of their chat. The game goes on: it knows when
+// they're live, their viewers play from its page, and cheers still count. Only the
+// chat falls silent, both ways.
+func TestStudioPageOnly(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	startServer(t, r.Server)
+	ann, bob := r.browser().signIn("twitch", "1 Ann"), r.browser().signIn("twitch", "2 Bob")
+	p := ann.post("/studio/connect", "platform", "twitch", "world", "own", "page_only", "1")
+	if p = ann.get("/studio/callback?code=1+Ann&state=" + stateOf(p)); p.code != http.StatusSeeOther {
+		t.Fatalf("connecting = %d %s", p.code, text(p.body))
+	}
+	info := func() string { return r.browser().get("/w/ann/api/world").body }
+	quiet := func(when string, want bool) {
+		t.Helper()
+		if got := r.hub("tw").PageOnly("ann"); got != want {
+			t.Errorf("%s: page-only %v", when, got)
+		}
+		if got := strings.Contains(info(), `"page_only":true`); got != want {
+			t.Errorf("%s: the page thinks page-only %v", when, got)
+		}
+		before := len(r.tw.saidTo("ann"))
+		r.hub("tw").Deliver(line("ann", "viewer", "!rpg"))
+		boundSender{s: r.Server, w: r.World("ann")}.Say("tw", "ann", "news")
+		if silent := len(r.tw.saidTo("ann")) == before; silent != want {
+			t.Errorf("%s: silent %v in chat: %s", when, silent, r.tw.saidTo("ann"))
+		}
+	}
+	quiet("signed up that way", true)
+	if body := ann.get("/studio?done=connected-page").body; !strings.Contains(body, "Let the bot into my chat") || !strings.Contains(body, "stays out of your chat") {
+		t.Errorf("the studio = %s", text(body))
+	}
+	r.hub("tw").Live("ann", true)
+	if !strings.Contains(info(), `"live":true`) {
+		t.Error("it doesn't know she's live")
+	}
+
+	if p := bob.post("/studio/page-only", "platform", "twitch", "channel", "ann"); p.code != http.StatusNotFound {
+		t.Errorf("Bob letting the bot into Ann's chat = %d", p.code)
+	}
+	quiet("after Bob tried", true)
+	nudges := r.tw.nudged()
+	if p := ann.post("/studio/page-only", "platform", "twitch", "channel", "ann"); p.code != http.StatusSeeOther {
+		t.Errorf("letting it in = %d", p.code)
+	}
+	if r.tw.nudged() != strings.TrimSpace(nudges+" ann") {
+		t.Errorf("the adapter wasn't told: %q, then %q", nudges, r.tw.nudged())
+	}
+	quiet("let in", false)
+	ann.post("/studio/page-only", "platform", "twitch", "channel", "ann", "page_only", "1")
+	quiet("out again", true)
+	r.restart()
+	startServer(t, r.Server)
+	quiet("after a restart", true)
+}
+
+// YouTube and Kick can't do it, whatever the form says.
+func TestStudioPageOnlyNeedsTwitch(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("kick", "1 Ann")
+	if strings.Contains(ann.get("/studio").body, "page_only") {
+		t.Error("it's on the form")
+	}
+	p := ann.post("/studio/connect", "platform", "kick", "world", "shared", "page_only", "1")
+	ann.get("/studio/callback?code=1+Ann&state=" + stateOf(p))
+	if c, ok := r.Channel("ki", "ann"); !ok || c.PageOnly {
+		t.Errorf("signed up as %+v, %v", c, ok)
+	}
+	if p := ann.post("/studio/page-only", "platform", "kick", "channel", "ann", "page_only", "1"); p.code != http.StatusBadRequest || !strings.Contains(p.body, "only works on Twitch") {
+		t.Errorf("switching = %d %s", p.code, text(p.body))
+	}
+}

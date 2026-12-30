@@ -16,7 +16,7 @@ const state = { who: null, hero: null, world: null, boards: [], beat: null, link
 const watch = new Watch($('watch'));
 const town = new Town($('town'), act);
 const own = new Own($('own'), act, () => get('help'), (key) => openHero(key, true));
-const guild = new Guild($('guild'), act, () => get('guild'));
+const guild = new Guild($('guild'), act, () => get('guild'), () => hasChat());
 let scene, heart, dealings;
 let lastEvent = () => 0; // the ID of the last thing the stream said
 
@@ -30,6 +30,8 @@ const PRESENCE = {
 
 const signedIn = () => !!state.who?.signed_in;
 const isStream = () => state.world?.stream?.ruleset === 'stream';
+// hasChat is whether there's a chat to type in. Streamers can keep the bot out of theirs.
+const hasChat = () => { const on = state.world?.stream?.channels || []; return !on.length || on.some((c) => !c.page_only); };
 
 // ---- drawing ----
 
@@ -63,9 +65,9 @@ function drawHero() {
   const root = $('hero');
   $('restyle').hidden = !state.hero || !scene; // it's all pictures: no use before they're in
   if (state.hero) return root.replaceChildren(...panels.sheet(state.hero, portrait(state.hero)));
-  const chat = isStream() ? 'Or type !rpg in the stream chat.' : 'Join the channel and type !rpg to make one.';
+  const chat = !hasChat() ? '' : isStream() ? 'Or type !rpg in the stream chat.' : 'Join the channel and type !rpg to make one.';
   if (!state.who) {
-    return root.replaceChildren(el('h2', {}, 'Watch the realm'), el('p', { class: 'pitch' }, `Heroes here level up while their players hang around. ${isStream() ? 'Type !rpg in the stream chat to make yours.' : chat}`));
+    return root.replaceChildren(el('h2', {}, 'Watch the realm'), el('p', { class: 'pitch' }, `Heroes here level up while their players hang around. ${isStream() && hasChat() ? 'Type !rpg in the stream chat to make yours.' : chat}`));
   }
   if (!signedIn()) {
     return root.replaceChildren(el('h2', {}, 'Sign in to play'),
@@ -91,7 +93,7 @@ function drawHero() {
         note("That didn't work. Try again in a moment.");
       }
     };
-    parts.push(el('p', { class: 'pitch' }, `They start at level 0 and climb while you watch. ${chat}`), go);
+    parts.push(el('p', { class: 'pitch' }, `They start at level 0 and climb while you watch. ${chat}`.trim()), go);
   } else {
     parts.push(el('p', { class: 'pitch' }, chat));
   }
@@ -443,7 +445,7 @@ async function showPage() {
   $('page-title').focus();
   let body;
   try {
-    body = draw(await get(name), { stream: isStream(), me: state.hero?.key, open: openHero });
+    body = draw(await get(name), { stream: isStream(), chat: hasChat(), me: state.hero?.key, open: openHero });
   } catch (e) {
     console.error(e);
     const again = el('button', { type: 'button' }, 'Try again');

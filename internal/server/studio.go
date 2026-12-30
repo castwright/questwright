@@ -127,12 +127,12 @@ func (n studioNet) Identities(ctx context.Context, acct string) ([]string, error
 func (n studioNet) channel(c ChannelInfo) studio.Channel {
 	return studio.Channel{
 		Adapter: c.Network, Platform: n.platforms[c.Network], Name: c.Channel, ID: c.ID, Title: c.Title,
-		World: c.World, FromConfig: c.FromConfig, Listed: c.Listed,
+		World: c.World, FromConfig: c.FromConfig, Listed: c.Listed, PageOnly: c.PageOnly,
 	}
 }
 
 func spec(c studio.Channel) ChannelSpec {
-	return ChannelSpec{Network: c.Adapter, Channel: c.Name, ID: c.ID, Title: c.Title, Listed: c.Listed}
+	return ChannelSpec{Network: c.Adapter, Channel: c.Name, ID: c.ID, Title: c.Title, Listed: c.Listed, PageOnly: c.PageOnly}
 }
 
 func (n studioNet) Worlds() []studio.World {
@@ -174,6 +174,10 @@ func (n studioNet) MoveChannel(ctx context.Context, world string, c studio.Chann
 
 func (n studioNet) SetListed(ctx context.Context, c studio.Channel, listed bool) error {
 	return n.Server.SetListed(ctx, c.Adapter, c.Name, listed)
+}
+
+func (n studioNet) SetPageOnly(ctx context.Context, c studio.Channel, pageOnly bool) error {
+	return n.Server.SetPageOnly(ctx, c.Adapter, c.Name, pageOnly)
 }
 
 func (n studioNet) Unbind(ctx context.Context, c studio.Channel) error {

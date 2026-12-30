@@ -55,6 +55,9 @@ func (h *hub) Deliver(msg chat.Message) {
 			in = w.calls.do(func() { w.deliver(msg) })
 		}
 	} else if b := h.binding(msg.Channel); b != nil {
+		if b.pageOnly.Load() {
+			return
+		}
 		in = b.calls.do(func() { b.w.deliver(msg) })
 	}
 	if !in {
@@ -143,6 +146,11 @@ func (h *hub) Rename(oldNick, newNick string) {
 
 func (h *hub) Channels() []string { return slices.Clone(h.s.topo.Load().channels[h.name]) }
 
+func (h *hub) PageOnly(channel string) bool {
+	b := h.binding(channel)
+	return b != nil && b.pageOnly.Load()
+}
+
 // boundSink stops passing presence on once its channel is unbound. An adapter
 // can hold a sink for as long as it reads a channel.
 type boundSink struct {
@@ -207,7 +215,8 @@ func (r *router) Notice(network, target, text string) {
 var _ chat.Noticer = (*router)(nil)
 
 // boundSender speaks for a world whose channels can change. Whatever the game
-// has to say in a channel it has left, or never had, goes nowhere.
+// has to say in a channel it has left, or never had, goes nowhere. Nor does anything
+// for one that's page-only.
 type boundSender struct {
 	s *Server
 	w *World
@@ -215,7 +224,7 @@ type boundSender struct {
 
 func (b boundSender) in(network, channel string) bool {
 	at := b.s.topo.Load().bindings[bindingKey(network, channel)]
-	return at != nil && at.w == b.w
+	return at != nil && at.w == b.w && !at.pageOnly.Load()
 }
 
 func (b boundSender) Say(network, channel, text string) {

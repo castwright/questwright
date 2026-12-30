@@ -50,6 +50,7 @@ type binding struct {
 	calls            inflight
 	onAir            atomic.Bool // as the adapter last said
 	listed           atomic.Bool // see ChannelSpec
+	pageOnly         atomic.Bool // see ChannelSpec
 
 	// owner is whose channel it is; nil or "" when nobody is known to own it. For
 	// a channel with an id it's only what we last looked up: see owners.go.
@@ -82,7 +83,7 @@ func (b *binding) stream() string {
 }
 
 func (b *binding) info() ChannelInfo {
-	return ChannelInfo{World: b.w.ID, Network: b.network, Channel: b.channel, ID: b.id, Title: b.title, Owner: b.ownedBy(), FromConfig: b.w.fixed, Listed: b.listed.Load()}
+	return ChannelInfo{World: b.w.ID, Network: b.network, Channel: b.channel, ID: b.id, Title: b.title, Owner: b.ownedBy(), FromConfig: b.w.fixed, Listed: b.listed.Load(), PageOnly: b.pageOnly.Load()}
 }
 
 func newTopology(worlds []*World, bound map[*World][]*binding) *topology {

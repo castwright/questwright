@@ -56,6 +56,7 @@ type Channel struct {
 	World             string
 	FromConfig        bool // the config's, so not ours to touch
 	Listed            bool // on the list of who's live
+	PageOnly          bool // no bot in its chat
 }
 
 func (c Channel) ident() string {
@@ -94,6 +95,7 @@ type Network interface {
 	// with was, all in one step.
 	MoveChannel(ctx context.Context, world string, c Channel, was ...Channel) error
 	SetListed(ctx context.Context, c Channel, listed bool) error
+	SetPageOnly(ctx context.Context, c Channel, pageOnly bool) error
 	Unbind(ctx context.Context, c Channel) error // from c.World, and nil if it isn't there
 
 	PutGrant(ctx context.Context, adapter, name string, t connections.Token) error
@@ -212,7 +214,8 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /studio/callback", s.callback)
 	mux.HandleFunc("POST /studio/leave", s.signedIn(s.leave))
 	mux.HandleFunc("POST /studio/world", s.signedIn(s.rules))
-	mux.HandleFunc("POST /studio/listed", s.signedIn(s.listed))
+	mux.HandleFunc("POST /studio/listed", s.signedIn(s.setting("listed", s.c.Net.SetListed)))
+	mux.HandleFunc("POST /studio/page-only", s.signedIn(s.setting("page_only", s.setPageOnly)))
 	mux.HandleFunc("POST /studio/world/remove", s.signedIn(s.removeWorld))
 	mux.HandleFunc("POST /studio/token", s.signedIn(s.token))
 	mux.HandleFunc("GET /studio/invites", s.invites)
@@ -458,6 +461,7 @@ type purpose struct {
 	Own      bool   `json:"o"`           // in a world of their own
 	Invite   string `json:"i,omitempty"` // the code's hash
 	Listed   bool   `json:"l,omitempty"` // on the list of who's live
+	PageOnly bool   `json:"q,omitempty"` // no bot in its chat
 }
 
 var noPlatform = &problem{status: http.StatusBadRequest, title: "Can't connect that", detail: "Pick a platform from the list."}
@@ -488,7 +492,8 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, sess login.Ses
 	if s.isFull(p.Adapter) && !slices.ContainsFunc(h.channels, func(c Channel) bool { return c.Adapter == p.Adapter }) {
 		return noRoom(p.Type)
 	}
-	why := purpose{Account: sess.Account, Platform: p.Type, Own: r.PostFormValue("world") == "own", Listed: r.PostFormValue("listed") != ""}
+	why := purpose{Account: sess.Account, Platform: p.Type, Own: r.PostFormValue("world") == "own", Listed: r.PostFormValue("listed") != "",
+		PageOnly: r.PostFormValue("page_only") != "" && canBePageOnly(p.Type)}
 	if s.c.Enrollment == Invite && !h.member() {
 		why.Invite = hashCode(r.PostFormValue("invite"))
 		// Checked again when they're back. This only saves a trip.
@@ -571,7 +576,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, &problem{status: http.StatusBadGateway, title: "Nothing connected", detail: detail})
 		return
 	}
-	c := Channel{Adapter: p.Adapter, Platform: p.Type, Name: who.Channel, ID: who.ID, Title: who.Display, Listed: why.Listed}
+	c := Channel{Adapter: p.Adapter, Platform: p.Type, Name: who.Channel, ID: who.ID, Title: who.Display, Listed: why.Listed, PageOnly: why.PageOnly}
 	if c.Title == "" {
 		c.Title = c.Name
 	}
@@ -581,7 +586,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.c.Log.Info("streamer connected a channel", "platform", p.Type, "channel", c.Name)
-	http.Redirect(w, r, "/studio?done=connected", http.StatusSeeOther)
+	done := "connected"
+	if c.PageOnly {
+		done = "connected-page"
+	}
+	http.Redirect(w, r, "/studio?done="+done, http.StatusSeeOther)
 }
 
 func (s *Service) channelOwner(ctx context.Context, p Platform, t connections.Token) (login.Person, error) {
@@ -754,25 +763,39 @@ func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Sessi
 	return nil
 }
 
-// listed is a streamer putting a channel on the list of who's live, or taking it off.
-func (s *Service) listed(w http.ResponseWriter, r *http.Request, sess login.Session) error {
-	if err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
-		h, err := s.holds(ctx, sess.Account)
-		if err != nil {
+// canBePageOnly is whether a platform can tell us about a stream without its chat.
+// YouTube and Kick only do together with it.
+func canBePageOnly(platform string) bool { return platform == "twitch" }
+
+func (s *Service) setPageOnly(ctx context.Context, c Channel, pageOnly bool) error {
+	if pageOnly && !canBePageOnly(c.Platform) {
+		return &problem{status: http.StatusBadRequest, title: "Not on " + login.Title(c.Platform), detail: "Playing without a bot in chat only works on Twitch."}
+	}
+	return s.c.Net.SetPageOnly(ctx, c, pageOnly)
+}
+
+// setting is a streamer turning something about their own channel on or off. field is
+// the form's, and set changes it.
+func (s *Service) setting(field string, set func(context.Context, Channel, bool) error) func(http.ResponseWriter, *http.Request, login.Session) error {
+	return func(w http.ResponseWriter, r *http.Request, sess login.Session) error {
+		if err := s.inTurnFor(r.Context(), sess, func(ctx context.Context) error {
+			h, err := s.holds(ctx, sess.Account)
+			if err != nil {
+				return err
+			}
+			i := slices.IndexFunc(h.channels, func(c Channel) bool {
+				return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel")
+			})
+			if i < 0 {
+				return notYours
+			}
+			return set(ctx, h.channels[i], r.PostFormValue(field) != "")
+		}); err != nil {
 			return err
 		}
-		i := slices.IndexFunc(h.channels, func(c Channel) bool {
-			return c.Platform == r.PostFormValue("platform") && c.Name == r.PostFormValue("channel")
-		})
-		if i < 0 {
-			return notYours
-		}
-		return s.c.Net.SetListed(ctx, h.channels[i], r.PostFormValue("listed") != "")
-	}); err != nil {
-		return err
+		http.Redirect(w, r, "/studio?done=saved", http.StatusSeeOther)
+		return nil
 	}
-	http.Redirect(w, r, "/studio?done=saved", http.StatusSeeOther)
-	return nil
 }
 
 func (s *Service) token(w http.ResponseWriter, r *http.Request, sess login.Session) error {

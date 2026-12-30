@@ -53,6 +53,10 @@ type Hub interface {
 	// Channels lists the channels bound to this adapter right now, so it knows
 	// what to join or subscribe to. The list can change: see Rebinder.
 	Channels() []string
+	// PageOnly reports whether channel plays without a bot in its chat. An adapter
+	// that can should stop reading that chat; what it hands over is dropped anyway, and
+	// so is anything the game has to say there. A change comes as a Rebind.
+	PageOnly(channel string) bool
 	// BotGrant is the OAuth token source for this adapter's bot account, as
 	// connected at /connect. Errors wrap connections.ErrReconnect when someone
 	// has to sign in (again).
