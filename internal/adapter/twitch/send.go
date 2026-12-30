@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/internal/adapter/pace"
 )
 
@@ -51,7 +52,7 @@ func (r *connection) keepApp(ctx context.Context, app *atomic.Pointer[helix], ts
 
 // sendLoop sends queued lines as the bot, paced under Twitch's chat limits. app
 // holds nil when there's no app token.
-func (a *Adapter) sendLoop(ctx context.Context, app *atomic.Pointer[helix], bot *helix, botID string) {
+func (a *Adapter) sendLoop(ctx context.Context, hub adapter.Hub, app *atomic.Pointer[helix], bot *helix, botID string) {
 	lim := pace.New(a.cfg.Rate.Burst, a.cfg.Rate.PerSecond, time.Now)
 	for {
 		select {
@@ -65,6 +66,9 @@ func (a *Adapter) sendLoop(ctx context.Context, app *atomic.Pointer[helix], bot 
 			}
 			if !lim.Wait(ctx) || !sleep(ctx, time.Until(c.free)) {
 				return
+			}
+			if hub.PageOnly(c.login) {
+				continue // since it was queued
 			}
 			err := a.post(ctx, app.Load(), bot, c, botID, clip(m.text))
 			c.free = time.Now().Add(channelGap)

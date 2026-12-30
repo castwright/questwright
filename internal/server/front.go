@@ -30,7 +30,7 @@ func (s *Server) liveNow() []front.Stream {
 			if !b.onAir.Load() || !platformsWithStreams[b.platform] || !b.listed.Load() && (!w.fixed || !public[w.ID]) {
 				continue
 			}
-			out = append(out, front.Stream{Channel: front.Channel{Platform: b.platform, Channel: b.channel, Title: b.title}, World: w.ID, Shared: w.ID == s.cfg.Network.SharedWorld})
+			out = append(out, front.Stream{Channel: front.Channel{Platform: b.platform, Channel: b.channel, Title: b.title}, World: w.ID, Shared: w.ID == s.cfg.Network.SharedWorld, PageOnly: b.pageOnly.Load()})
 		}
 	}
 	return out

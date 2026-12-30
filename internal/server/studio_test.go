@@ -2615,3 +2615,57 @@ func TestStudioPageOnlyNeedsTwitch(t *testing.T) {
 		t.Errorf("switching = %d %s", p.code, text(p.body))
 	}
 }
+
+// Connecting again in the same world can change what's ticked, and says so truthfully.
+// Moving to another keeps the stream live.
+func TestStudioConnectAgainChangesTheBoxes(t *testing.T) {
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	startServer(t, r.Server)
+	ann := r.browser().signIn("twitch", "1 Ann")
+	connect := func(form ...string) asConnected {
+		t.Helper()
+		p := ann.post("/studio/connect", append([]string{"platform", "twitch"}, form...)...)
+		if p = ann.get("/studio/callback?code=1+Ann&state=" + stateOf(p)); p.code != http.StatusSeeOther {
+			t.Fatalf("connecting = %d %s", p.code, text(p.body))
+		}
+		c, _ := r.Channel("tw", "ann")
+		return asConnected{c.World, c.Listed, c.PageOnly}
+	}
+	for i, c := range []struct {
+		form []string
+		want asConnected
+	}{
+		{[]string{"world", "shared", "listed", "1"}, asConnected{"everyone", true, false}},
+		{[]string{"world", "shared", "page_only", "1"}, asConnected{"everyone", false, true}},
+		{[]string{"world", "shared", "listed", "1"}, asConnected{"everyone", true, false}},
+		{[]string{"world", "own", "listed", "1", "page_only", "1"}, asConnected{"ann", true, true}},
+	} {
+		if got := connect(c.form...); got != c.want {
+			t.Errorf("%d: connected as %+v; want %+v", i, got, c.want)
+		}
+		if i == 0 {
+			r.hub("tw").Live("ann", true)
+		}
+	}
+	if body := r.browser().get("/w/ann/api/world").body; !strings.Contains(body, `"live":true`) {
+		t.Error("she was live, moved, and her world doesn't know")
+	}
+	if body := r.browser().get("/").body; !strings.Contains(body, "Ann on Twitch") || !strings.Contains(body, "Join on that page, not in chat") {
+		t.Errorf("the front page = %s", text(body))
+	}
+	nudges := r.tw.nudged()
+	ann.post("/studio/page-only", "platform", "twitch", "channel", "ann", "page_only", "1") // as it is
+	if got := r.tw.nudged(); got != nudges {
+		t.Errorf("nothing changed, and the adapter was told: %q, then %q", nudges, got)
+	}
+	r.restart()
+	if c, _ := r.Channel("tw", "ann"); !c.PageOnly || !c.Listed || c.World != "ann" {
+		t.Errorf("after a restart: %+v", c)
+	}
+}
+
+// asConnected is what there is to change when a streamer connects again.
+type asConnected struct {
+	World            string
+	Listed, PageOnly bool
+}

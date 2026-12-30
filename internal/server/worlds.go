@@ -271,10 +271,19 @@ func (s *Server) MoveChannel(ctx context.Context, world string, c ChannelSpec, w
 		for _, b := range left {
 			t = t.with(b.w, slices.DeleteFunc(slices.Clone(t.bound[b.w]), func(o *binding) bool { return o == b }))
 		}
-		s.publish(t.with(w, append(slices.Clone(t.bound[w]), s.bind(w, []ChannelSpec{c})...)), nil)
+		moved := s.bind(w, []ChannelSpec{c})
+		for _, b := range left { // nobody's going to say again that it's live
+			if b.key == moved[0].key {
+				moved[0].onAir.Store(b.onAir.Load())
+			}
+		}
+		s.publish(t.with(w, append(slices.Clone(t.bound[w]), moved...)), nil)
 		for _, b := range left {
 			s.drain("channel "+b.network+" "+b.channel, b.calls.refuse())
 			b.w.leaveChannel(b)
+		}
+		if w.watch != nil && moved[0].onAir.Load() {
+			w.watch.setLive(moved[0].key, true)
 		}
 		s.log.Info("channel moved", "world", world, "network", c.Network, "channel", c.Channel, "left", len(left))
 		return nil
@@ -336,8 +345,9 @@ func (s *Server) SetListed(ctx context.Context, network, channel string, listed 
 // SetPageOnly takes the bot out of a channel's chat, or puts it back. Everyone playing
 // stays.
 func (s *Server) SetPageOnly(ctx context.Context, network, channel string, pageOnly bool) error {
-	err := s.setChannel(ctx, network, channel, func(c *ChannelSpec) { c.PageOnly = pageOnly }, func(b *binding) { b.pageOnly.Store(pageOnly) })
-	if err == nil {
+	changed := false
+	err := s.setChannel(ctx, network, channel, func(c *ChannelSpec) { c.PageOnly = pageOnly }, func(b *binding) { changed = b.pageOnly.Swap(pageOnly) != pageOnly })
+	if err == nil && changed { // a nudge costs the streamer a moment's subs and cheers
 		s.nudge(ChannelSpec{Network: network, Channel: channel})
 	}
 	return err

@@ -252,3 +252,22 @@ func TestPageOnlyChannel(t *testing.T) {
 		}
 	}
 }
+
+// Lines still waiting to go when a channel turns page-only don't go.
+func TestPageOnlyDropsWhatWasQueued(t *testing.T) {
+	f := newFakeTwitch(t)
+	hub := connectedHub()
+	hub.setChannels("streamer", "second")
+	a := newTestAdapter(t, f)
+	run(t, a, hub)
+	waitFor(t, "both channels", func() bool { return a.channel("streamer") != nil && a.channel("second") != nil })
+	a.Say("", "second", "one")
+	waitFor(t, "a line", func() bool { return strings.Contains(f.sentLines(), "200 900 one") })
+	a.Say("", "second", "two") // has to wait its turn, a moment after the first
+	hub.setPageOnly("second", true)
+	a.Say("", "streamer", "three")
+	waitFor(t, "the other channel's line", func() bool { return strings.Contains(f.sentLines(), "100 900 three") })
+	if strings.Contains(f.sentLines(), "two") {
+		t.Errorf("sent after it was page-only: %s", f.sentLines())
+	}
+}

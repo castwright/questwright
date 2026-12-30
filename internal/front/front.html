@@ -38,7 +38,7 @@
     <h2>Live now</h2>
     <p>Streams you can play in right now. Say something in chat, or type <code>!rpg</code> if you're new.</p>
     <ul class="realms">{{range .Streams}}
-      <li><a href="{{.URL}}">{{.Name}}</a> <span>plays in <a href="{{.Path}}">{{if .Shared}}the shared realm{{else}}{{.World}}{{end}}</a></span></li>{{end}}
+      <li><a href="{{.URL}}">{{.Name}}</a> <span>plays in <a href="{{.Path}}">{{if .Shared}}the shared realm{{else}}{{.World}}{{end}}</a>{{if .PageOnly}}. Join on that page, not in chat{{end}}</span></li>{{end}}
     </ul>
   </section>{{end}}
 
