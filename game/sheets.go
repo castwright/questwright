@@ -51,7 +51,7 @@ func (s *heroStore) HGetAll(ctx context.Context, key string) (map[string]int64, 
 // they picked. A fight can end after its hero was wiped, and so can a visit to
 // the mirror, so these need a hero to be there too.
 func wonBy(hero string) []string {
-	return []string{petKey(hero), bestiaryKey(hero), collectionKey(hero), dungeonKey(hero), lookKey(hero)}
+	return []string{petKey(hero), bestiaryKey(hero), collectionKey(hero), dungeonKey(hero), lookKey(hero), beenKey(hero)}
 }
 
 // winner is the hero who writes to key, if it's one of wonBy's.

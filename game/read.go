@@ -62,6 +62,7 @@ type CharView struct {
 	RoomsTotal int64           `json:"rooms_total"` // and how many it started with
 	Draughts   int64           `json:"draughts"`    // healing draughts carried
 	DuelWins   int64           `json:"duel_wins"`   // career spar wins
+	Streams    int64           `json:"streams"`     // how many streams they've played in, where streamers share the world
 	X          int             `json:"x"`           // map position; 0 until first placed
 	Y          int             `json:"y"`           //
 	Biome      string          `json:"biome"`       // the terrain there, empty until placed
@@ -234,6 +235,7 @@ func readChar(ctx context.Context, store store.Store, key string) CharView {
 		RoomsTotal: roomsIn(sheet),
 		Draughts:   sheet["pots"],
 		DuelWins:   sheet["duelw"],
+		Streams:    sheet["streams"],
 		X:          int(x),
 		Y:          int(y),
 		Biome:      biome,

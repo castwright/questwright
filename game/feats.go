@@ -33,6 +33,8 @@ var feats = []featDef{
 	{1 << 9, "Guildmaster (founded a guild)"},
 	{1 << 10, "Naturalist (every species slain)"},
 	{midwinterFeat, "Midwinter Champion (the snowman melted)"},
+	{wandererFeat, "Wanderer (played in 3 streams)"},
+	{wanderstar, "Known Everywhere (played in 10 streams)"},
 }
 
 func featName(bit int64) string {
@@ -123,6 +125,11 @@ func (m *Manager) featsStatus(msg chat.Message, fields []string) string {
 	all := len(feats)
 	if sheet["feats"]&midwinterFeat == 0 && !m.midwinter() {
 		all-- // nobody can earn that one now
+	}
+	for _, f := range []int64{wandererFeat, wanderstar} {
+		if sheet["feats"]&f == 0 && m.streams == nil {
+			all-- // there's nowhere to wander
+		}
 	}
 	return fmt.Sprintf("🎖️ %s's feats (%d/%d): %s", name, len(earned), all, strings.Join(earned, ", "))
 }

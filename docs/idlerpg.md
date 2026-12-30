@@ -303,11 +303,12 @@ Three long-term tracks build alongside your level:
   → Eternal (100) → Immortal (150).
   Your most prestigious earned title shows in your status, on the leaderboard, and
   on your hero sheet. It's derived from your sheet — nothing to opt into.
-- **Feats.** Twelve one-time achievements: First Blood (first kill), Centurion
+- **Feats.** Fourteen one-time achievements: First Blood (first kill), Centurion
   (100 kills), Warlord (1000), Exterminator (5000), Giant-Slayer (a boss falls),
   Treasure Hunter (a legendary), Deep Pockets (1000 gold), Dragon-Hoard (10,000),
   Delver (a dungeon cleared), Guildmaster (a guild founded), Naturalist (every
-  species slain) and Midwinter Champion (the snowman melted — in season only). Each is announced the moment you earn it; `!rpg feats` lists yours
+  species slain), Wanderer and Known Everywhere (played in 3 streams, and in 10 — in a
+  world streamers share) and Midwinter Champion (the snowman melted — in season only). Each is announced the moment you earn it; `!rpg feats` lists yours
   and they show on your hero sheet.
 - **Bestiary.** `!rpg bestiary` counts the species you've slain and what you hunt
   most.

@@ -61,6 +61,7 @@ func playedWorld(t *testing.T) (*Manager, *miniredis.Miniredis, store.Store) {
 		say("tw", "alicia", "alice", "!rpg "+text)
 	}
 	m.Act(aliceKey, ActLook, "hair:bun")
+	m.beenTo(ctx, player{key: aliceKey}, "somewhere")
 	p := player{network: "tw", nick: "alicia", channel: "#c", key: aliceKey}
 	until := func(what string, done func() bool, do func()) {
 		t.Helper()
