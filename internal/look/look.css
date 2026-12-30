@@ -46,3 +46,4 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4
 .page .ok { border-color: var(--leaf); }
 .page .warn > :first-child { margin-top: 0; }
 .page .once code { font-size: 1.2rem; }
+.page .paste code { display: block; padding: .7rem 1rem; user-select: all; -webkit-user-select: all; }

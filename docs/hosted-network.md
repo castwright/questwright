@@ -180,7 +180,8 @@ runs the server.
      again: they get a hero here, at level 0, when they turn up in your chat.
 3. Put in your code, if it asks, then continue to the platform and allow access.
 
-That's it. Type `!rpg` in your chat to check. On more than one platform? Link the
+That's it. Type `!rpg` in your chat to check. The same page has a line to paste into a
+panel or a chat command, telling your viewers how to join. On more than one platform? Link the
 other account from the same page and connect that too: one channel per platform.
 
 ### Being found
@@ -216,8 +217,9 @@ Everything else goes on: it knows when you're live, your subs and cheers still h
 viewers, and it still sees who's on your viewer list.
 
 Your viewers play on the game's page instead — sign in, make a hero, and every button's
-there. They won't hear about it from the bot, so put the link in a panel or your own chat
-commands. Founding a guild is the one thing that needs a chat to type in.
+there. They won't hear about it from the bot, so put it in a panel or your own chat commands.
+`/studio` has the words, link included. Founding a guild is the one thing that needs a
+chat to type in.
 
 ### Settings
 
