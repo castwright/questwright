@@ -88,8 +88,11 @@ select, input[type=number] { font: inherit; font-size: .92rem; color: var(--text
 .items small { display: block; color: var(--dim); }
 .items li.act { align-items: center; }
 .items .act .what { margin-left: auto; }
+.items li > span { min-width: 0; overflow-wrap: anywhere; }
+.items .act button, .items .act > .sub { margin-left: auto; }
+.items .act .what + button { margin-left: 0; }
 .items button { flex: none; min-height: 2rem; padding-block: .2rem; }
-.own { margin-bottom: 1rem; }
+.own { margin-bottom: 1rem; overflow-wrap: anywhere; }
 .pick { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: .2rem .5rem; align-items: center; margin-top: .5rem; }
 .pick select, .pick input { width: 100%; }
 .pick p { grid-column: 2 / -1; }

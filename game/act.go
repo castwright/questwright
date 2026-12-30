@@ -27,6 +27,7 @@ const (
 	ActRebirth = "rebirth" // start over, for good
 	ActDuel    = "duel"    // the hero with the ID what
 	ActGive    = "give"    // see giveQuietly
+	ActGuild   = "guild"   // see guildQuietly
 	ActLook    = "look"    // drawn as what says; see lookKey. The one with no command
 )
 
@@ -78,6 +79,8 @@ func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 		return m.sparQuietly(p, what), true
 	case ActGive:
 		return m.giveQuietly(p, what), true
+	case ActGuild:
+		return m.guildQuietly(p, what), true
 	case ActLook:
 		if !lookOK(what) {
 			return "", false

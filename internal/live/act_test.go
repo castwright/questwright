@@ -86,3 +86,33 @@ func TestAct(t *testing.T) {
 		t.Error("your own sheet has no offers")
 	}
 }
+
+// Your guild is for you to see: its vault, and who's in it.
+func TestGuild(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Viewer = testViewer })
+	r.enroll("alice")
+	r.enroll("bob")
+	if resp := r.get(t, "/api/guild", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("signed out = %d", resp.StatusCode)
+	}
+	ask := func(viewer string) (g guildAnswer) {
+		t.Helper()
+		resp := r.get(t, "/api/guild", viewer)
+		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&g) != nil || g.Guilds == nil {
+			t.Fatalf("%s = %d %+v", viewer, resp.StatusCode, g)
+		}
+		return g
+	}
+	if g := ask("net|alice"); g.Guild != nil || len(g.Guilds) != 0 {
+		t.Errorf("before there are any: %+v", g)
+	}
+	if err := r.api.c.Store.SetStr(t.Context(), "rpg:guilds", `{"guilds":{"night watch":{"name":"Night Watch","founder":"net|bob","members":["net|bob"],"vault":700}}}`); err != nil {
+		t.Fatal(err)
+	}
+	if g := ask("net|alice"); g.Guild != nil || len(g.Guilds) != 1 || g.Guilds[0].Name != "Night Watch" {
+		t.Errorf("alice could join %+v", g)
+	}
+	if g := ask("net|bob"); g.Guild == nil || g.Guild.Vault != 700 || len(g.Guilds) != 0 {
+		t.Errorf("bob's guild: %+v", g)
+	}
+}

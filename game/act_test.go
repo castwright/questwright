@@ -265,6 +265,78 @@ func TestActWithOthers(t *testing.T) {
 	}
 }
 
+// Everything about a guild but its founding can be done from the page.
+func TestActGuild(t *testing.T) {
+	const key = "net|alice"
+	ctx := context.Background()
+	m, r := at(t, "", map[string]int64{"gold": 5000})
+	m.Handle(chanMsg("bob", "!rpg"))
+	if err := m.store.HSet(ctx, sheetKey("net|bob"), "gold", 9000); err != nil {
+		t.Fatal(err)
+	}
+	do := func(who, what string) string { said, _ := m.Act(who, ActGuild, what); return said }
+	own := func(who string) *OwnGuild {
+		g, err := ReadOwnGuild(ctx, m.store, who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	if said := do(key, "create Rude Words"); own(key) != nil || !strings.Contains(said, "in chat") {
+		t.Errorf("founding from the page: %q", said)
+	}
+	m.Handle(chanMsg("bob", "!rpg guild create Night Watch"))
+	n := len(r.lines)
+	for _, bad := range []string{"", "nonsense", "join", "join nobody", "leave", "deposit 5", "perk might", "raid"} {
+		if said := do(key, bad); said == "" || own(key) != nil {
+			t.Errorf("%q said %q", bad, said)
+		}
+	}
+	if said := do(key, "join night watch"); !strings.Contains(said, "joins Night Watch") {
+		t.Errorf("said %q", said)
+	}
+	for _, bad := range []string{"deposit", "deposit 0", "deposit -5", "deposit 5001", "perk", "perk nonsense", "perk might", "raid"} {
+		if said := do(key, bad); said == "" || own(key).Vault != 0 {
+			t.Errorf("%q said %q, and the vault has %d", bad, said, own(key).Vault)
+		}
+	}
+	do(key, "deposit 2500")
+	do(key, "perk might")
+	g := own("net|bob")
+	if g == nil || g.Vault != 1500 || !slices.Equal(g.Members, []string{"alice", "bob"}) {
+		t.Fatalf("bob sees %+v", g)
+	}
+	for _, p := range g.Perks {
+		if want := map[string]int64{"might": 1}[p.Name]; p.Level != want || p.Price != perkCost(perkDef{base: p.Price / (want + 1)}, want) || p.Desc == "" {
+			t.Errorf("perk %+v", p)
+		}
+	}
+	if len(r.lines) != n {
+		t.Errorf("chat heard %q", r.lines[n:])
+	}
+	if said := do(key, "raid"); !strings.Contains(said, "GUILD RAID") {
+		t.Errorf("said %q", said)
+	}
+	if g = own(key); g.Raid == "" || g.RaidPct != 100 || g.Vault != 500 {
+		t.Errorf("after calling a raid: %+v", g)
+	}
+	if len(r.lines) != n {
+		t.Errorf("chat heard %q", r.lines[n:])
+	}
+	if feed, _ := ReadFeed(ctx, m.store, 1); len(feed) != 1 || !strings.Contains(feed[0].Text, "GUILD RAID") || len(feed[0].Who) != 0 {
+		t.Errorf("the feed has %+v", feed)
+	}
+	do(key, "leave")
+	if own(key) != nil || own("net|bob") == nil {
+		t.Error("alice hasn't left, or took the guild with them")
+	}
+	m.Enlist("net|zed", "net", "zed")
+	do("net|zed", "join night watch")
+	if said := do("net|zed", "raid"); !strings.Contains(said, "has to be online") {
+		t.Errorf("a raid called by someone who isn't here: %q", said)
+	}
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1

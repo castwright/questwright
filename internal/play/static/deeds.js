@@ -30,7 +30,7 @@ export class Deeds {
     }
     for (const i of this.body.querySelectorAll('input')) i.value = typed.get(i.id) || '';
     if (!focus) return;
-    const same = focus.id ? document.getElementById(focus.id) : this.body.querySelector(`[data-do="${at}"]:not(:disabled)`);
+    const same = focus.id ? document.getElementById(focus.id) : this.body.querySelector(`[data-do="${CSS.escape(at)}"]:not(:disabled)`);
     (same || this.body.querySelector('select, button:not(:disabled)'))?.focus();
   }
 
@@ -47,7 +47,7 @@ export class Deeds {
     }
     for (const b of held) b.disabled = false;
     this.waiting = false;
-    if (focus) this.body.querySelector(`[data-do="${focus}"]`)?.focus();
+    if (focus) this.body.querySelector(`[data-do="${CSS.escape(focus)}"]`)?.focus();
     this.draw(...this.now);
   }
 }
