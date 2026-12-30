@@ -537,7 +537,8 @@ func (a *API) ownView(ctx context.Context, key string) (ownView, bool) {
 	if !ok {
 		return ownView{}, false
 	}
-	return ownView{HeroView: h, Stash: game.ReadStash(ctx, a.c.Store, key), Offers: game.ReadOffers(ctx, a.c.Store, key), Party: a.c.Game.PartyNote(key)}, true
+	stash := game.ReadStash(ctx, a.c.Store, key)
+	return ownView{HeroView: h, Stash: stash, Offers: game.ReadOffers(ctx, a.c.Store, key, stash), Party: a.c.Game.PartyNote(key)}, true
 }
 
 type meView struct {

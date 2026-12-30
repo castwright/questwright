@@ -276,15 +276,16 @@ comes from `offers` on your own hero: what they could do right now.
   undoing a rebirth, so ask first.
 - `what` is the item slot, `potion` or `mount`. For `equip` it's the item's number in the
   stash and what it is, like `2 epic weapon 12`, so if the stash has changed since you
-  get a refusal and not the wrong item. Send it back with `do` as it came.
+  get a refusal and not the wrong item. `toss` takes the same and throws it away. Send it back with `do` as it came.
 - `no` is why it wouldn't work right now. It's left out when it would.
 
 `{"do": "guild", "what": "join Night Watch"}` is `!rpg guild`. `what` is `join <name>`,
-`leave`, `deposit <gold>`, `perk <name>` or `raid`. Founding a guild stays in chat, where
+`leave`, `deposit <gold>`, `perk <name>` or `raid`. After a perk's name you can put the level you
+saw it at, and it's refused if someone's raised it since. Founding a guild stays in chat, where
 moderators can see the name.
 
 `{"do": "party", "what": "open"}` is `!rpg party`, in `stream` worlds. `what` is `open`,
-`join <key>` with anyone who's in it, `ask <key>`, `go` or `leave`. `party` on your own
+`join <key>` with anyone who's in it, `ask <key>`, `decline`, `go` or `leave`. `party` on your own
 hero is the short of it: how many are in yours, how a hunt's going, or who's asking (`by`).
 
 Two are about somebody else. Their `key` is the one the other routes give, whichever
@@ -293,7 +294,8 @@ platform they're on:
 - `{"do": "duel", "what": "<key>"}` spars with a hero who's online. After one, yours
   needs 30 seconds to catch their breath.
 - `{"do": "give", "what": "<key> 50"}` gives gold, and `<key> item 2 epic weapon 12` an
-  item from your stash, written as `equip` has it. There's no taking it back.
+  item from your stash, written as `equip` has it. There's no taking it back,
+  and one hero can give another five things an hour.
 
 `{"do": "look", "what": "hair:bun hat:none skin:1"}` picks what your hero looks like,
 on the play page only. The parts are `skin`, `eye`, `hair`, `shade`, `beard`, `hat`,

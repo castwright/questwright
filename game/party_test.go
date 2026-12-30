@@ -255,3 +255,58 @@ func TestHuntSharesFitEveryLevel(t *testing.T) {
 		t.Errorf("shares are %s; if that's meant, simulate it again", s)
 	}
 }
+
+// Someone who's just hunted can't hold up a party that hasn't.
+func TestTheRestedDontWaitForTheTired(t *testing.T) {
+	h := newHunters(t)
+	h.does("ann", "open")
+	h.does("bob", "join "+h.id("ann"))
+	h.does("ann", "go")
+	h.does("bob", "leave")
+	h.does("cat", "open")
+	h.wants(h.does("bob", "join "+h.id("cat")), "bob has to rest another 2 hours")
+	h.does("dan", "join "+h.id("cat"))
+	h.wants(h.does("cat", "go"), "set off")
+}
+
+// A pause stops a hunt's clock too.
+func TestAPauseWaitsForTheHunt(t *testing.T) {
+	h := newHunters(t)
+	h.does("ann", "open")
+	h.does("bob", "join "+h.id("ann"))
+	h.does("ann", "go")
+	h.putOff(context.Background(), huntSecs)
+	h.now = h.now.Add(huntSecs * time.Second)
+	h.partyTick(context.Background())
+	h.wants(h.does("ann", ""), "with 30 minutes left")
+}
+
+// Opening and leaving over and over is told once, and nobody's asked for ever.
+func TestPartiesDontFillTheFeed(t *testing.T) {
+	h, ctx := newHunters(t), context.Background()
+	for range 5 {
+		h.does("ann", "open")
+		h.does("ann", "leave")
+	}
+	feed, _ := ReadFeed(ctx, h.store, 50)
+	n := 0
+	for _, l := range feed {
+		if strings.Contains(l.Text, "getting a hunting party together") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("told %d times", n)
+	}
+	for i := range askMost {
+		enrollOnline(h.Manager, fmt.Sprintf("x%d", i))
+		h.wants(h.does("ann", "ask "+h.id(fmt.Sprintf("x%d", i))), "along")
+	}
+	h.wants(h.does("ann", "ask "+h.id("bob")), "asked a lot of people")
+	h.wants(h.does("x0", "decline"), "stays home")
+	if n := h.PartyNote("net|x0"); n != nil {
+		t.Errorf("x0 said no, and is still told %+v", n)
+	}
+	h.now = h.now.Add(askAgain)
+	h.wants(h.does("ann", "ask "+h.id("x0")), "asks x0 along")
+}

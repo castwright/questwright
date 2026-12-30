@@ -47,7 +47,7 @@ export class Deeds {
     }
     for (const b of held) b.disabled = false;
     this.waiting = false;
-    if (focus) this.body.querySelector(`[data-do="${CSS.escape(focus)}"]`)?.focus();
+    if (focus && (!document.activeElement || document.activeElement === document.body)) this.body.querySelector(`[data-do="${CSS.escape(focus)}"]`)?.focus();
     this.draw(...this.now);
   }
 }

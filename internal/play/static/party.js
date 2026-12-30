@@ -72,6 +72,7 @@ export class Party extends Deeds {
       el('p', { class: 'sub' }, 'Two to four heroes, half an hour, and so many monsters between you. Win, and everyone gets gold and a push toward their next level.'),
       parties.length ? el('ul', { class: 'items' }, parties.map((p) => el('li', { class: 'act' },
         el('span', {}, p.members.map((o) => o.name).join(', '), p.asked && el('small', {}, 'Asked you along')),
+        p.asked && this.button('No thanks', 'party', 'decline'),
         this.button('Join', 'party', `join ${p.members[0].key}`, { 'aria-label': `Join ${p.members[0].name}'s party` })))) : el('p', {}, "Nobody's getting one together right now."),
       el('div', { class: 'row' }, this.button('Start a party', 'party', 'open')),
     ];

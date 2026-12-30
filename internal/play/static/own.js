@@ -54,10 +54,18 @@ export class Own extends Deeds {
       })) : el('p', { class: 'sub' }, 'Nothing yet. Monsters drop gear.'),
       el('h3', {}, `Stash, ${hero.stash.length} of ${STASH}`),
       hero.stash.length ? el('ul', { class: 'items' }, hero.stash.map((i, n) =>
-        item(i, wear[n] && this.button('Equip', 'equip', wear[n].what, { 'aria-label': `Equip the ${i.name || `${i.rarity} ${i.slot}`}, level ${i.level}` }))))
+        item(i, wear[n] && this.stashed(`${i.name || `${i.rarity} ${i.slot}`}, level ${i.level}`, wear[n].what))))
         : el('p', { class: 'sub' }, 'Empty. A better find replaces what you wear, so stash anything you want to keep.'),
       full && el('p', { class: 'sub' }, 'Your stash is full.'),
     ].filter(Boolean);
+  }
+
+  // stashed is the buttons for something in the stash. Throwing it away is for good.
+  stashed(name, what) {
+    if (this.sure === what) return this.confirm('Throw it away?', 'toss', what);
+    const toss = el('button', { type: 'button', 'data-do': `toss ${what}`, 'aria-label': `Throw away the ${name}` }, 'Toss');
+    toss.onclick = () => this.ask(what);
+    return el('span', { class: 'pair' }, this.button('Equip', 'equip', what, { 'aria-label': `Equip the ${name}` }), toss);
   }
 
   choices(hero) {

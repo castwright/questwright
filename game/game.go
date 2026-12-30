@@ -81,6 +81,8 @@ type Manager struct {
 	online  map[string]player    // SharedNicks.Key, or webEntry -> online player
 	sparred map[string]time.Time // hero -> their last duel from the page
 
+	gifts map[[2]string][]time.Time // from the page, giver and receiver, under mu
+
 	pmu       sync.Mutex
 	parties   []*party                // see party.go
 	asks      map[[2]string]time.Time // who asked whom along, and when
@@ -302,6 +304,10 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 			return
 		case "stash":
 			m.stash(msg, fields)
+			return
+		case "toss":
+			p := m.asker(msg)
+			say(m.toss(p.nick, p.key, fields[2:]))
 			return
 		case "equip":
 			m.equip(msg, fields)
@@ -890,6 +896,7 @@ func (m *Manager) putOff(ctx context.Context, secs int64) {
 	}
 	m.qmu.Unlock()
 	m.saveQuest(ctx)
+	m.putOffHunts(ctx, secs)
 
 	m.gmu.Lock()
 	raids := false

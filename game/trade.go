@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/castwright/questwright/chat"
 )
@@ -77,6 +78,9 @@ func (m *Manager) giveQuietly(p player, what string) string {
 		return "you can't give to yourself."
 	}
 	to := player{nick: HeroName(ctx, m.store, toKey), key: toKey}
+	if !m.mayGive(p.key, toKey) {
+		return "that's plenty for " + to.nick + " for now. try again in an hour."
+	}
 	var said string
 	if words[1] == "item" {
 		said, ok = m.giveItem(ctx, p.nick, p.key, toKey, to.nick, words[2:])
@@ -88,9 +92,38 @@ func (m *Manager) giveQuietly(p player, what string) string {
 		said, ok = m.giveGold(ctx, p.nick, p.key, toKey, to.nick, amt)
 	}
 	if ok {
+		m.gave(p.key, toKey)
 		m.record(said, p, to)
 	}
 	return said
+}
+
+// giftsMost is how many gifts one hero can give another in an hour from the page. They
+// can't be turned down, and in chat everybody would see who's burying who in junk.
+const giftsMost = 5
+
+func (m *Manager) mayGive(from, to string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair, hourAgo := [2]string{from, to}, m.now().Add(-time.Hour)
+	for k, at := range m.gifts {
+		if at = slices.DeleteFunc(at, func(t time.Time) bool { return !t.After(hourAgo) }); len(at) == 0 {
+			delete(m.gifts, k)
+		} else {
+			m.gifts[k] = at
+		}
+	}
+	return len(m.gifts[pair]) < giftsMost
+}
+
+func (m *Manager) gave(from, to string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.gifts == nil {
+		m.gifts = map[[2]string][]time.Time{}
+	}
+	pair := [2]string{from, to}
+	m.gifts[pair] = append(m.gifts[pair], m.now())
 }
 
 // giveGold and giveItem say how it went, and whether it did.

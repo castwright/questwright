@@ -1681,6 +1681,17 @@ func browserOwn(t *testing.T, pw *playWorld, b *tab) {
 	b.click("own", "Equip")
 	b.sees("own", "Stash, 0 of 12")
 
+	b.click("own", "Stash")
+	b.sees("own", "Stash, 1 of 12")
+	b.click("own", "Toss")
+	b.sees("own", "Throw it away?")
+	b.fits("throwing something away")
+	b.click("own", "Not now")
+	b.click("own", "Toss")
+	b.click("own", "Yes")
+	b.sees("own", "throws away the")
+	b.sees("own", "Stash, 0 of 12")
+
 	b.click("own", "Be reborn")
 	b.sees("own", "Go back to level 0?")
 	b.click("own", "Yes")

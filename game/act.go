@@ -2,7 +2,7 @@ package game
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/castwright/questwright/chat"
@@ -24,6 +24,7 @@ const (
 	ActAlign   = "align"   // one of Alignments
 	ActStash   = "stash"   // bank what they wear in a slot
 	ActEquip   = "equip"   // wear something from the stash; see stashPick
+	ActToss    = "toss"    // throw it away instead
 	ActRebirth = "rebirth" // start over, for good
 	ActDuel    = "duel"    // the hero with the ID what
 	ActGive    = "give"    // see giveQuietly
@@ -42,7 +43,7 @@ func (m *Manager) asker(msg chat.Message) player {
 func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 	p := player{nick: HeroName(context.Background(), m.store, key), key: key}
 	m.mu.Lock()
-	for _, on := range m.online {
+	for _, on := range m.rosterLocked() {
 		if on.key == key {
 			p.network, p.channel = on.network, on.channel // a feat they earn is announced as ever
 			break
@@ -74,6 +75,8 @@ func (m *Manager) Act(key, do, what string) (said string, ok bool) {
 		return m.bank(p.nick, p.key, []string{"!rpg", ActStash, what}), true
 	case ActEquip:
 		return m.wear(p.nick, p.key, append([]string{"!rpg", ActEquip}, strings.Fields(what)...)), true
+	case ActToss:
+		return m.toss(p.nick, p.key, strings.Fields(what)), true
 	case ActRebirth:
 		return m.rebirthQuietly(p), true
 	case ActDuel:
@@ -112,7 +115,9 @@ type Offer struct {
 // choosing who they are: whatever the town they're in is for, a draught if they
 // carry one, what they wear into the stash and what's in it back out, and rebirth.
 // Gear that wouldn't be an improvement isn't listed at the market.
-func ReadOffers(ctx context.Context, st store.Store, key string) []Offer {
+//
+// stash is theirs, from ReadStash: the offers about it are in the same order.
+func ReadOffers(ctx context.Context, st store.Store, key string, stash []ItemView) []Offer {
 	sheet, _ := st.HGetAll(ctx, sheetKey(key))
 	out := []Offer{}
 	if _, ok := sheet["level"]; !ok {
@@ -137,17 +142,13 @@ func ReadOffers(ctx context.Context, st store.Store, key string) []Offer {
 	if sheet["pots"] > 0 && hurt {
 		add(Offer{Do: ActQuaff}, "")
 	}
-	var banked []stashItem
-	blob, err := st.GetStr(ctx, stashKey(key))
-	if err == nil && (blob == "" || json.Unmarshal([]byte(blob), &banked) == nil) {
-		for _, s := range itemSlots {
-			if sheet[itemField(s)] > 0 {
-				add(Offer{Do: ActStash, What: s}, unless(len(banked) < stashCap, "the stash is full"))
-			}
+	for _, slot := range itemSlots {
+		if sheet[itemField(slot)] > 0 {
+			add(Offer{Do: ActStash, What: slot}, unless(len(stash) < stashCap, "the stash is full"))
 		}
-		for i, it := range banked {
-			add(Offer{Do: ActEquip, What: stashPick(i, it)}, "")
-		}
+	}
+	for i, it := range stash {
+		add(Offer{Do: ActEquip, What: fmt.Sprintf("%d %s %s %d", i+1, it.Rarity, it.Slot, it.Level)}, "") // as stashPick has it
 	}
 	if lvl >= rebirthLevel {
 		add(Offer{Do: ActRebirth}, "")

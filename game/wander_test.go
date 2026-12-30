@@ -97,3 +97,21 @@ func TestNoWanderingInOtherWorlds(t *testing.T) {
 		}
 	}
 }
+
+// An open tab isn't a visit: which stream it goes with is only a guess.
+func TestAnOpenTabIsntAVisit(t *testing.T) {
+	ctx := context.Background()
+	m, _ := sharedWorld(t)
+	now := m.now()
+	m.now = func() time.Time { return now }
+	m.Enlist("web|1", "net", "carl")
+	for _, stream := range []string{"#ann", "#bob"} {
+		m.PresentHero("web|1", "net", stream)
+		m.wanderTick(ctx)
+		now = now.Add(wanderStay)
+		m.wanderTick(ctx)
+	}
+	if s, _ := m.store.HGetAll(ctx, sheetKey("web|1")); s["streams"] != 0 || s["gold"] != 0 {
+		t.Errorf("paid for %d streams, %dg", s["streams"], s["gold"])
+	}
+}

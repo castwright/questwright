@@ -15,9 +15,10 @@ import (
 // The raid rides inside the guild blob, so it persists with everything else.
 
 const (
-	guildRaidCost     = 1000 // vault gold to call a raid
-	guildRaidDuration = 900  // seconds before the champion departs
-	guildRaidFight    = 360  // seconds the members online should take to beat it, on stream
+	guildRaidCost     = 1000        // vault gold to call a raid
+	guildRaidDuration = 900         // seconds before the champion departs
+	guildRaidFight    = 360         // seconds the members online should take to beat it, on stream
+	guildRaidRest     = 2 * 60 * 60 // seconds from one raid to the next, on stream
 )
 
 var guildRaidFoes = []string{
@@ -60,7 +61,7 @@ func (m *Manager) summonRaid(ctx context.Context, network, channel, nick, key st
 		return "", nick + " belongs to no guild."
 	}
 	m.gmu.Lock()
-	if why := cantRaid(g); why != "" {
+	if why := m.cantRaid(g); why != "" {
 		m.gmu.Unlock()
 		return "", why
 	}
@@ -68,8 +69,9 @@ func (m *Manager) summonRaid(ctx context.Context, network, channel, nick, key st
 	gname := g.Name
 	m.gmu.Unlock()
 
-	// Every member counts toward the spoils. On stream the champion's HP is sized to
-	// the ones here to fight it, and whoever calls is here.
+	// Every member counts toward the spoils. On stream it's only the ones here to fight
+	// it, for the spoils and the champion's HP alike, or one hero could call raids for the
+	// sake of a dozen who are asleep. Whoever calls is here.
 	here := map[string]bool{key: true}
 	for _, p := range m.snapshot() {
 		here[p.key] = true
@@ -77,8 +79,8 @@ func (m *Manager) summonRaid(ctx context.Context, network, channel, nick, key st
 	var lvlSum, blow int64
 	for _, member := range members {
 		s, _ := m.store.HGetAll(ctx, sheetKey(member))
-		lvlSum += s["level"] + 1
-		if here[member] {
+		if here[member] || m.rules.Name() != "stream" {
+			lvlSum += s["level"] + 1
 			blow += worldBossDamage(s)
 		}
 	}
@@ -104,12 +106,12 @@ func (m *Manager) summonRaid(ctx context.Context, network, channel, nick, key st
 		m.gmu.Unlock()
 		return "", nick + " has just left " + gname + "."
 	}
-	if why := cantRaid(g); why != "" { // another member got there first
+	if why := m.cantRaid(g); why != "" { // another member got there first
 		m.gmu.Unlock()
 		return "", why
 	}
 	g.Vault -= guildRaidCost
-	g.Raid = r
+	g.Raid, g.Raided = r, m.now().Unix()
 	m.gmu.Unlock()
 	m.saveGuilds(ctx)
 
@@ -117,9 +119,12 @@ func (m *Manager) summonRaid(ctx context.Context, network, channel, nick, key st
 }
 
 // cantRaid is why g can't call a raid now, or "". Callers must hold gmu.
-func cantRaid(g *guild) string {
+func (m *Manager) cantRaid(g *guild) string {
 	if g.Raid != nil {
 		return fmt.Sprintf("%s is already fighting %s.", g.Name, g.Raid.Name)
+	}
+	if wait := g.Raided + guildRaidRest - m.now().Unix(); wait > 0 && m.rules.Name() == "stream" {
+		return fmt.Sprintf("%s has to rest another %s before the next raid.", g.Name, dur(wait))
 	}
 	if g.Vault < guildRaidCost {
 		return fmt.Sprintf("calling a raid costs %dg from the vault — %s holds %dg.", guildRaidCost, g.Name, g.Vault)

@@ -90,7 +90,10 @@ select, input[type=number] { font: inherit; font-size: .92rem; color: var(--text
 .items .act .what { margin-left: auto; }
 .items li > span { min-width: 0; overflow-wrap: anywhere; }
 .items .act button, .items .act > .sub { margin-left: auto; }
-.items .act .what + button { margin-left: 0; }
+.items .act .what + button, .items .act button + button { margin-left: 0; }
+.items .pair { display: flex; gap: .4rem; flex: none; }
+.items .pair button { margin-left: 0; }
+.items li.act:has(.sure) { flex-wrap: wrap; }
 .items li > .sub { overflow-wrap: normal; text-align: right; }
 .items button { flex: none; min-height: 2rem; padding-block: .2rem; }
 .own { margin-bottom: 1rem; overflow-wrap: anywhere; }

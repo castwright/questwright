@@ -190,7 +190,7 @@ one-line summary (and your title).
   contributor takes a champion's cut, and the guild keeps a share of the hoard. Let
   the clock run out and it departs — the vault bought only a story. On `stream`
   worlds its HP is sized to the members online when it's called, for a fight of about
-  6 of its 15 minutes. The gold still counts every member.
+  6 of its 15 minutes. So is the gold, and a guild rests two hours between raids.
 - **Vault perks.** Pooled gold buys lasting upgrades for every member
   (`!rpg guild perk <name>`): **swiftness** (guildmates idle faster), **fortune**
   (richer monster gold), **might** (guildmates strike harder). Each levels
@@ -261,7 +261,8 @@ one-line summary (and your title).
   gives you nothing for the old one.
 - **Stash.** `!rpg stash <slot>` banks an equipped item and frees the slot; `!rpg
   stash` lists what you've banked; `!rpg equip <#>` puts a stashed item back on
-  (swapping the current one into the stash). Hold a spare legendary, or swap gear
+  (swapping the current one into the stash), and `!rpg toss
+  <#>` throws one away for good. Hold a spare legendary, or swap gear
   for different fights. (Auto-upgrades still salvage the old item for gold — the
   stash is for *deliberate* banking.)
 - **Enchanting.** `!rpg enchant <slot>` at a market spends gold to push an equipped
