@@ -109,6 +109,7 @@ type Channel struct {
 	Channel  string `json:"channel"`         // login, channel ID or slug
 	Title    string `json:"title,omitempty"` // what people call it, if a streamer connected it
 	Live     bool   `json:"live,omitempty"`
+	PageOnly bool   `json:"page_only,omitempty"` // there's no bot in its chat
 }
 
 // frame is one SSE message.

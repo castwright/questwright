@@ -208,6 +208,17 @@ live, they count as that streamer's viewer, whoever they came for. So a sub of y
 can help somebody else's regular, by name in your chat, and one of theirs can help
 yours. When several of you are live, they don't count for anybody.
 
+### Without a bot in your chat
+
+On Twitch, tick **Keep the bot out of my chat** when you connect, or press **Keep it out
+of my chat** at `/studio` later. The game stops reading your chat and never posts there.
+Everything else goes on: it knows when you're live, your subs and cheers still help your
+viewers, and it still sees who's on your viewer list.
+
+Your viewers play on the game's page instead — sign in, make a hero, and every button's
+there. They won't hear about it from the bot, so put the link in a panel or your own chat
+commands. Founding a guild is the one thing that needs a chat to type in.
+
 ### Settings
 
 A world of your own has two:

@@ -6,12 +6,12 @@ import { Deeds } from './deeds.js';
 const FULL = 12; // members
 
 export class Guild extends Deeds {
-  // ask fetches how things stand.
-  constructor(root, act, ask) {
+  // ask fetches how things stand. chat is whether there's one to type in.
+  constructor(root, act, ask, chat) {
     const inside = el('div'), box = el('details', {}, el('summary', {}, 'Guild'), inside);
     super(inside, act);
     root.append(box);
-    Object.assign(this, { outer: root, box, ask });
+    Object.assign(this, { outer: root, box, ask, chat });
     box.ontoggle = () => { if (box.open) this.load(); };
   }
 
@@ -92,11 +92,11 @@ export class Guild extends Deeds {
   }
 
   others(guilds) {
-    const found = el('p', { class: 'sub' }, 'To found your own, type ', el('code', {}, '!rpg guild create <name>'), ' in chat. It costs 500g.');
+    const found = this.chat() && el('p', { class: 'sub' }, 'To found your own, type ', el('code', {}, '!rpg guild create <name>'), ' in chat. It costs 500g.');
     const why = el('p', { class: 'sub' }, 'Guildmates who play at the same time level up faster.');
-    if (!guilds.length) return [why, el('p', {}, 'There are no guilds yet.'), found];
+    if (!guilds.length) return [why, el('p', {}, 'There are no guilds yet.'), found].filter(Boolean);
     return [why, el('ul', { class: 'items' }, guilds.map((g) => el('li', { class: 'act' },
       el('span', {}, g.name, el('small', {}, `Level ${num(g.level)}, ${g.members} of ${FULL}`)),
-      this.button(g.members < FULL ? 'Join' : 'Full', 'guild', `join ${g.name}`, { disabled: g.members >= FULL, 'aria-label': `Join ${g.name}` })))), found];
+      this.button(g.members < FULL ? 'Join' : 'Full', 'guild', `join ${g.name}`, { disabled: g.members >= FULL, 'aria-label': `Join ${g.name}` })))), found].filter(Boolean);
   }
 }

@@ -205,6 +205,8 @@ func (h *fakeHub) setChannels(cs ...string) {
 	h.channels = cs
 }
 
+func (h *fakeHub) PageOnly(string) bool { return false }
+
 func (h *fakeHub) AppToken(context.Context) (oauth2.TokenSource, error) {
 	return nil, errors.New("not used here")
 }

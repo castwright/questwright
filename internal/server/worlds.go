@@ -64,6 +64,8 @@ type ChannelSpec struct {
 	Title string `json:"title,omitzero"` // what people call the channel
 	// Listed is whether whoever's it is wants to be on the list of who's live.
 	Listed bool `json:"listed,omitzero"`
+	// PageOnly keeps the bot out of the chat: the game neither reads it nor talks in it.
+	PageOnly bool `json:"page_only,omitzero"`
 }
 
 // WorldInfo describes a running world.
@@ -84,7 +86,7 @@ type ChannelInfo struct {
 	ID, Title               string // see ChannelSpec
 	Owner                   string // empty when nobody said, as in the config's worlds
 	FromConfig              bool
-	Listed                  bool // see ChannelSpec
+	Listed, PageOnly        bool // see ChannelSpec
 }
 
 const (
@@ -328,6 +330,21 @@ func (s *Server) SetWorldRules(ctx context.Context, id string, alwaysLive, stric
 
 // SetListed changes whether a channel is on the list of who's live.
 func (s *Server) SetListed(ctx context.Context, network, channel string, listed bool) error {
+	return s.setChannel(ctx, network, channel, func(c *ChannelSpec) { c.Listed = listed }, func(b *binding) { b.listed.Store(listed) })
+}
+
+// SetPageOnly takes the bot out of a channel's chat, or puts it back. Everyone playing
+// stays.
+func (s *Server) SetPageOnly(ctx context.Context, network, channel string, pageOnly bool) error {
+	err := s.setChannel(ctx, network, channel, func(c *ChannelSpec) { c.PageOnly = pageOnly }, func(b *binding) { b.pageOnly.Store(pageOnly) })
+	if err == nil {
+		s.nudge(ChannelSpec{Network: network, Channel: channel})
+	}
+	return err
+}
+
+// setChannel changes something about a channel where it's stored, then where it plays.
+func (s *Server) setChannel(ctx context.Context, network, channel string, stored func(*ChannelSpec), bound func(*binding)) error {
 	c := ChannelSpec{Network: network, Channel: channel}
 	return s.inTurn(ctx, func() error {
 		b := s.topo.Load().bindings[bindingKey(network, channel)]
@@ -338,14 +355,14 @@ func (s *Server) SetListed(ctx context.Context, network, channel string, listed 
 		for i := range next {
 			for j := range next[i].Channels {
 				if next[i].Channels[j].same(c) {
-					next[i].Channels[j].Listed = listed
+					stored(&next[i].Channels[j])
 				}
 			}
 		}
 		if err := s.saveWorlds(ctx, next); err != nil {
 			return err
 		}
-		b.listed.Store(listed)
+		bound(b)
 		return nil
 	})
 }
@@ -636,6 +653,7 @@ func (s *Server) bind(w *World, cs []ChannelSpec) []*binding {
 		}
 		b.owner.Store(&c.Owner)
 		b.listed.Store(c.Listed)
+		b.pageOnly.Store(c.PageOnly)
 		_, _ = s.lookUpOwner(context.Background(), b) // or in a minute, by followOwners
 		out[i] = b
 	}

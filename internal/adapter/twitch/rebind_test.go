@@ -2,6 +2,7 @@ package twitch
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -209,5 +210,45 @@ func TestUnreadableGrantIsRetried(t *testing.T) {
 	f.sessionOf("streamer-token")
 	if err := stop(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A page-only channel's chat isn't read, whether it starts that way or becomes one. The
+// rest goes on: who's live, cheers and the viewer list.
+func TestPageOnlyChannel(t *testing.T) {
+	quickRetry(t)
+	for _, conduit := range []bool{false, true} {
+		f := newFakeTwitch(t)
+		f.live = []string{"200"}
+		f.setChatters(chatter{UserID: "42", UserLogin: "lurker"})
+		hub := connectedHub()
+		hub.setChannels("second")
+		hub.grants["second"] = "second-token"
+		hub.setPageOnly("second", true)
+		a := newTestAdapter(t, f)
+		a.cfg.Conduit = conduit
+		run(t, a, hub)
+		chats := func() int { return strings.Count(f.subscriptions(), "channel.chat.message@") }
+		waitFor(t, "everything but chat", func() bool { return strings.Count(f.subscriptions(), "@") == 8 })
+		waitFor(t, "live", func() bool { return hub.lastLive() == "second:true" })
+		waitFor(t, "the lurker", func() bool { _, _, p := hub.snapshot(); return strings.Contains(p, "+second:lurker") })
+		f.notify(f.sessionOf("second-token"), "e1", "channel.cheer", map[string]any{"user_login": "viewer", "bits": 100})
+		waitFor(t, "a cheer", func() bool { _, e, _ := hub.snapshot(); return len(e) == 1 })
+		if chats() != 0 {
+			t.Fatalf("conduit %v: reading its chat: %s", conduit, f.subscriptions())
+		}
+
+		hub.setPageOnly("second", false)
+		a.Rebind("second")
+		waitFor(t, "its chat", func() bool { return chats() == 1 })
+		f.mu.Lock()
+		f.stuck = 1 // Twitch won't, the first time
+		f.mu.Unlock()
+		hub.setPageOnly("second", true)
+		a.Rebind("second")
+		waitFor(t, fmt.Sprintf("its chat dropped again, and nothing else (conduit %v)", conduit), func() bool { return f.deletions() == "channel.chat.message/200" })
+		if chats() != 1 {
+			t.Errorf("conduit %v: subscribed to its chat again: %s", conduit, f.subscriptions())
+		}
 	}
 }

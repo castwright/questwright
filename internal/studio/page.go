@@ -102,7 +102,8 @@ type joinView struct {
 	CSRF, Platform, Button string
 	NeedsInvite            bool
 	Contact                look.Contact // who has the codes
-	Listed                 bool         // what the box starts as
+	Listed, PageOnly       bool         // what the boxes start as
+	Quiet                  bool         // it can be page-only at all
 	Own                    bool         // it plays in their own world already
 	OwnWorld               string       // the ID of the one they have
 	Room                   bool         // they have one, or could
@@ -138,8 +139,9 @@ type homeView struct {
 }
 
 var notices = map[string]string{
-	"connected": "Connected. Type !rpg in your chat in a few seconds to check.",
-	"saved":     "Saved.",
+	"connected":      "Connected. Type !rpg in your chat in a few seconds to check.",
+	"connected-page": "Connected. The bot stays out of your chat, so send your viewers to the game's page: the link's below.",
+	"saved":          "Saved.",
 }
 
 var homePage = page("home", `studio`, `{{define "join"}}<form method="post" action="/studio/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="platform" value="{{.Platform}}">
@@ -148,6 +150,7 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 {{if .Room}}<label><input type="radio" name="world" value="own"{{if .Own}} checked{{end}}> {{if .OwnWorld}}Your own world, <code>{{.OwnWorld}}</code>.{{else}}A world of your own. Your viewers' heroes only live there.{{end}}</label>
 {{else}}<p class="dim">There's no room for more separate worlds right now.</p>{{end}}</fieldset>
 <label><input type="checkbox" name="listed" value="1"{{if .Listed}} checked{{end}}> <strong>List my stream while I'm live.</strong> It goes on this site's front page, so other people's viewers can find you.</label>
+{{if .Quiet}}<label><input type="checkbox" name="page_only" value="1"{{if .PageOnly}} checked{{end}}> <strong>Keep the bot out of my chat.</strong> It won't read or post anything there. It still sees who's watching, and your subs and cheers. Your viewers play on the game's page, so they'll need the link.</label>{{end}}
 {{if .NeedsInvite}}<label>Invite code <input type="text" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
 <p class="dim">No code? Ask {{template "who" .Contact}} for one.</p>{{end}}
 <button class="go">{{.Button}}</button></form>{{end}}
@@ -165,6 +168,8 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 {{if .Channel}}{{with .Channel}}<p><strong>{{.Title}}</strong> plays in <a href="/w/{{.World}}/">{{.World}}</a>.</p>{{end}}
 <form method="post" action="/studio/listed"><input type="hidden" name="csrf" value="{{.Join.CSRF}}"><input type="hidden" name="platform" value="{{$type}}"><input type="hidden" name="channel" value="{{.Channel.Name}}">
 {{if .Channel.Listed}}<p>Your stream's on the front page while you're live. <button>Take it off the list</button></p>{{else}}<p>Your stream isn't on the front page's list of who's live. <input type="hidden" name="listed" value="1"><button>List it</button></p>{{end}}</form>
+{{if .Join.Quiet}}<form method="post" action="/studio/page-only"><input type="hidden" name="csrf" value="{{.Join.CSRF}}"><input type="hidden" name="platform" value="{{$type}}"><input type="hidden" name="channel" value="{{.Channel.Name}}">
+{{if .Channel.PageOnly}}<p>The bot stays out of your chat. Your viewers play on <a href="/w/{{.Channel.World}}/">the game's page</a>, so give them that link. <button>Let the bot into my chat</button></p>{{else}}<p>The bot reads your chat and posts big moments there. <input type="hidden" name="page_only" value="1"><button>Keep it out of my chat</button></p>{{end}}</form>{{end}}
 <details><summary>Connect again, or switch worlds</summary>
 <p>Do this if the game stopped hearing your chat, or you've renamed your channel.</p>{{template "join" .Join}}</details>
 <details><summary>Take it out</summary>
@@ -226,7 +231,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, p := range s.c.Platforms {
 		pv := platformView{Type: p.Type, Linked: h.linked(p.Type) != "", Full: s.isFull(p.Adapter), Join: join}
-		pv.Join.Platform, pv.Join.Button = p.Type, "Connect your "+login.Title(p.Type)+" channel"
+		pv.Join.Platform, pv.Join.Button, pv.Join.Quiet = p.Type, "Connect your "+login.Title(p.Type)+" channel", canBePageOnly(p.Type)
 		had := false
 		for _, c := range h.channels {
 			if c.Platform != p.Type {
@@ -235,7 +240,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 			had = true
 			cv := pv
 			cv.Channel, cv.Join.OwnWorld, cv.Join.Button = &c, h.ownWorld(c.World), "Connect again"
-			cv.Join.Own, cv.Join.Listed = c.World == cv.Join.OwnWorld, c.Listed
+			cv.Join.Own, cv.Join.Listed, cv.Join.PageOnly = c.World == cv.Join.OwnWorld, c.Listed, c.PageOnly
 			v.Platforms = append(v.Platforms, cv)
 		}
 		if !had {

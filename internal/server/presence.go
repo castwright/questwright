@@ -354,7 +354,7 @@ func (w *World) streamInfo() live.StreamInfo {
 	info.Live = w.watch.isLive()
 	for _, c := range w.watch.channels() {
 		if platformsWithStreams[c.platform] {
-			info.Channels = append(info.Channels, live.Channel{Platform: c.platform, Channel: c.channel, Title: c.title(), Live: w.watch.onAir(c.key)})
+			info.Channels = append(info.Channels, live.Channel{Platform: c.platform, Channel: c.channel, Title: c.title(), Live: w.watch.onAir(c.key), PageOnly: c.b != nil && c.b.pageOnly.Load()})
 		}
 	}
 	return info
