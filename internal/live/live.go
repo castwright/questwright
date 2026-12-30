@@ -459,6 +459,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/help", a.help)
 	mux.HandleFunc("GET /api/hall", a.hall)
 	mux.HandleFunc("GET /api/bestiary", a.bestiary)
+	mux.HandleFunc("GET /api/guild", a.guild)
 	mux.HandleFunc("GET /api/stream", a.stream)
 	mux.HandleFunc("POST /api/act", a.act)
 	if a.c.StreamToken != "" || a.c.Streamer != nil {
@@ -555,6 +556,37 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.writeMe(w, r, v.Account)
+}
+
+type guildAnswer struct {
+	Guild  *game.OwnGuild   `json:"guild"`  // null: they're in none
+	Guilds []game.GuildView `json:"guilds"` // to join, if so
+}
+
+// guild is the viewer's guild, or the ones there are if they haven't one.
+func (a *API) guild(w http.ResponseWriter, r *http.Request) {
+	v, ok, err := a.viewer(r)
+	if err != nil {
+		a.writeUnsure(w, r, err)
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "not signed in")
+		return
+	}
+	out := guildAnswer{Guilds: []game.GuildView{}}
+	if out.Guild, err = game.ReadOwnGuild(r.Context(), a.c.Store, v.Account); err == nil && out.Guild == nil {
+		var all []game.GuildView
+		if all, err = game.ReadGuilds(r.Context(), a.c.Store); all != nil {
+			out.Guilds = all
+		}
+	}
+	if err != nil {
+		a.unread(r, "guild", err)
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) meView(r *http.Request, account string) meView {

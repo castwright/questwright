@@ -45,14 +45,24 @@ type guildRaid struct {
 
 // callRaid answers "!rpg guild raid": spend the vault to summon a champion.
 func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key string) string {
+	line, refusal := m.summonRaid(ctx, network, channel, nick, key)
+	if refusal == "" {
+		m.answer(network, channel, "%s", line)
+	}
+	return refusal
+}
+
+// summonRaid is what callRaid does, all but the telling. News of the raid goes to
+// that channel.
+func (m *Manager) summonRaid(ctx context.Context, network, channel, nick, key string) (line, refusal string) {
 	g := m.guildOf(key)
 	if g == nil {
-		return nick + " belongs to no guild."
+		return "", nick + " belongs to no guild."
 	}
 	m.gmu.Lock()
 	if why := cantRaid(g); why != "" {
 		m.gmu.Unlock()
-		return why
+		return "", why
 	}
 	members := append([]string(nil), g.Members...)
 	gname := g.Name
@@ -92,21 +102,18 @@ func (m *Manager) callRaid(ctx context.Context, network, channel, nick, key stri
 	m.gmu.Lock()
 	if m.guildWith(key) != g {
 		m.gmu.Unlock()
-		return nick + " has just left " + gname + "."
+		return "", nick + " has just left " + gname + "."
 	}
 	if why := cantRaid(g); why != "" { // another member got there first
 		m.gmu.Unlock()
-		return why
+		return "", why
 	}
 	g.Vault -= guildRaidCost
 	g.Raid = r
 	m.gmu.Unlock()
 	m.saveGuilds(ctx)
 
-	m.answer(network, channel,
-		"🛡️⚔️ %s calls a GUILD RAID — %s answers with %d HP! only %s may strike it.",
-		gname, r.Name, hp, gname)
-	return ""
+	return fmt.Sprintf("🛡️⚔️ %s calls a GUILD RAID — %s answers with %d HP! only %s may strike it.", gname, r.Name, hp, gname), ""
 }
 
 // cantRaid is why g can't call a raid now, or "". Callers must hold gmu.

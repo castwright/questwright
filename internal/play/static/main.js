@@ -7,6 +7,7 @@ import { TopDown } from './topdown.js';
 import { Town } from './town.js';
 import { Own } from './own.js';
 import { Dealings } from './dealings.js';
+import { Guild } from './guild.js';
 import { Mirror } from './mirror.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
@@ -15,6 +16,7 @@ const state = { who: null, hero: null, world: null, boards: [], beat: null, link
 const watch = new Watch($('watch'));
 const town = new Town($('town'), act);
 const own = new Own($('own'), act, () => get('help'), (key) => openHero(key, true));
+const guild = new Guild($('guild'), act, () => get('guild'));
 let scene, heart, dealings;
 let lastEvent = () => 0; // the ID of the last thing the stream said
 
@@ -309,6 +311,7 @@ function setHero(h) {
   drawHero();
   town.draw(h, state.world.map.towns);
   own.draw(h, state.world.online);
+  guild.draw(h);
   if ($('other').open) dealings?.draw(...dealings.now);
   drawScene();
   drawPresence();
@@ -338,6 +341,7 @@ async function checkHero() {
     drawHero();
     town.draw(null);
     own.draw(null);
+    guild.draw(null);
     drawScene();
     drawPresence();
     drawMap();

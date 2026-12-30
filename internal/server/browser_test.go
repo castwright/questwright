@@ -399,6 +399,7 @@ func TestBrowser(t *testing.T) {
 		{"towns have buttons", phoneViewer, browserTown},
 		{"your hero is yours to shape", phoneViewer, browserOwn},
 		{"you can deal with others", phoneViewer, browserDealings},
+		{"guilds work from the page", phoneViewer, browserGuild},
 		{"a wiped hero is gone", "Bob", browserWiped},
 		{"offline during a fight stays offline", "Bob", browserOfflineMidFight},
 		{"a dead connection is noticed", "Bob", browserSilence},
@@ -1732,6 +1733,50 @@ func browserDealings(t *testing.T, pw *playWorld, b *tab) {
 	if s := b.must(visibleText("other")); strings.Contains(s, "You and") {
 		t.Errorf("you can deal with yourself: %q", s)
 	}
+}
+
+// Join a guild, pay in, spend it and leave, on a phone. A name can have anything in it.
+func browserGuild(t *testing.T, pw *playWorld, b *tab) {
+	const name = `"M" & 'W' [x]`
+	b.phone()
+	b.makeHero(phoneViewer)
+	b.sees("guild", "Guild")
+	toggle := func() { b.must(`(document.querySelector('#guild summary').click(), '')`) }
+	toggle()
+	b.sees("guild", "There are no guilds yet.")
+	b.fits("no guilds")
+	toggle()
+	pw.aliceJoins()
+	g := pw.srv.World("default").Game
+	b.eventually("alice's hero", func() bool { _, ok := g.HeroLevel("twitch|9"); return ok })
+	pw.standIn(t, "inn", map[string]int64{"gold": 5000})
+	if err := pw.srv.World("default").Store.HSet(t.Context(), "rpg:p:twitch|9", "gold", 5000); err != nil {
+		t.Fatal(err)
+	}
+	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Alice", Account: "9", Text: "!rpg guild create " + name})
+	b.eventually("the guild", func() bool {
+		all, _ := game.ReadGuilds(t.Context(), pw.srv.World("default").Store)
+		return len(all) == 1
+	})
+	b.load("")
+	toggle()
+	b.sees("guild", name)
+	b.must(`(document.querySelector('#guild li button').focus(), '')`)
+	b.click("guild", "Join")
+	b.sees("guild", "joins "+name)
+	b.sees("guild", "Alice, "+phoneViewer)
+	b.fits("in a guild")
+	b.must(`(() => { const i = document.getElementById('guild-gold'); i.value = '2000'; i.form.requestSubmit(); return ''; })()`)
+	b.sees("guild", "the vault holds 2000g")
+	b.sees("guild", "Call a guild raid, 1,000g")
+	b.click("guild", "Raise, 600g")
+	b.sees("guild", "Fortune 1/5")
+	b.sees("hero", "of "+name)
+	b.click("guild", "Leave the guild")
+	b.sees("guild", "Leave "+name+"?")
+	b.click("guild", "Yes, leave")
+	b.sees("guild", "leaves "+name)
+	b.until("the list again", `[...document.querySelectorAll('#guild button')].some((b) => b.innerText === 'Join')`)
 }
 
 // playing makes Bob's hero and waits until the page hears everything.

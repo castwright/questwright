@@ -387,6 +387,9 @@ the leaderboard. It updates live.
   who's here — to duel them, or give them gold or something from your stash. It makes
   both your feeds, and chat doesn't hear about it. A duel from the page needs 30
   seconds' rest before the next.
+- **Your guild.** Open it under your hero to join one, pay into the vault, raise a perk,
+  call a guild raid or leave. Founding one is still `!rpg guild create <name>` in chat:
+  anybody can pick the name, and chat is where moderators would see it.
 - **Buttons for towns.** Pick a town and set out for it. Once you're there, rest,
   shop, enchant or get revived without typing — each button says what it costs.
   They follow the same rules as the `!rpg` commands, and chat doesn't hear

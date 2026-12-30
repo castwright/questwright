@@ -23,6 +23,7 @@ means it's no good, 503 that the server can't tell yet.
 | `GET /api/boards` | The top 25 heroes by level. |
 | `GET /api/help` | The command reference `!rpg help` lists, in groups, plus classes, races, alignments, companions and item affixes. `admin` is the admin commands, left out in a world with no admins. |
 | `GET /api/hall` | The Hall of Fame: the top 10 by level, kills, gold, duel wins and rebirths (`boards`), then every guild by its members' summed levels (`guilds`). Heroes on zero only show on the level board. |
+| `GET /api/guild` | Your guild: its `members`, `vault`, `perks` with the price of the next level, and the `raid` it's fighting. If you're in none, `guild` is `null` and `guilds` is the ones there are, as in the Hall of Fame. 401 signed out. |
 | `GET /api/bestiary` | Every species, how many have fallen realm-wide, and `seen` of `total`. A species nobody has slain has an empty `name`. |
 | `GET /api/world` | The map, who's online (as the `online` event has them), the world boss, the quest, the weather by biome, the realm-wide event (`kind` is `bloodmoon`, `harvest` or `tempest`), `season` while there is one (`kind` is `midwinter`), the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch (`live` on the ones on air, and `title` if a streamer connected it). |
 
@@ -276,6 +277,10 @@ comes from `offers` on your own hero: what they could do right now.
   stash and what it is, like `2 epic weapon 12`, so if the stash has changed since you
   get a refusal and not the wrong item. Send it back with `do` as it came.
 - `no` is why it wouldn't work right now. It's left out when it would.
+
+`{"do": "guild", "what": "join Night Watch"}` is `!rpg guild`. `what` is `join <name>`,
+`leave`, `deposit <gold>`, `perk <name>` or `raid`. Founding a guild stays in chat, where
+moderators can see the name.
 
 Two are about somebody else. Their `key` is the one the other routes give, whichever
 platform they're on:
