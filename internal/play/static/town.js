@@ -1,6 +1,7 @@
 // What your hero can do where they are, as buttons: travel anywhere, and whatever
 // the town they're in is for. The server says what's on offer and what it costs.
 import { el, num } from './dom.js';
+import { Deeds } from './deeds.js';
 
 const title = (s) => s[0].toUpperCase() + s.slice(1);
 const GOLD = 'not enough gold'; // the price already says so
@@ -23,16 +24,7 @@ const LABELS = {
   enchant: (o) => `${title(o.what)} to ${o.rarity}`,
 };
 
-export class Town {
-  // act does something for the hero and resolves to what came of it, in words.
-  constructor(root, act) {
-    this.root = root;
-    this.act = act;
-    this.said = el('p', { class: 'sub', role: 'status' });
-    this.body = el('div');
-    root.append(this.body, this.said);
-  }
-
+export class Town extends Deeds {
   // draw rebuilds the buttons only when something about them changed: this is
   // called every tick, and you may be in the middle of pressing one.
   draw(hero, towns) {
@@ -41,25 +33,21 @@ export class Town {
     if (!hero || this.waiting) return;
     // A town's offers last until you're out of it, even once you've set off.
     const away = (t) => Math.hypot(t.x - hero.x, t.y - hero.y);
-    const here = hero.offers?.some((o) => o.do !== 'quaff') ? towns.reduce((a, b) => (away(b) < away(a) ? b : a)) : null;
+    const offers = hero.offers.filter((o) => LABELS[o.do]);
+    const here = offers.some((o) => o.do !== 'quaff') ? towns.reduce((a, b) => (away(b) < away(a) ? b : a)) : null;
     const others = towns.filter((t) => hero.location !== `at ${t.name} (${t.service})`);
-    const what = JSON.stringify([hero.offers, hero.items, here?.name, here && hero.gold, others.length]);
+    const what = JSON.stringify([offers, hero.items, here?.name, here && hero.gold, others.length]);
     if (what === this.drawn) return;
     this.drawn = what;
-    const focus = this.body.contains(document.activeElement) ? document.activeElement.dataset.do : null;
-    const to = this.body.querySelector('select')?.value;
-    this.body.replaceChildren(...this.offers(hero, here), this.travel(others, to));
-    if (focus) (this.body.querySelector(`[data-do="${focus}"]:not(:disabled)`) || this.body.querySelector('select')).focus();
+    this.fill([...this.offers({ ...hero, offers }, here), this.travel(others)]);
   }
 
-  offers({ offers = [], items, gold }, here) {
+  offers({ offers, items, gold }, here) {
     const row = (list) => el('div', { class: 'row' }, list.map((o) => {
       const why = o.no && o.no !== GOLD ? ` (${o.no})` : '';
-      const b = el('button', { type: 'button', 'data-do': `${o.do} ${o.what || ''}`, disabled: !!o.no }, LABELS[o.do](o, items) + price(o) + why);
-      b.onclick = () => this.go(o.do, o.what);
-      return b;
+      return this.button(LABELS[o.do](o, items) + price(o) + why, o.do, o.what, { disabled: !!o.no });
     }));
-    const pick = (f) => offers.filter((o) => LABELS[o.do] && f(o));
+    const pick = (f) => offers.filter(f);
     const out = [], group = (name, list) => { if (list.length) out.push(name && el('h3', {}, name), row(list)); };
     if (here) out.push(el('h2', {}, PLACES[here.service] || here.name), el('p', { class: 'sub' }, `${here.name}. You have ${num(gold)}g.`));
     group('', pick((o) => o.do !== 'enchant' && !o.level));
@@ -69,27 +57,10 @@ export class Town {
     return out.filter(Boolean);
   }
 
-  travel(towns, to) {
-    const pick = el('select', { id: 'travel-to' }, towns.map((t) => el('option', { value: t.name, selected: t.name === to }, `${t.name} (${t.service})`)));
+  travel(towns) {
+    const pick = el('select', { id: 'travel-to' }, towns.map((t) => el('option', { value: t.name }, `${t.name} (${t.service})`)));
     const form = el('form', { class: 'row travel' }, el('label', { for: 'travel-to' }, 'Travel to'), pick, el('button', { 'data-do': 'travel' }, 'Set out'));
     form.onsubmit = (e) => { e.preventDefault(); this.go('travel', pick.value); };
     return form;
-  }
-
-  async go(what, which) {
-    if (this.waiting) return;
-    this.waiting = true;
-    const held = [...this.body.querySelectorAll('button:not(:disabled), select')], focus = document.activeElement?.dataset?.do;
-    for (const b of held) b.disabled = true;
-    try {
-      this.said.textContent = await this.act(what, which);
-    } catch (e) {
-      console.warn(e);
-      this.said.textContent = "That didn't work. Try again in a moment.";
-    }
-    for (const b of held) b.disabled = false;
-    this.waiting = false;
-    if (focus) this.body.querySelector(`[data-do="${focus}"]`)?.focus();
-    this.draw(...this.now);
   }
 }

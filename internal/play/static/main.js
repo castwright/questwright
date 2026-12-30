@@ -5,6 +5,7 @@ import { Watch } from './player.js';
 import { loadPack, loadSprites } from './sprites.js';
 import { TopDown } from './topdown.js';
 import { Town } from './town.js';
+import { Own } from './own.js';
 import { Mirror } from './mirror.js';
 import * as panels from './panels.js';
 import { PAGES } from './pages.js';
@@ -12,6 +13,7 @@ import { PAGES } from './pages.js';
 const state = { who: null, hero: null, world: null, boards: [], beat: null, link: true, code: null, online: false };
 const watch = new Watch($('watch'));
 const town = new Town($('town'), act);
+const own = new Own($('own'), act, () => get('help'));
 let scene, heart;
 let lastEvent = () => 0; // the ID of the last thing the stream said
 
@@ -305,6 +307,7 @@ function setHero(h) {
   if (before && h.level > before.level) scene?.float(`Level ${h.level}!`);
   drawHero();
   town.draw(h, state.world.map.towns);
+  own.draw(h);
   drawScene();
   drawPresence();
   drawMap();
@@ -332,6 +335,7 @@ async function checkHero() {
     $('mirror').close();
     drawHero();
     town.draw(null);
+    own.draw(null);
     drawScene();
     drawPresence();
     drawMap();

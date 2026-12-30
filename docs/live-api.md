@@ -260,16 +260,21 @@ for the heartbeat.
 {"do": "travel", "what": "Quietford"}
 ```
 
-Travel takes a town's name, from the map in `/api/world`. Everything else comes from
-`offers` on your own hero: what they could do where they are.
+Travel takes a town's name, from the map in `/api/world`. `class`, `race` and `align`
+take a name from the lists in `/api/help`. You only choose a race once. Everything else
+comes from `offers` on your own hero: what they could do right now.
 
 ```json
 {"do": "buy", "what": "weapon", "level": 10, "price": 80, "no": "not enough gold"}
 ```
 
 - `do` is `quaff` (anywhere), `rest` at an inn, `buy` or `enchant` at a market,
-  `bless` or `revive` at a temple.
-- `what` is the item slot, `potion` or `mount`. Send it back with `do`.
+  `bless` or `revive` at a temple. Anywhere, it's also `stash` for something they're
+  wearing, `equip` for something in the stash, and `rebirth` from level 50. There's no
+  undoing a rebirth, so ask first.
+- `what` is the item slot, `potion` or `mount`. For `equip` it's the item's number in the
+  stash and what it is, like `2 epic weapon 12`, so if the stash has changed since you
+  get a refusal and not the wrong item. Send it back with `do` as it came.
 - `no` is why it wouldn't work right now. It's left out when it would.
 
 `{"do": "look", "what": "hair:bun hat:none skin:1"}` picks what your hero looks like,

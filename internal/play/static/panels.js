@@ -4,11 +4,12 @@ import { el, num, dur, ago, bar } from './dom.js';
 const SKY = { clear: 'clear', rain: 'rain', storm: 'storm', fog: 'fog', snow: 'snow' };
 const LAND = { plains: '#4d7a45', forest: '#2f5a3b', mountain: '#7a8494', swamp: '#4b5640', coast: '#3f7f9e' };
 
-const item = (i) => el('li', {},
+// item is a row for a piece of gear, with a button at the end if there's one.
+export const item = (i, button) => el('li', { class: button && 'act' },
   el('span', { class: 'slot' }, i.slot),
   el('span', { class: 'what' },
     el('span', { class: i.rarity }, i.name || `${i.rarity} ${i.slot}`), ` ${num(i.level)}`,
-    i.affix?.length ? el('small', {}, i.affix.join(', ')) : null));
+    i.affix?.length ? el('small', {}, i.affix.join(', ')) : null), button);
 
 export function describe(h) {
   return [h.align === 'true neutral' && !h.class ? '' : h.align, h.race, h.class].filter(Boolean).join(' ');
@@ -32,10 +33,8 @@ export function sheet(h, picture) {
   }
   const company = [h.pet && `Companion: ${h.pet}`, h.mount && `Mount: ${h.mount}`, h.dungeon && `Delving ${h.dungeon}, ${h.rooms} rooms left`].filter(Boolean);
   if (company.length) out.push(el('h3', {}, 'Company'), el('ul', { class: 'tags' }, company.map((c) => el('li', {}, c))));
-  out.push(el('h3', {}, 'Equipped'), h.items?.length ? el('ul', { class: 'items' }, h.items.map(item)) : el('p', { class: 'sub' }, 'Nothing yet. Monsters drop gear.'));
-  if (h.stash) {
-    out.push(el('h3', {}, 'Stash'), h.stash.length ? el('ul', { class: 'items' }, h.stash.map(item)) : el('p', { class: 'sub' }, 'Empty. Bank an equipped item with !rpg stash <slot> in chat.'));
-  }
+  // Yours are below this, with buttons.
+  if (!h.stash) out.push(el('h3', {}, 'Equipped'), h.items?.length ? el('ul', { class: 'items' }, h.items.map((i) => item(i))) : el('p', { class: 'sub' }, 'Nothing yet. Monsters drop gear.'));
   if (h.feats?.length) out.push(el('h3', {}, 'Feats'), el('ul', { class: 'tags' }, h.feats.map((f) => el('li', {}, f))));
   return out;
 }

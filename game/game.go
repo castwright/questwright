@@ -300,13 +300,13 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 			m.equip(msg, fields)
 			return
 		case "align":
-			m.setAlign(msg, fields)
+			say(m.setAlign(m.asker(msg), fields[2:]))
 			return
 		case "class":
-			m.setClass(msg, fields)
+			say(m.setClass(m.asker(msg), third))
 			return
 		case "race":
-			m.setRace(msg, fields)
+			say(m.setRace(m.asker(msg), third))
 			return
 		case "help", "commands", "?":
 			m.help(msg)
@@ -444,76 +444,64 @@ func alignName(v int64) string {
 	}
 }
 
-// setAlign sets the player's alignment: good fights at +11% power, evil crits
-// twice as often, neutral is baseline.
-func (m *Manager) setAlign(msg chat.Message, fields []string) {
+// setAlign sets a hero's alignment, from one word or two: good fights at +11%
+// power, evil crits twice as often, neutral is baseline.
+func (m *Manager) setAlign(p player, words []string) string {
 	const usage = "usage: !rpg align <good|neutral|evil>, or <lawful|neutral|chaotic> <good|neutral|evil>"
-	if len(fields) < 3 {
-		m.out.Say(msg.Network, msg.Channel, usage)
-		return
+	if len(words) == 0 {
+		return usage
 	}
 	ctx := context.Background()
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
-	if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+	if sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key)); len(sheet) == 0 {
+		return "you're not playing. !rpg to start the grind."
 	}
-	if len(fields) >= 4 { // two axes: <ethic> <moral>
-		law, lok := parseEthic(fields[2])
-		moral, mok := parseMoral(fields[3])
+	if len(words) >= 2 { // two axes: <ethic> <moral>
+		law, lok := parseEthic(words[0])
+		moral, mok := parseMoral(words[1])
 		if !lok || !mok {
-			m.out.Say(msg.Network, msg.Channel, usage)
-			return
+			return usage
 		}
-		_ = m.store.HSet(ctx, sheetKey(pkey), "law", law)
-		_ = m.store.HSet(ctx, sheetKey(pkey), "align", moral)
-	} else if moral, ok := parseMoral(fields[2]); ok { // single moral word (back-compat)
-		_ = m.store.HSet(ctx, sheetKey(pkey), "align", moral)
-	} else if law, ok := parseEthic(fields[2]); ok { // single ethical word
-		_ = m.store.HSet(ctx, sheetKey(pkey), "law", law)
+		_ = m.store.HSet(ctx, sheetKey(p.key), "law", law)
+		_ = m.store.HSet(ctx, sheetKey(p.key), "align", moral)
+	} else if moral, ok := parseMoral(words[0]); ok { // single moral word (back-compat)
+		_ = m.store.HSet(ctx, sheetKey(p.key), "align", moral)
+	} else if law, ok := parseEthic(words[0]); ok { // single ethical word
+		_ = m.store.HSet(ctx, sheetKey(p.key), "law", law)
 	} else {
-		m.out.Say(msg.Network, msg.Channel, usage)
-		return
+		return usage
 	}
-	sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey))
-	m.out.Say(msg.Network, msg.Channel, msg.Nick+" is now "+fullAlign(sheet["law"], sheet["align"])+".")
+	sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key))
+	return p.nick + " is now " + fullAlign(sheet["law"], sheet["align"]) + "."
 }
 
-// setClass sets the player's class (flavor text shown in status).
-func (m *Manager) setClass(msg chat.Message, fields []string) {
-	if len(fields) < 3 {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg class <"+strings.Join(classNames(), "|")+">")
-		return
+// setClass sets a hero's class. They can change it any time.
+func (m *Manager) setClass(p player, name string) string {
+	if name == "" {
+		return "usage: !rpg class <" + strings.Join(classNames(), "|") + ">"
 	}
-	c, ok := classOf(fields[2])
+	c, ok := classOf(name)
 	if !ok {
-		m.out.Say(msg.Network, msg.Channel, "no such class. pick one: "+strings.Join(classNames(), ", "))
-		return
+		return "no such class. pick one: " + strings.Join(classNames(), ", ")
 	}
 	ctx := context.Background()
-	pkey := m.resolve(msg.Network, msg.Account, msg.Nick)
-	if sheet, _ := m.store.HGetAll(ctx, sheetKey(pkey)); len(sheet) == 0 {
-		m.out.Say(msg.Network, msg.Channel, "you're not playing. !rpg to start the grind.")
-		return
+	if sheet, _ := m.store.HGetAll(ctx, sheetKey(p.key)); len(sheet) == 0 {
+		return "you're not playing. !rpg to start the grind."
 	}
-	_ = m.store.SetStr(ctx, classKey(pkey), c.Name)
-	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("%s is now a %s — %s. ability: %s (%s).",
-		msg.Nick, c.Name, c.Blurb, c.Ability, c.AbilDsc))
+	_ = m.store.SetStr(ctx, classKey(p.key), c.Name)
+	return fmt.Sprintf("%s is now a %s — %s. ability: %s (%s).", p.nick, c.Name, c.Blurb, c.Ability, c.AbilDsc)
 }
 
-// setRace chooses a character's race once, baking its ability bonuses permanently
-// into the rolled scores.
-func (m *Manager) setRace(msg chat.Message, fields []string) {
-	if len(fields) < 3 {
-		m.out.Say(msg.Network, msg.Channel, "usage: !rpg race <"+strings.Join(raceNames(), "|")+">")
-		return
+// setRace chooses a hero's race once, baking its ability bonuses permanently into
+// the rolled scores.
+func (m *Manager) setRace(p player, name string) string {
+	if name == "" {
+		return "usage: !rpg race <" + strings.Join(raceNames(), "|") + ">"
 	}
-	r, ok := raceOf(fields[2])
+	r, ok := raceOf(name)
 	if !ok {
-		m.out.Say(msg.Network, msg.Channel, "no such race. pick one: "+strings.Join(raceNames(), ", "))
-		return
+		return "no such race. pick one: " + strings.Join(raceNames(), ", ")
 	}
-	m.out.Say(msg.Network, msg.Channel, m.beBorn(msg.Nick, m.resolve(msg.Network, msg.Account, msg.Nick), r))
+	return m.beBorn(p.nick, p.key, r)
 }
 
 func (m *Manager) beBorn(nick, pkey string, r raceDef) string {

@@ -379,6 +379,10 @@ the leaderboard. It updates live.
   page: every command (same source as `!rpg help`), the top heroes and guilds,
   and which foes the realm has met. Each has its own link — `#help`, `#hall`,
   `#bestiary` — so you can paste one in chat.
+- **Buttons for your own hero.** Under their sheet: pick a class, a race and an
+  alignment, move gear in and out of the stash, and be reborn once you're level 50. No
+  chat commands needed, and chat doesn't hear about it. A race and a rebirth are for
+  good, so those ask twice.
 - **Buttons for towns.** Pick a town and set out for it. Once you're there, rest,
   shop, enchant or get revived without typing — each button says what it costs.
   They follow the same rules as the `!rpg` commands, and chat doesn't hear
