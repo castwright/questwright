@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.68.0](https://github.com/castwright/questwright/compare/v0.67.0...v0.68.0) (2026-12-30)
+
+
+### Features
+
+* **play:** deal with other heroes without typing in chat ([8d161bb](https://github.com/castwright/questwright/commit/8d161bbe02014864a77f083b5f9687937e3f8f0c))
+
 ## [0.67.0](https://github.com/castwright/questwright/compare/v0.66.0...v0.67.0) (2026-12-30)
 
 
