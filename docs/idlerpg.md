@@ -349,6 +349,22 @@ shoved backward. In a `stream` world, chatting and leaving are free. Quests surv
 restart, and the cadence is tunable per world (see
 [Running questwright](#running-questwright)).
 
+### Hunting parties
+
+In a `stream` world you don't have to wait for the gods. Two to four of you can go
+hunting together, from the play page or with `!rpg party`:
+
+- **Get together.** Open a party, join one, or ask along someone who's online. In a world
+  streamers share, they can be from different streams.
+- **Set off.** Whoever leads says when. You get half an hour to fell so many monsters
+  between you, and every kill by any of you counts. The target goes by your levels.
+- **Win**, and everyone who was there for at least half of it gets some gold and the same
+  push toward their next level as a quest gives. Run out of time and you've lost nothing.
+- **Rest.** A hero needs two hours between hunts, counted from when they set off.
+
+Chat only hears about it if somebody asks in chat. The rest is on the play page, in the
+feeds of the heroes who went.
+
 ## Leaderboards
 
 `!rpg who` lists who's idling on your network right now (highest level first) —
@@ -388,6 +404,7 @@ the leaderboard. It updates live.
   who's here — to duel them, or give them gold or something from your stash. It makes
   both your feeds, and chat doesn't hear about it. A duel from the page needs 30
   seconds' rest before the next.
+- **Hunting parties.** Start one, join one or see how the hunt's going, under your hero.
 - **Your guild.** Open it under your hero to join one, pay into the vault, raise a perk,
   call a guild raid or leave. Founding one is still `!rpg guild create <name>` in chat:
   anybody can pick the name, and chat is where moderators would see it.

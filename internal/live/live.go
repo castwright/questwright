@@ -461,6 +461,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hall", a.hall)
 	mux.HandleFunc("GET /api/bestiary", a.bestiary)
 	mux.HandleFunc("GET /api/guild", a.guild)
+	mux.HandleFunc("GET /api/party", a.party)
 	mux.HandleFunc("GET /api/stream", a.stream)
 	mux.HandleFunc("POST /api/act", a.act)
 	if a.c.StreamToken != "" || a.c.Streamer != nil {
@@ -528,6 +529,7 @@ type ownView struct {
 	HeroView
 	Stash  []game.ItemView `json:"stash"`
 	Offers []game.Offer    `json:"offers"`
+	Party  *game.PartyNote `json:"party"` // null when there's nothing going on
 }
 
 func (a *API) ownView(ctx context.Context, key string) (ownView, bool) {
@@ -535,7 +537,7 @@ func (a *API) ownView(ctx context.Context, key string) (ownView, bool) {
 	if !ok {
 		return ownView{}, false
 	}
-	return ownView{HeroView: h, Stash: game.ReadStash(ctx, a.c.Store, key), Offers: game.ReadOffers(ctx, a.c.Store, key)}, true
+	return ownView{HeroView: h, Stash: game.ReadStash(ctx, a.c.Store, key), Offers: game.ReadOffers(ctx, a.c.Store, key), Party: a.c.Game.PartyNote(key)}, true
 }
 
 type meView struct {
@@ -588,6 +590,26 @@ func (a *API) guild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+type partyAnswer struct {
+	Party   *game.PartyView  `json:"party"`   // null: they're in none
+	Parties []game.PartyView `json:"parties"` // still gathering, with room
+}
+
+// party is the viewer's hunting party, and the ones they could join.
+func (a *API) party(w http.ResponseWriter, r *http.Request) {
+	v, ok, err := a.viewer(r)
+	if err != nil {
+		a.writeUnsure(w, r, err)
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "not signed in")
+		return
+	}
+	mine, open := a.c.Game.Parties(v.Account)
+	writeJSON(w, http.StatusOK, partyAnswer{Party: mine, Parties: open})
 }
 
 func (a *API) meView(r *http.Request, account string) meView {

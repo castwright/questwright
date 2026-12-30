@@ -81,6 +81,11 @@ type Manager struct {
 	online  map[string]player    // SharedNicks.Key, or webEntry -> online player
 	sparred map[string]time.Time // hero -> their last duel from the page
 
+	pmu       sync.Mutex
+	parties   []*party                // see party.go
+	asks      map[[2]string]time.Time // who asked whom along, and when
+	partySave sync.Mutex
+
 	qmu sync.Mutex
 	// questSave is held while the quest is written to the store, so saves don't overlap.
 	questSave sync.Mutex
@@ -176,7 +181,7 @@ func New(store store.Store, out chat.Sender, resolve Resolver, interval, baseTTL
 // read.
 func (m *Manager) load(ctx context.Context) error {
 	for _, f := range []func(context.Context) error{
-		m.loadHeroIDs, m.loadGuilds, m.loadQuest, m.loadBoss, m.loadWorldEvent, m.loadWeather, m.loadPause,
+		m.loadHeroIDs, m.loadGuilds, m.loadQuest, m.loadParties, m.loadBoss, m.loadWorldEvent, m.loadWeather, m.loadPause,
 	} {
 		if err := f(ctx); err != nil {
 			return err
@@ -332,6 +337,18 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 			if out := m.guildCmd(msg, fields); out != "" {
 				m.out.Say(msg.Network, msg.Channel, out)
 			}
+			return
+		case "party", "hunt":
+			p := m.asker(msg)
+			say(m.partyDo(p, fields[2:], func(name string) (string, string) {
+				switch keys := m.named(context.Background(), msg.Network, name); len(keys) {
+				case 0:
+					return "", name + " isn't playing."
+				case 1:
+					return keys[0], ""
+				}
+				return "", "more than one hero goes by " + name + ". pick them on the game's page instead."
+			}))
 			return
 		case "guilds":
 			m.out.Say(msg.Network, msg.Channel, m.guildBoard())
@@ -944,6 +961,7 @@ func (m *Manager) wipeChar(ctx context.Context, key string) {
 	m.smu.Lock() // or what they're in the middle of buying outlives them
 	m.eraseHero(ctx, key)
 	m.dropFromGuild(ctx, key)
+	m.forgetParty(ctx, key)
 	_ = m.store.ZRem(ctx, boardKey(), key)
 	_ = m.store.ZRem(ctx, retiredKey(), key)
 	m.smu.Unlock()
@@ -962,6 +980,7 @@ func (m *Manager) Retire(key string) error {
 			m.log.Error("a retired hero didn't get what was left in their guild's vault", "hero", key, "gold", left, "err", err)
 		}
 	}
+	m.forgetParty(ctx, key)
 	err := errors.Join(m.store.ZRem(ctx, boardKey(), key), m.markRetired(ctx, key))
 	m.dropHero(key)
 	return err
@@ -1057,6 +1076,10 @@ func (m *Manager) wipeAll(ctx context.Context) int {
 	m.quest = nil
 	m.qmu.Unlock()
 	m.saveQuest(ctx)
+	m.pmu.Lock()
+	m.parties = nil
+	m.pmu.Unlock()
+	m.saveParties(ctx)
 	m.clearBoss(ctx)
 	m.mu.Lock()
 	was := m.online
@@ -1297,6 +1320,7 @@ func (m *Manager) Tick() {
 	m.maybeEvent(context.Background())
 	m.maybeMonster(context.Background())
 	m.questTick(context.Background())
+	m.partyTick(context.Background())
 	m.guildRaidTick(context.Background())  // advance any guild raids
 	m.worldBossTick(context.Background())  // advance an active raid
 	m.maybeWorldBoss(context.Background()) // or rarely raise one

@@ -24,6 +24,7 @@ means it's no good, 503 that the server can't tell yet.
 | `GET /api/help` | The command reference `!rpg help` lists, in groups, plus classes, races, alignments, companions and item affixes. `admin` is the admin commands, left out in a world with no admins. |
 | `GET /api/hall` | The Hall of Fame: the top 10 by level, kills, gold, duel wins and rebirths (`boards`), then every guild by its members' summed levels (`guilds`). Heroes on zero only show on the level board. |
 | `GET /api/guild` | Your guild: its `members`, `vault`, `perks` with the price of the next level, and the `raid` it's fighting. If you're in none, `guild` is `null` and `guilds` is the ones there are, as in the Hall of Fame. 401 signed out. |
+| `GET /api/party` | Your hunting party (`party`, `null` if you're in none) and the ones you could join (`parties`). Each has its `members`, leader first, with `rest`: seconds until they can hunt again. Once they've set off there's `target`, `progress` and `left` in seconds. `asked` is on the ones that asked you along. 401 signed out. |
 | `GET /api/bestiary` | Every species, how many have fallen realm-wide, and `seen` of `total`. A species nobody has slain has an empty `name`. |
 | `GET /api/world` | The map, who's online (as the `online` event has them), the world boss, the quest, the weather by biome, the realm-wide event (`kind` is `bloodmoon`, `harvest` or `tempest`), `season` while there is one (`kind` is `midwinter`), the last 30 feed lines, `last_id`, and `stream`: the ruleset, whether it's live, and the Twitch, YouTube and Kick channels to watch (`live` on the ones on air, `title` if a streamer connected it, and `page_only` if there's no bot in its chat). |
 
@@ -281,6 +282,10 @@ comes from `offers` on your own hero: what they could do right now.
 `{"do": "guild", "what": "join Night Watch"}` is `!rpg guild`. `what` is `join <name>`,
 `leave`, `deposit <gold>`, `perk <name>` or `raid`. Founding a guild stays in chat, where
 moderators can see the name.
+
+`{"do": "party", "what": "open"}` is `!rpg party`, in `stream` worlds. `what` is `open`,
+`join <key>` with anyone who's in it, `ask <key>`, `go` or `leave`. `party` on your own
+hero is the short of it: how many are in yours, how a hunt's going, or who's asking (`by`).
 
 Two are about somebody else. Their `key` is the one the other routes give, whichever
 platform they're on:
