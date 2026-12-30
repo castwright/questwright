@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.67.0](https://github.com/castwright/questwright/compare/v0.66.0...v0.67.0) (2026-12-30)
+
+
+### Features
+
+* **play:** choose a class, swap gear and be reborn from the page ([591388a](https://github.com/castwright/questwright/commit/591388ad4643fd5716746bdbef2ec343550a8177))
+* **play:** shape your own hero without typing in chat ([62a4f7c](https://github.com/castwright/questwright/commit/62a4f7c7c060e0176b59228b0ed136f389536989))
+
 ## [0.66.0](https://github.com/castwright/questwright/compare/v0.65.0...v0.66.0) (2026-12-29)
 
 

@@ -89,14 +89,14 @@ func newPlatforms(t *testing.T) *platforms {
 	})
 	mux.HandleFunc("POST /{platform}/revoke", func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
-		stuck := p.stuck
+		stuck, down := p.stuck, p.down // as it was when we were asked: a test may move on after stuck
 		p.mu.Unlock()
 		if stuck != nil {
 			stuck()
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if p.down {
+		if down {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
