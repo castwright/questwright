@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.70.0](https://github.com/castwright/questwright/compare/v0.69.0...v0.70.0) (2026-12-30)
+
+
+### Features
+
+* **game:** a reason to wander between streams ([701f4d4](https://github.com/castwright/questwright/commit/701f4d4e4d2fe6873b5f9860f8e6e08234b374e6))
+
 ## [0.69.0](https://github.com/castwright/questwright/compare/v0.68.0...v0.69.0) (2026-12-30)
 
 
