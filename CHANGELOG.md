@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.72.0](https://github.com/castwright/questwright/compare/v0.71.0...v0.72.0) (2026-12-30)
+
+
+### Features
+
+* **studio:** help streamers tell their viewers about the game ([140a5a4](https://github.com/castwright/questwright/commit/140a5a44bc07437cb911c350c2ff1a76478188cf))
+* **studio:** something to paste that tells viewers how to join ([5c790ed](https://github.com/castwright/questwright/commit/5c790ed6567cee5f3748ddd0d1d75d79389d027c))
+
 ## [0.71.0](https://github.com/castwright/questwright/compare/v0.70.0...v0.71.0) (2026-12-30)
 
 
