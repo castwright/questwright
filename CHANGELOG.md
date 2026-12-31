@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.75.0](https://github.com/castwright/questwright/compare/v0.74.0...v0.75.0) (2026-12-31)
+
+
+### Features
+
+* YouTube streamers can play without a bot in chat ([5e40e13](https://github.com/castwright/questwright/commit/5e40e136a961fe33012a483f67a2cfe08ae84d84))
+
 ## [0.74.0](https://github.com/castwright/questwright/compare/v0.73.3...v0.74.0) (2026-12-31)
 
 
