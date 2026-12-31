@@ -156,7 +156,7 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 <p class="dim">No code? Ask {{template "who" .Contact}} for one.</p>{{end}}
 <button class="go">{{.Button}}</button></form>{{end}}
 {{if not .SignedIn}}<h1>Bring your stream</h1>
-<p>questwright is an idle RPG your viewers play from your chat. Connect your channel and it starts there. There's nothing to install.</p>
+<p>questwright is an idle RPG your viewers play from your chat. Connect your channel and it starts there. It works with OBS or anything else you stream with, and there's nothing to install.</p>
 {{if .Full}}<p class="warn">Sign-ups are full right now. If your channel's in already, sign in to look after it.</p>
 {{else if .Invite}}<p class="warn">It's invite only for now. If your channel isn't in yet, you'll need a code from {{template "who" .Contact}}, so get that first.</p>{{end}}
 <p>Sign in with the account you stream on:</p>

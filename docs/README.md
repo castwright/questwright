@@ -14,8 +14,11 @@ Find what you're doing, read that one.
 
 - [Connect your chat](idlerpg.md#adapters-and-channels) — Twitch, YouTube, Kick,
   Discord and IRC, and what subs, raids and cheers do in the game.
-- [Castwright](castwright.md) — the plugin that brings in tips and says when you go live.
-- [Tips from anything else](live-api.md#tips) — the endpoint it uses.
+- [Streaming with OBS](obs.md) — or anything else. What works with nothing installed,
+  and how to add the rest.
+- [Tips](live-api.md#tips) — the endpoint any tool can send them to.
+- [Streaming with Castwright](castwright.md) — an optional plugin that brings in tips and
+  says when you go live.
 - [Heroes on your overlay](live-api.md#heroes-for-a-stream-overlay) — who's online,
   and which chatters they are.
 - [Join somebody's network](hosted-network.md#for-streamers) — connect your channel to

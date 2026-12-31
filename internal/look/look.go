@@ -57,11 +57,10 @@ func Bar(nav string) string {
 
 // Foot ends a page.
 const Foot = `<footer>
-  <p>Part of <a href="https://github.com/castwright">Castwright</a>, open source tools for streamers:
-    <a href="https://github.com/castwright/castwright">castwright</a>,
-    <a href="https://github.com/castwright/spritewright">spritewright</a>,
-    <a href="https://github.com/castwright/chatwright">chatwright</a>
-    and this one.</p>
+  <p>Works with OBS, or whatever you stream with. Made alongside
+  <a href="https://github.com/castwright/castwright">castwright</a>,
+  <a href="https://github.com/castwright/spritewright">spritewright</a> and
+  <a href="https://github.com/castwright/chatwright">chatwright</a>, and doesn't need any of them.</p>
   <p><a href="https://github.com/castwright/questwright/blob/main/LICENSE">AGPL-3.0</a></p>
 </footer>
 </body>

@@ -578,7 +578,7 @@ http:
   [the overlay endpoint](live-api.md#heroes-for-a-stream-overlay).
 - **Tips** from Streamlabs or StreamElements come in through
   [the tips endpoint](live-api.md#tips), with the same token.
-  [The Castwright plugin](castwright.md) sends them there for you.
+  Any tool can send them. On Castwright, [a plugin](castwright.md) does it for you.
 - **Secrets** never go in the file. `redis_password_env` names the environment
   variable that holds the password.
 - **It won't start without its store.** If Redis isn't answering, the server exits
@@ -870,12 +870,13 @@ How it plays:
 
 **Telling it you're live.** Any one of these does it:
 
-- **Castwright**, with [the plugin](castwright.md). It says so when you go live.
 - **Another channel in the same world.** Go live on Twitch or Kick too and YouTube
   gets checked along with it. In a [shared world](hosted-network.md#joining), only your
   own channels count.
 - **Your own tools.** One request from a script or a stream deck button:
   [`POST /api/live`](live-api.md#going-live).
+- **Castwright**, if that's what you stream with. [Its plugin](castwright.md) says so when
+  you go live.
 - **`discover_interval`**, if none of those fit. `discover_interval: 5m` checks
   every five minutes, on air or not.
 
