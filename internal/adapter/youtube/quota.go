@@ -62,6 +62,7 @@ type quota struct {
 	replies int64 // units of used that went on replies
 	out     bool  // YouTube itself says there's nothing left today
 	reading int   // chats being read
+	follows int   // broadcasts being followed without their chat
 	told    bool  // said today that replies have stopped
 }
 
@@ -192,6 +193,27 @@ func (q *quota) readGap() time.Duration {
 	}
 	over := min(spreadOver, untilReset(q.now()))
 	return min(over*time.Duration(max(q.reading, 1))/time.Duration(left), maxReadGap)
+}
+
+// followGap is readGap for a broadcast whose chat isn't read. Each look is two
+// lookups, which may use what reading can't.
+func (q *quota) followGap() time.Duration {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.today()
+	left := (q.daily - q.used) / (2 * costLookup)
+	if left <= 0 {
+		return 0
+	}
+	over := min(spreadOver, untilReset(q.now()))
+	return min(over*time.Duration(max(q.follows, 1))/time.Duration(left), maxReadGap)
+}
+
+// followingOne adds to the broadcasts being followed, or takes one off.
+func (q *quota) followingOne(n int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.follows += n
 }
 
 // readingOne adds to the chats being read, or takes one off.

@@ -7,7 +7,8 @@
 // broadcast and read its chat. Replies go out as the bot account if one is
 // connected, else as the streamer. Every read and every reply spends the
 // project's daily API quota, so chat is read in batches, and quota makes the
-// day's units last.
+// day's units last. A page-only channel's chat isn't read at all: we only ask
+// whether the broadcast's still on, and for its Super Chats.
 package youtube
 
 import (
@@ -487,6 +488,27 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 			continue
 		}
 		retry = errorBackoff
+		if hub.PageOnly(channel) {
+			log.Info("found a broadcast: the channel's page-only, so not reading its chat")
+			hub.Live(channel, true)
+			_, ended := a.follow(ctx, hub, channel, chatID, owner, ownerID, a.place(channel, chatID).at, log, func() bool { return false })
+			if ctx.Err() != nil {
+				return // stopping, not over
+			}
+			hub.Live(channel, false)
+			log.Info("stopped following the broadcast")
+			if !ended {
+				if !sleep(ctx, errorBackoff) {
+					return
+				}
+				continue
+			}
+			a.ended(channel)
+			if !a.idle(ctx, channel) {
+				return
+			}
+			continue
+		}
 		log.Info("found a broadcast: reading chat", "live_chat", chatID)
 		a.mu.Lock()
 		a.live[channel] = &liveChat{id: chatID, sender: sender, self: self}
@@ -547,7 +569,7 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 	a.quota.readingOne(1)
 	defer a.quota.readingOne(-1)
 	from := a.place(channel, chatID)
-	page := from.page
+	page, last := from.page, from.at
 	if !sleep(ctx, time.Until(from.next)) {
 		return false
 	}
@@ -557,9 +579,8 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 			return false
 		}
 		if errors.Is(err, errQuota) {
-			log.Warn("not enough YouTube quota left to read chat; only checking whether the stream's still on until it resets", "in", untilReset(time.Now()).Round(time.Minute))
-			a.forgetPlace(channel)
-			if on, ok := a.sitOut(ctx, owner, chatID); !ok || !on {
+			log.Warn("not enough YouTube quota left to read chat; only following the stream and its Super Chats until it resets", "in", untilReset(time.Now()).Round(time.Minute))
+			if on, ok := a.follow(ctx, hub, channel, chatID, owner, self, last, log, a.quota.canRead); !ok || !on {
 				return ok
 			}
 			page = "" // what was said meanwhile is old news
@@ -604,6 +625,7 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 		}
 		wait := max(time.Duration(resp.PollingIntervalMillis)*time.Millisecond, time.Duration(a.cfg.MinPollInterval), a.quota.readGap())
 		now := time.Now()
+		last = now
 		a.keepPlace(channel, place{chatID: chatID, page: page, at: now, next: now.Add(wait)})
 		if !sleep(ctx, wait) {
 			return false
@@ -611,24 +633,65 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 	}
 }
 
-// checkEvery is how often a broadcast is checked on while its chat can't be read.
-// A var so tests don't wait for it.
-var checkEvery = 2 * time.Minute
+// checkEvery is how often a broadcast whose chat we don't read is checked on. It
+// gets longer as the quota runs down. A var so tests don't wait for it.
+var checkEvery = time.Minute
 
-// sitOut waits for enough quota to read a chat again, or for its broadcast to
-// end, which makes on false. ok is false when we can't tell any more, or ctx ended.
-func (a *Adapter) sitOut(ctx context.Context, owner *api, chatID string) (on, ok bool) {
+// follow keeps up with a broadcast without reading its chat: whether it's still on, and
+// its Super Chats, those since then included if it's set. It goes on until the broadcast ends,
+// which makes on false, or enough says to stop. ok is false when we can't tell any
+// more, or ctx ended.
+func (a *Adapter) follow(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, since time.Time, log *slog.Logger, enough func() bool) (on, ok bool) {
+	a.quota.followingOne(1)
+	defer a.quota.followingOne(-1)
+	seen := map[string]bool{}
+	first, failing := true, false
 	for {
-		if !sleep(ctx, checkEvery) {
+		paid, err := owner.superChats(ctx)
+		switch {
+		case ctx.Err() != nil, errors.Is(err, errQuota):
+			return false, false
+		case err != nil:
+			if !failing {
+				log.Warn("looking for Super Chats failed; trying again", "err", err)
+			}
+			failing = true
+		default:
+			failing = false
+			if first && since.IsZero() {
+				// What's there already is from before we came.
+				for _, p := range paid {
+					seen[p.ID] = true
+					if p.Snippet.CreatedAt.After(since) {
+						since = p.Snippet.CreatedAt
+					}
+				}
+			}
+			first = false
+			for _, p := range slices.Backward(paid) { // they come newest first
+				if seen[p.ID] || p.Snippet.CreatedAt.Before(since) {
+					continue
+				}
+				seen[p.ID] = true
+				by := p.Snippet.SupporterDetails
+				if by.ChannelID == self {
+					continue
+				}
+				hub.StreamEvent(game.StreamEvent{Kind: game.SuperChat, Channel: channel, Actor: nickOf(by.DisplayName), Account: by.ChannelID, Count: 1, Amount: p.cents()})
+			}
+			a.keepPlace(channel, place{chatID: chatID, at: time.Now()})
+		}
+		if !sleep(ctx, max(checkEvery, a.quota.followGap())) {
 			return false, false
 		}
-		if a.quota.canRead() {
+		if enough() {
 			return true, true
 		}
 		switch id, err := owner.activeChat(ctx); {
 		case errors.Is(err, errQuota), grantGone(err):
 			return false, false
 		case err == nil && id != chatID:
+			a.forgetPlace(channel)
 			return false, true
 		}
 	}

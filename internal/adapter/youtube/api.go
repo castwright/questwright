@@ -202,3 +202,32 @@ func (a *api) insert(ctx context.Context, chatID, text string) error {
 	}}
 	return a.do(ctx, costReply, http.MethodPost, "/liveChat/messages", url.Values{"part": {"snippet"}}, body, nil)
 }
+
+// superChat is a Super Chat or Super Sticker from the channel's own list of them,
+// which we can have without reading the chat.
+type superChat struct {
+	ID      string `json:"id"`
+	Snippet struct {
+		CreatedAt        time.Time `json:"createdAt"`
+		AmountMicros     int64     `json:"amountMicros,string"`
+		Currency         string    `json:"currency"`
+		MessageType      int       `json:"messageType"` // the tier
+		SupporterDetails struct {
+			ChannelID   string `json:"channelId"`
+			DisplayName string `json:"displayName"`
+		} `json:"supporterDetails"`
+	} `json:"snippet"`
+}
+
+func (s superChat) cents() int64 {
+	return payment{AmountMicros: s.Snippet.AmountMicros, Currency: s.Snippet.Currency, Tier: s.Snippet.MessageType}.cents()
+}
+
+// superChats is the channel's latest 50, newest first. They can be up to 30 days old.
+func (a *api) superChats(ctx context.Context) ([]superChat, error) {
+	var resp struct {
+		Items []superChat `json:"items"`
+	}
+	err := a.do(ctx, costLookup, http.MethodGet, "/superChatEvents", url.Values{"part": {"snippet"}, "maxResults": {"50"}}, nil, &resp)
+	return resp.Items, err
+}

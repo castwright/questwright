@@ -902,8 +902,10 @@ them last:
 - **Several at once, or a day that's running low,** and chats get read less often, up to 5
   minutes apart. Five at once last about 22 hours.
 - **Replies stop at a quarter of the day's units** — 125 of them. The game goes on.
-- **Reading stops at 90 %.** The rest is for noticing streams start and end. Viewers with
-  the page open keep playing.
+- **Reading stops at 90 %.** The rest is for noticing streams start and end, and for Super
+  Chats. Viewers with the page open keep playing.
+- **A channel that [keeps the bot out of its chat](hosted-network.md#without-a-bot-in-your-chat)
+  costs 120 an hour** and nothing for replies. Super Chats still count, memberships don't.
 
 The count's kept through restarts. It can't see what else uses the project. If Google
 gives you more, say so with `daily_quota`.

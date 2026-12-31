@@ -2599,8 +2599,8 @@ func TestStudioPageOnly(t *testing.T) {
 	quiet("after a restart", true)
 }
 
-// YouTube and Kick can't do it, whatever the form says.
-func TestStudioPageOnlyNeedsTwitch(t *testing.T) {
+// Kick can't do it, whatever the form says.
+func TestStudioPageOnlyNotOnKick(t *testing.T) {
 	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
 	ann := r.browser().signIn("kick", "1 Ann")
 	if strings.Contains(ann.get("/studio").body, "page_only") {
@@ -2611,8 +2611,31 @@ func TestStudioPageOnlyNeedsTwitch(t *testing.T) {
 	if c, ok := r.Channel("ki", "ann"); !ok || c.PageOnly {
 		t.Errorf("signed up as %+v, %v", c, ok)
 	}
-	if p := ann.post("/studio/page-only", "platform", "kick", "channel", "ann", "page_only", "1"); p.code != http.StatusBadRequest || !strings.Contains(p.body, "only works on Twitch") {
+	if p := ann.post("/studio/page-only", "platform", "kick", "channel", "ann", "page_only", "1"); p.code != http.StatusBadRequest || !strings.Contains(p.body, "Not on Kick") {
 		t.Errorf("switching = %d %s", p.code, text(p.body))
+	}
+}
+
+// On YouTube it says what still counts, and can be ticked or switched later.
+func TestStudioPageOnlyOnYouTube(t *testing.T) {
+	const tube = "UCannieannieannieanniean"
+	r := newStudio(t, func(c *Config) { c.Network.Enrollment = "open" })
+	ann := r.browser().signIn("youtube", tube+" Ann")
+	if p := text(ann.get("/studio").body); !strings.Contains(p, "Your Super Chats still count. New memberships don") || strings.Contains(p, "subs and cheers") {
+		t.Errorf("the form says %s", p)
+	}
+	p := ann.post("/studio/connect", "platform", "youtube", "world", "shared", "page_only", "1")
+	ann.get("/studio/callback?code=" + strings.ReplaceAll(tube+" Ann", " ", "+") + "&state=" + stateOf(p))
+	if c, ok := r.Channel("yt", tube); !ok || !c.PageOnly {
+		t.Fatalf("signed up as %+v, %v", c, ok)
+	}
+	for _, on := range []string{"", "1"} {
+		if p := ann.post("/studio/page-only", "platform", "youtube", "channel", tube, "page_only", on); p.code != http.StatusSeeOther {
+			t.Fatalf("switching to %q = %d %s", on, p.code, text(p.body))
+		}
+		if c, _ := r.Channel("yt", tube); c.PageOnly != (on != "") {
+			t.Errorf("after %q: %+v", on, c)
+		}
 	}
 }
 

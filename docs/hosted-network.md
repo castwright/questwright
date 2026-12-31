@@ -215,10 +215,16 @@ yours. When several of you are live, they don't count for anybody.
 
 ### Without a bot in your chat
 
-On Twitch, tick **Keep the bot out of my chat** when you connect, or press **Keep it out
+On Twitch and YouTube, tick **Keep the bot out of my chat** when you connect, or press **Keep it out
 of my chat** at `/studio` later. The game stops reading your chat and never posts there.
-Everything else goes on: it knows when you're live, your subs and cheers still help your
-viewers, and it still sees who's on your viewer list.
+Everything else goes on:
+
+- **On Twitch** it knows when you're live, your subs and cheers still help your viewers,
+  and it still sees who's on your viewer list.
+- **On YouTube** your Super Chats and Super Stickers still help your viewers. New
+  memberships don't: YouTube only tells us about those in chat. You still have to
+  [say when you go live](#being-found), and a broadcast with its chat turned off isn't
+  noticed. This spends far less of the [server's quota](idlerpg.md#youtube).
 
 Your viewers play on the game's page instead — sign in, make a hero, and every button's
 there. They won't hear about it from the bot, so put it in a panel or your own chat commands.
