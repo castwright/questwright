@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.73.3](https://github.com/castwright/questwright/compare/v0.73.2...v0.73.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **front:** say it works with OBS and doesn't need castwright ([43f747c](https://github.com/castwright/questwright/commit/43f747cf05d959d71d55cb869e382b49f45bd901))
+* make it plain that any streaming app will do, OBS included ([236a5e9](https://github.com/castwright/questwright/commit/236a5e968768049193fc966dd06a44ef37825f13))
+
 ## [0.73.2](https://github.com/castwright/questwright/compare/v0.73.1...v0.73.2) (2026-12-30)
 
 
