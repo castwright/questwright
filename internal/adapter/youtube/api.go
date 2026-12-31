@@ -19,6 +19,7 @@ type api struct {
 	http   *http.Client
 	base   string
 	tokens oauth2.TokenSource
+	quota  *quota
 }
 
 // errChatEnded means the broadcast's chat is over (or gone).
@@ -36,9 +37,13 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("youtube %d %s: %s", e.Status, e.Reason, e.Message)
 }
 
-func (a *api) do(ctx context.Context, method, path string, q url.Values, body, out any) error {
+// do makes one call, which costs that many units of the day's quota.
+func (a *api) do(ctx context.Context, cost int64, method, path string, q url.Values, body, out any) error {
 	tok, err := a.tokens.Token()
 	if err != nil {
+		return err
+	}
+	if err := a.quota.spend(ctx, cost); err != nil {
 		return err
 	}
 	var rd io.Reader
@@ -78,6 +83,7 @@ func (a *api) do(ctx context.Context, method, path string, q url.Values, body, o
 		if len(e.Error.Errors) > 0 {
 			ae.Reason = e.Error.Errors[0].Reason
 		}
+		a.quota.refused(ae)
 		return ae
 	}
 	if out != nil {
@@ -93,7 +99,7 @@ func (a *api) myChannel(ctx context.Context) (string, error) {
 			ID string `json:"id"`
 		} `json:"items"`
 	}
-	if err := a.do(ctx, http.MethodGet, "/channels", url.Values{"part": {"id"}, "mine": {"true"}}, nil, &resp); err != nil {
+	if err := a.do(ctx, costLookup, http.MethodGet, "/channels", url.Values{"part": {"id"}, "mine": {"true"}}, nil, &resp); err != nil {
 		return "", err
 	}
 	if len(resp.Items) == 0 {
@@ -113,7 +119,7 @@ func (a *api) activeChat(ctx context.Context) (string, error) {
 		} `json:"items"`
 	}
 	q := url.Values{"part": {"snippet"}, "broadcastStatus": {"active"}, "broadcastType": {"all"}}
-	if err := a.do(ctx, http.MethodGet, "/liveBroadcasts", q, nil, &resp); err != nil {
+	if err := a.do(ctx, costLookup, http.MethodGet, "/liveBroadcasts", q, nil, &resp); err != nil {
 		return "", err
 	}
 	for _, it := range resp.Items {
@@ -179,7 +185,7 @@ func (a *api) messages(ctx context.Context, chatID, page string) (messagePage, e
 	if page != "" {
 		q.Set("pageToken", page)
 	}
-	err := a.do(ctx, http.MethodGet, "/liveChat/messages", q, nil, &resp)
+	err := a.do(ctx, costRead, http.MethodGet, "/liveChat/messages", q, nil, &resp)
 	var ae *apiError
 	if errors.As(err, &ae) && (ae.Reason == "liveChatEnded" || ae.Reason == "liveChatNotFound" || ae.Reason == "liveChatDisabled") {
 		return resp, errChatEnded
@@ -194,5 +200,5 @@ func (a *api) insert(ctx context.Context, chatID, text string) error {
 		"type":               "textMessageEvent",
 		"textMessageDetails": map[string]string{"messageText": text},
 	}}
-	return a.do(ctx, http.MethodPost, "/liveChat/messages", url.Values{"part": {"snippet"}}, body, nil)
+	return a.do(ctx, costReply, http.MethodPost, "/liveChat/messages", url.Values{"part": {"snippet"}}, body, nil)
 }

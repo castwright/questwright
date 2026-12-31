@@ -262,6 +262,7 @@ func start(t *testing.T, f *fakeYouTube, hub *fakeHub, tweaks ...func(*Config)) 
 		c.DiscoverInterval = Duration(10 * time.Millisecond)
 		c.MinPollInterval = Duration(5 * time.Millisecond)
 		c.Rate = Rate{Burst: 100, PerSecond: 100}
+		c.DailyQuota = 1e12 // no pacing, unless a test asks for it
 		for _, tweak := range tweaks {
 			tweak(c)
 		}
