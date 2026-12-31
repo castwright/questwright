@@ -12,6 +12,7 @@ import (
 	"github.com/castwright/questwright/game"
 	"github.com/castwright/questwright/internal/adapter"
 	"github.com/castwright/questwright/presence"
+	"github.com/castwright/questwright/store"
 )
 
 const (
@@ -314,4 +315,18 @@ func runOnce(ctx context.Context, a adapter.Adapter, h adapter.Hub) (err error) 
 
 func nextBackoff(d, limit time.Duration) time.Duration {
 	return min(d*2, limit)
+}
+
+// adapterMemory is one adapter's corner of the store.
+type adapterMemory struct {
+	s      store.Store
+	prefix string
+}
+
+func (m adapterMemory) GetStr(ctx context.Context, key string) (string, error) {
+	return m.s.GetStr(ctx, m.prefix+key)
+}
+
+func (m adapterMemory) SetStr(ctx context.Context, key, value string) error {
+	return m.s.SetStr(ctx, m.prefix+key, value)
 }

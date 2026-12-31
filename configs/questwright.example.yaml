@@ -42,7 +42,8 @@ store: memory
 #     conduit: true                       # lists the bot under Chat Bots; needs each streamer's channel grant
 #   - name: youtube
 #     type: youtube                       # sign in at /connect; worlds bind channel IDs (UC…)
-#     min_poll_interval: 5s               # raise it to spend less API quota
+#     daily_quota: 10000                  # units a day Google gives your project; chat reads are paced to fit
+#     min_poll_interval: 30s              # the shortest gap between chat reads
 #     discover_interval: 5m               # off by default: it waits to be told you're live, see docs/idlerpg.md
 #   - name: kick
 #     type: kick                          # webhooks: needs http.public_url reachable over HTTPS

@@ -5,9 +5,9 @@
 //
 // It needs the streamer's channel grant (from /connect) to find their live
 // broadcast and read its chat. Replies go out as the bot account if one is
-// connected, else as the streamer. Reading polls the chat at the interval
-// YouTube asks for; every poll and every reply spends API quota, so keep an
-// eye on the project's quota in the Google Cloud console.
+// connected, else as the streamer. Every read and every reply spends the
+// project's daily API quota, so chat is read in batches, and quota makes the
+// day's units last.
 package youtube
 
 import (
@@ -39,10 +39,13 @@ type Config struct {
 	// broadcast on the off chance. Default 0: only once it's told; see GoingLive.
 	DiscoverInterval Duration `yaml:"discover_interval"`
 	// MinPollInterval is the shortest gap between chat polls, whatever YouTube
-	// suggests. Default 5s; raise it to save quota.
+	// suggests. Default 30s. It gets longer as the quota runs down.
 	MinPollInterval Duration `yaml:"min_poll_interval"`
-	Rate            Rate     `yaml:"rate"`
-	APIURL          string   `yaml:"api_url"` // for tests
+	// DailyQuota is how many units a day the Google Cloud project has. Default
+	// 10,000, which is what Google gives everyone.
+	DailyQuota int64  `yaml:"daily_quota"`
+	Rate       Rate   `yaml:"rate"`
+	APIURL     string `yaml:"api_url"` // for tests
 }
 
 // Rate paces replies, which cost the most quota.
@@ -93,11 +96,14 @@ var (
 var wakeGap = 5 * time.Second
 
 func (c *Config) defaults() error {
-	if c.DiscoverInterval < 0 || c.MinPollInterval < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
-		return errors.New("durations and rates must not be negative")
+	if c.DiscoverInterval < 0 || c.MinPollInterval < 0 || c.DailyQuota < 0 || c.Rate.Burst < 0 || c.Rate.PerSecond < 0 {
+		return errors.New("durations, rates and daily_quota must not be negative")
 	}
 	if c.MinPollInterval == 0 {
-		c.MinPollInterval = Duration(5 * time.Second)
+		c.MinPollInterval = Duration(30 * time.Second)
+	}
+	if c.DailyQuota == 0 {
+		c.DailyQuota = defaultDailyQuota
 	}
 	if c.Rate.Burst == 0 {
 		c.Rate.Burst = 3
@@ -121,7 +127,7 @@ func New() adapter.Factory {
 		if err := cfg.defaults(); err != nil {
 			return nil, fmt.Errorf("adapter %s (youtube): %w", name, err)
 		}
-		return &Adapter{name: name, cfg: cfg, log: log, http: &http.Client{Timeout: 20 * time.Second},
+		return &Adapter{name: name, cfg: cfg, log: log, quota: newQuota(cfg.DailyQuota, log), http: &http.Client{Timeout: 20 * time.Second},
 			out: make(chan outMsg, outboxSize), live: map[string]*liveChat{}, places: map[string]place{}, wakeups: map[string]*wakeup{}}, nil
 	}
 }
@@ -139,11 +145,12 @@ type liveChat struct {
 type Adapter struct {
 	adapter.Changes
 
-	name string
-	cfg  Config
-	log  *slog.Logger
-	http *http.Client
-	out  chan outMsg
+	name  string
+	cfg   Config
+	log   *slog.Logger
+	http  *http.Client
+	out   chan outMsg
+	quota *quota
 
 	mu     sync.Mutex
 	live   map[string]*liveChat // channel ID → its chat, while live
@@ -271,10 +278,14 @@ func (a *Adapter) forgetPlace(channel string) {
 }
 
 var (
-	_ adapter.Adapter  = (*Adapter)(nil)
-	_ adapter.Rebinder = (*Adapter)(nil)
-	_ adapter.Waker    = (*Adapter)(nil)
+	_ adapter.Adapter    = (*Adapter)(nil)
+	_ adapter.Rebinder   = (*Adapter)(nil)
+	_ adapter.Waker      = (*Adapter)(nil)
+	_ adapter.Rememberer = (*Adapter)(nil)
 )
+
+// Remember gives the quota count somewhere to outlive a restart.
+func (a *Adapter) Remember(m adapter.Memory) { a.quota.mem = m }
 
 // Say queues a line for a channel's live chat.
 func (a *Adapter) Say(_, target, text string) {
@@ -298,6 +309,12 @@ func (a *Adapter) Run(ctx context.Context, hub adapter.Hub) error {
 	if err == nil {
 		bot = a.newAPI(ts)
 		botID, err = bot.myChannel(ctx)
+		for errors.Is(err, errQuota) {
+			if !a.quota.wait(ctx) {
+				return nil
+			}
+			botID, err = bot.myChannel(ctx)
+		}
 	}
 	switch {
 	case err == nil:
@@ -374,7 +391,7 @@ func noGood(err error) bool {
 }
 
 func (a *Adapter) newAPI(ts oauth2.TokenSource) *api {
-	return &api{http: a.http, base: a.cfg.APIURL, tokens: ts}
+	return &api{http: a.http, base: a.cfg.APIURL, tokens: ts, quota: a.quota}
 }
 
 // grant reads a channel's grant, trying again for as long as the store doesn't
@@ -416,9 +433,15 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 			log.Warn("channel grant doesn't work; reconnect it at /connect", "err", err)
 			return
 		}
-		log.Warn("checking the channel grant failed; trying again soon", "err", err)
-		if !sleep(ctx, errorBackoff) {
-			return
+		if errors.Is(err, errQuota) {
+			if !a.quota.wait(ctx) {
+				return
+			}
+		} else {
+			log.Warn("checking the channel grant failed; trying again soon", "err", err)
+			if !sleep(ctx, errorBackoff) {
+				return
+			}
 		}
 		ownerID, err = owner.myChannel(ctx)
 	}
@@ -434,6 +457,13 @@ func (a *Adapter) watch(ctx context.Context, hub adapter.Hub, channel string, ow
 	for ctx.Err() == nil {
 		chatID, err := owner.activeChat(ctx)
 		switch {
+		case errors.Is(err, errQuota):
+			hub.Live(channel, false) // we can't tell until there's quota again
+			log.Warn("the day's YouTube quota is used up; looking for a broadcast again when it resets", "in", untilReset(time.Now()).Round(time.Minute))
+			if !a.quota.wait(ctx) {
+				return
+			}
+			continue
 		case err != nil:
 			if grantGone(err) {
 				hub.Live(channel, false) // tabs only count on air, and we can't tell
@@ -514,6 +544,8 @@ func hint(err error) string {
 // we last were in it. Without that, the first page is the backlog from before we
 // arrived, and is skipped.
 func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID string, owner *api, self string, log *slog.Logger, live func()) (ended bool) {
+	a.quota.readingOne(1)
+	defer a.quota.readingOne(-1)
 	from := a.place(channel, chatID)
 	page := from.page
 	if !sleep(ctx, time.Until(from.next)) {
@@ -523,6 +555,15 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 		resp, err := owner.messages(ctx, chatID, page)
 		if ctx.Err() != nil {
 			return false
+		}
+		if errors.Is(err, errQuota) {
+			log.Warn("not enough YouTube quota left to read chat; only checking whether the stream's still on until it resets", "in", untilReset(time.Now()).Round(time.Minute))
+			a.forgetPlace(channel)
+			if on, ok := a.sitOut(ctx, owner, chatID); !ok || !on {
+				return ok
+			}
+			page = "" // what was said meanwhile is old news
+			continue
 		}
 		if errors.Is(err, errChatEnded) {
 			a.forgetPlace(channel)
@@ -561,11 +602,34 @@ func (a *Adapter) read(ctx context.Context, hub adapter.Hub, channel, chatID str
 			a.forgetPlace(channel)
 			return true
 		}
-		wait := max(time.Duration(resp.PollingIntervalMillis)*time.Millisecond, time.Duration(a.cfg.MinPollInterval))
+		wait := max(time.Duration(resp.PollingIntervalMillis)*time.Millisecond, time.Duration(a.cfg.MinPollInterval), a.quota.readGap())
 		now := time.Now()
 		a.keepPlace(channel, place{chatID: chatID, page: page, at: now, next: now.Add(wait)})
 		if !sleep(ctx, wait) {
 			return false
+		}
+	}
+}
+
+// checkEvery is how often a broadcast is checked on while its chat can't be read.
+// A var so tests don't wait for it.
+var checkEvery = 2 * time.Minute
+
+// sitOut waits for enough quota to read a chat again, or for its broadcast to
+// end, which makes on false. ok is false when we can't tell any more, or ctx ended.
+func (a *Adapter) sitOut(ctx context.Context, owner *api, chatID string) (on, ok bool) {
+	for {
+		if !sleep(ctx, checkEvery) {
+			return false, false
+		}
+		if a.quota.canRead() {
+			return true, true
+		}
+		switch id, err := owner.activeChat(ctx); {
+		case errors.Is(err, errQuota), grantGone(err):
+			return false, false
+		case err == nil && id != chatID:
+			return false, true
 		}
 	}
 }
@@ -625,6 +689,12 @@ func (a *Adapter) sendLoop(ctx context.Context) {
 				return
 			}
 			if err := lc.sender.insert(ctx, lc.id, clip(m.text)); err != nil && ctx.Err() == nil {
+				if errors.Is(err, errQuota) {
+					if a.quota.firstTold() {
+						a.log.Warn("no more YouTube replies today: the rest of the quota is for reading chat")
+					}
+					continue
+				}
 				why := "reply failed"
 				if noGood(err) {
 					why = "reply failed: the account that replies there has lost its access; connect it again at /connect"

@@ -109,10 +109,12 @@ says the alert didn't.
   say otherwise. Yours in the config count. At the limit `/studio` says sign-ups are
   full. Whoever's in can still reconnect, rename or switch worlds, and lowering it
   doesn't put anyone out.
-- **YouTube's quota is shared.** Every channel polls on the one Google Cloud
-  project while it's live. [Do the math](idlerpg.md#youtube) before you offer it —
-  and leave `discover_interval` off, or they'll all spend it off air too. Tell your
-  YouTube streamers they have to [say when they're live](idlerpg.md#youtube).
+- **YouTube's quota is shared.** Every channel spends from the one Google Cloud
+  project while it's live. The more that are on at once, the less often each chat is
+  read, and about five at once is what it can take.
+  [The numbers](idlerpg.md#youtube) are worth a look before you offer it. Leave
+  `discover_interval` off, or they'll all spend it off air too. Tell your YouTube
+  streamers they have to [say when they're live](idlerpg.md#youtube).
 - **Give a YouTube bot its own Google account.** When a streamer leaves, we ask Google
   to cancel their access, and Google cancels everything that account has allowed this
   server. If the bot is on the very channel that's leaving, we notice and don't ask. If

@@ -138,6 +138,19 @@ func (c *Changes) Take() []string {
 	return out
 }
 
+// Memory is a little storage of an adapter's own that outlives a restart. A key
+// that was never set reads as "".
+type Memory interface {
+	GetStr(ctx context.Context, key string) (string, error)
+	SetStr(ctx context.Context, key, value string) error
+}
+
+// Rememberer is an adapter with something to keep. It's given its Memory once,
+// before the first Run.
+type Rememberer interface {
+	Remember(m Memory)
+}
+
 // Factory builds an adapter from its config entry. name is the entry's name
 // (and the network its messages carry). decode strictly decodes the entry's
 // type-specific settings into v; unknown fields are errors.

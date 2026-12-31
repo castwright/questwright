@@ -163,6 +163,9 @@ func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.St
 		if err != nil {
 			return nil, fmt.Errorf("adapter %s: %w", ac.Name, err)
 		}
+		if r, ok := a.(adapter.Rememberer); ok {
+			r.Remember(adapterMemory{s: base, prefix: "adapter:" + ac.Name + ":"})
+		}
 		out.adapters[ac.Name] = a
 		s.adapters = append(s.adapters, namedAdapter{name: ac.Name, a: a, restart: make(chan struct{}, 1)})
 	}

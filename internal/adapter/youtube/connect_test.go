@@ -19,7 +19,7 @@ func TestConnectStartsChat(t *testing.T) {
 	f := newFakeYouTube(t)
 	f.set(func(f *fakeYouTube) { f.live = true })
 	srv := connecttest.Start(t, "youtube", New(), fmt.Sprintf(
-		"api_url: %s, discover_interval: 10ms, min_poll_interval: 5ms, rate: {burst: 100, per_second: 100}", f.srv.URL), "UCstreamer")
+		"api_url: %s, discover_interval: 10ms, min_poll_interval: 5ms, daily_quota: 1000000000000, rate: {burst: 100, per_second: 100}", f.srv.URL), "UCstreamer")
 	time.Sleep(50 * time.Millisecond) // it's been skipped for want of a grant
 	srv.ConnectChannel(t, "streamer-token")
 	waitFor(t, "the chat to be read", func() bool { return f.get(func(f *fakeYouTube) bool { return f.served >= 1 }) })

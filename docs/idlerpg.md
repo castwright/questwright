@@ -844,10 +844,12 @@ connections:
       client_secret_env: YOUTUBE_CLIENT_SECRET
 ```
 
-1. In the Google Cloud console, enable the **YouTube Data API v3** and create
-   an OAuth client (web application) with the redirect URL
-   `<public_url>/connect/callback`.
-2. At `/connect`, connect **youtube — channel for world …** signed in as the
+1. In the Google Cloud console, **make a new project just for questwright.** Quota
+   belongs to the project. If your streaming app reads YouTube too, sharing its project
+   means the game spends the app's quota.
+2. In that project, enable the **YouTube Data API v3** and create an OAuth client (web
+   application) with the redirect URL `<public_url>/connect/callback`.
+3. At `/connect`, connect **youtube — channel for world …** signed in as the
    channel owner. Optionally connect **youtube — bot account** with a second
    channel that should do the talking; without one, replies come from the
    streamer's channel.
@@ -857,8 +859,9 @@ How it plays:
 - **Off air it asks YouTube nothing.** YouTube won't tell us when a stream starts,
   and asking all day spends quota you want for the stream. So questwright waits to
   be told — see below.
-- Once live, its chat is read at the pace YouTube asks for, never faster than
-  `min_poll_interval` (5s). Messages from before questwright started reading are
+- Once live, its chat is read every 30 seconds (`min_poll_interval`), and each read gets
+  everything said since the last one. So an answer to `!rpg` can take half a minute.
+  It's an idle game, and this is what makes the quota last. Messages from before questwright started reading are
   skipped.
 - When the broadcast ends, it looks for 10 more minutes in case it only dropped,
   then goes quiet again.
@@ -890,10 +893,20 @@ in the middle of a stream picks the chat back up.
 | New member / milestone | loot for the member |
 | Gifted memberships | a loot drop per gift (up to 5) |
 
-**Quota.** Every check, chat poll and reply spends YouTube Data API quota, and
-a project's default allowance runs out partway through a long stream. Raise
-`min_poll_interval`, keep replies down (`rate`, default 3 then one per 5s), or
-apply for more quota in the Google Cloud console.
+**Quota.** Google gives a project 10,000 units a day, back at midnight Pacific. Reading a
+chat costs 5, a reply 20 and a check 1 ([their list](https://developers.google.com/youtube/v3/determine_quota_cost)).
+Every YouTube channel on the server shares them, so questwright keeps count and makes
+them last:
+
+- **One stream costs about 600 an hour**, plus replies. That's fine all day.
+- **Several at once, or a day that's running low,** and chats get read less often, up to 5
+  minutes apart. Five at once last about 22 hours.
+- **Replies stop at a quarter of the day's units** — 125 of them. The game goes on.
+- **Reading stops at 90 %.** The rest is for noticing streams start and end. Viewers with
+  the page open keep playing.
+
+The count's kept through restarts. It can't see what else uses the project. If Google
+gives you more, say so with `daily_quota`.
 
 What finding your stream costs, at one request per check:
 
@@ -908,7 +921,8 @@ What finding your stream costs, at one request per check:
 | Setting | Default | |
 |---|---|---|
 | `discover_interval` | off | also check an offline channel this often, without being told |
-| `min_poll_interval` | `5s` | the shortest gap between chat polls |
+| `daily_quota` | `10000` | the units a day your Google Cloud project has |
+| `min_poll_interval` | `30s` | the shortest gap between chat reads |
 | `rate` | `{burst: 3, per_second: 0.2}` | reply pacing |
 
 ### Kick
