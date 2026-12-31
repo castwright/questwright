@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.74.0](https://github.com/castwright/questwright/compare/v0.73.3...v0.74.0) (2026-12-31)
+
+
+### Features
+
+* read YouTube chat on a daily quota budget ([99631b7](https://github.com/castwright/questwright/commit/99631b74bed543901bd6df7a28af4cca51a54bca))
+* **youtube:** make the day's quota last, with a budget and slower chat reads ([385e987](https://github.com/castwright/questwright/commit/385e98791580bdc4987f57f94690d42ad768659a))
+
 ## [0.73.3](https://github.com/castwright/questwright/compare/v0.73.2...v0.73.3) (2026-12-31)
 
 
