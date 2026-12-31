@@ -22,9 +22,10 @@ source.
 
 ![The play page: a ranger named Maplewick and their wolf fight the lord of the Sunken Crypt in a 16-bit style battle, above a hero sheet and a feed of fights and loot](docs/images/play-page.png)
 
-Part of [Castwright](https://github.com/castwright). Heroes can walk around on
-stream through [Spritewright](https://github.com/castwright/spritewright), but
-questwright doesn't need either.
+**Works with OBS**, or whatever else you stream with. The game runs on a server and
+talks to the platforms itself, so there's no plugin to install and no streaming app to
+switch to. [Streaming with OBS](docs/obs.md) has the extras, like heroes walking around
+on screen.
 
 > **Status: pre-1.0.** The game, the play page and all five chat adapters are built
 > and tested — but the adapters are tested against fakes, and nobody's run a full
@@ -55,7 +56,8 @@ streams, one `!rpg` covers all of them, except worlds on the `classic` rules.
 - **Chat** on Twitch, YouTube, Kick, Discord and IRC, and
   [web sign-in](docs/accounts.md) with all of them but IRC, which links with a code.
 - **Storage** in a SQLite file, Redis or Postgres.
-- **Tips**, through an endpoint or [Castwright's plugin](docs/castwright.md).
+- **Tips**, through [an endpoint](docs/live-api.md#tips) any tool can call. Castwright has
+  [a plugin](docs/castwright.md) for it.
 - **Hosting other streams.** Streamers connect their own channels at `/studio` and share
   one world or get their own. [Off until you turn it on](docs/hosted-network.md).
 - **Two APIs** — a [live one](docs/live-api.md) per world, and a
@@ -116,7 +118,8 @@ The sign-ins happen on the server's own `/connect` page, which wants
 | [Self-hosting](docs/self-hosting.md) | Compose, Kubernetes, HTTPS, backups, upgrades. |
 | [Hosting other streams](docs/hosted-network.md) | Letting streamers connect themselves, and what they see. |
 | [Accounts](docs/accounts.md) | Viewer sign-in, and one hero across platforms. |
-| [Castwright](docs/castwright.md) | The plugin that brings in tips and says when you go live. |
+| [Streaming with OBS](docs/obs.md) | What works on its own, and how to add the extras. |
+| [Streaming with Castwright](docs/castwright.md) | An optional plugin that brings in tips and says when you go live. |
 | [Live API](docs/live-api.md) | One world's data as it changes, stream overlays and tips. |
 | [Public API](docs/public-api.md) | Read-only JSON across every world. |
 

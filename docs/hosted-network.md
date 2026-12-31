@@ -165,7 +165,7 @@ A channel in your config is yours, and `/studio` won't touch it.
 ## For streamers
 
 You need a Twitch, YouTube or Kick channel, and maybe an invite code from whoever
-runs the server.
+runs the server. Any streaming app will do, [OBS included](obs.md).
 
 ### Joining
 
@@ -197,8 +197,9 @@ which streams play in it.
 
 **On YouTube, say when you go live.** YouTube doesn't tell us, so your chat stays quiet
 until something does. Going live on your own Twitch or Kick channel counts, if it's
-connected in the same world. Otherwise, make a [stream token](#your-overlay-token) and use
-[the Castwright plugin](castwright.md) or [`POST /api/live`](live-api.md#going-live).
+connected in the same world. Otherwise, make a [stream token](#your-overlay-token) and send
+[`POST /api/live`](live-api.md#going-live), or use [the plugin](castwright.md) if you're on
+Castwright.
 Another streamer going live doesn't count.
 
 In the shared world, your subs, raids and cheers help your viewers, and nobody else's

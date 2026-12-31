@@ -191,9 +191,10 @@ your own tools and nobody else, and don't put that link on screen.
 ## Tips
 
 Subs, cheers, raids and Super Chats reach the game on their own. Tips through
-Streamlabs or StreamElements don't, so `POST /api/tips` is the way in. If you
-stream with Castwright, [its plugin](castwright.md) does this for you. It takes
-the same [stream token](#heroes-for-a-stream-overlay) as the overlay:
+Streamlabs or StreamElements don't, so `POST /api/tips` is the way in, from
+any tool that can send a request. If you happen to stream with Castwright,
+[its plugin](castwright.md) does this for you. It takes the same
+[stream token](#heroes-for-a-stream-overlay) as the overlay:
 
 ```bash
 curl -H "Authorization: Bearer $QUESTWRIGHT_STREAM_TOKEN" \

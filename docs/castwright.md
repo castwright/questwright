@@ -1,5 +1,8 @@
 # Castwright: tips and going live
 
+**This one's optional.** Questwright doesn't need Castwright. On OBS or anything else,
+read [Streaming with OBS](obs.md) instead.
+
 Subs, cheers, raids and Super Chats reach the game on their own. Tips don't —
 they go through Streamlabs, StreamElements or Ko-fi, and Questwright never hears
 about them. Castwright does. This plugin passes them on, and each tip helps
