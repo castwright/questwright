@@ -102,7 +102,7 @@ func newFakeYouTube(t *testing.T) *fakeYouTube {
 		f.served++
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "nextPageToken": strconv.Itoa(len(f.said)), "pollingIntervalMillis": 1})
 	})
-	mux.HandleFunc("GET /superChatEvents", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /superChatEvents", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.paidAsked++
