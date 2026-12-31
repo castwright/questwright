@@ -41,6 +41,9 @@ type fakeYouTube struct {
 	expired   bool             // tokens don't work any more
 	forgot    bool             // page tokens don't work, once
 	served    int              // message pages served
+	paid      []map[string]any // superChatEvents, newest first
+	noPaid    bool             // superChatEvents fails
+	paidAsked int
 	discovers map[string]int
 	inserted  []string // "token chatID text"
 }
@@ -99,6 +102,16 @@ func newFakeYouTube(t *testing.T) *fakeYouTube {
 		f.served++
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "nextPageToken": strconv.Itoa(len(f.said)), "pollingIntervalMillis": 1})
 	})
+	mux.HandleFunc("GET /superChatEvents", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.paidAsked++
+		if f.noPaid {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": f.paid})
+	})
 	mux.HandleFunc("POST /liveChat/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Snippet struct {
@@ -148,6 +161,7 @@ type fakeHub struct {
 	grants   map[string]string
 	bot      string
 	botErr   error // BotGrant fails with it
+	pageOnly bool
 
 	mu       sync.Mutex
 	grantErr error // what reading any channel's grant gives, if set
@@ -205,7 +219,11 @@ func (h *fakeHub) setChannels(cs ...string) {
 	h.channels = cs
 }
 
-func (h *fakeHub) PageOnly(string) bool { return false }
+func (h *fakeHub) PageOnly(string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.pageOnly
+}
 
 func (h *fakeHub) AppToken(context.Context) (oauth2.TokenSource, error) {
 	return nil, errors.New("not used here")

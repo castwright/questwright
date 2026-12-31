@@ -493,7 +493,7 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, sess login.Ses
 		return noRoom(p.Type)
 	}
 	why := purpose{Account: sess.Account, Platform: p.Type, Own: r.PostFormValue("world") == "own", Listed: r.PostFormValue("listed") != "",
-		PageOnly: r.PostFormValue("page_only") != "" && canBePageOnly(p.Type)}
+		PageOnly: r.PostFormValue("page_only") != "" && pageOnly[p.Type] != ""}
 	if s.c.Enrollment == Invite && !h.member() {
 		why.Invite = hashCode(r.PostFormValue("invite"))
 		// Checked again when they're back. This only saves a trip.
@@ -763,15 +763,18 @@ func (s *Service) rules(w http.ResponseWriter, r *http.Request, sess login.Sessi
 	return nil
 }
 
-// canBePageOnly is whether a platform can tell us about a stream without its chat.
-// YouTube and Kick only do together with it.
-func canBePageOnly(platform string) bool { return platform == "twitch" }
+// pageOnly has the platforms that can tell us about a stream without its chat, and
+// what still counts there. Kick only does together with it.
+var pageOnly = map[string]string{
+	"twitch":  "It still sees who's watching, and your subs and cheers.",
+	"youtube": "Your Super Chats still count. New memberships don't, since YouTube only tells us about those in chat.",
+}
 
-func (s *Service) setPageOnly(ctx context.Context, c Channel, pageOnly bool) error {
-	if pageOnly && !canBePageOnly(c.Platform) {
-		return &problem{status: http.StatusBadRequest, title: "Not on " + login.Title(c.Platform), detail: "Playing without a bot in chat only works on Twitch."}
+func (s *Service) setPageOnly(ctx context.Context, c Channel, on bool) error {
+	if on && pageOnly[c.Platform] == "" {
+		return &problem{status: http.StatusBadRequest, title: "Not on " + login.Title(c.Platform), detail: "Playing without a bot in chat doesn't work there."}
 	}
-	return s.c.Net.SetPageOnly(ctx, c, pageOnly)
+	return s.c.Net.SetPageOnly(ctx, c, on)
 }
 
 // setting is a streamer turning something about their own channel on or off. field is

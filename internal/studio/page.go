@@ -104,7 +104,7 @@ type joinView struct {
 	NeedsInvite            bool
 	Contact                look.Contact // who has the codes
 	Listed, PageOnly       bool         // what the boxes start as
-	Quiet                  bool         // it can be page-only at all
+	Quiet                  string       // what still counts if it's page-only; empty if it can't be
 	Own                    bool         // it plays in their own world already
 	OwnWorld               string       // the ID of the one they have
 	Room                   bool         // they have one, or could
@@ -151,7 +151,7 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 {{if .Room}}<label><input type="radio" name="world" value="own"{{if .Own}} checked{{end}}> {{if .OwnWorld}}Your own world, <code>{{.OwnWorld}}</code>.{{else}}A world of your own. Your viewers' heroes only live there.{{end}}</label>
 {{else}}<p class="dim">There's no room for more separate worlds right now.</p>{{end}}</fieldset>
 <label><input type="checkbox" name="listed" value="1"{{if .Listed}} checked{{end}}> <strong>List my stream while I'm live.</strong> It goes on this site's front page, so other people's viewers can find you.</label>
-{{if .Quiet}}<label><input type="checkbox" name="page_only" value="1"{{if .PageOnly}} checked{{end}}> <strong>Keep the bot out of my chat.</strong> It won't read or post anything there. It still sees who's watching, and your subs and cheers. Your viewers sign up and play on the game's page, so you'll need to tell them where it is.</label>{{end}}
+{{if .Quiet}}<label><input type="checkbox" name="page_only" value="1"{{if .PageOnly}} checked{{end}}> <strong>Keep the bot out of my chat.</strong> It won't read or post anything there. {{.Quiet}} Your viewers sign up and play on the game's page, so you'll need to tell them where it is.</label>{{end}}
 {{if .NeedsInvite}}<label>Invite code <input type="text" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
 <p class="dim">No code? Ask {{template "who" .Contact}} for one.</p>{{end}}
 <button class="go">{{.Button}}</button></form>{{end}}
@@ -235,7 +235,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, p := range s.c.Platforms {
 		pv := platformView{Type: p.Type, Linked: h.linked(p.Type) != "", Full: s.isFull(p.Adapter), Join: join}
-		pv.Join.Platform, pv.Join.Button, pv.Join.Quiet = p.Type, "Connect your "+login.Title(p.Type)+" channel", canBePageOnly(p.Type)
+		pv.Join.Platform, pv.Join.Button, pv.Join.Quiet = p.Type, "Connect your "+login.Title(p.Type)+" channel", pageOnly[p.Type]
 		had := false
 		for _, c := range h.channels {
 			if c.Platform != p.Type {
