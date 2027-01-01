@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.76.0](https://github.com/castwright/questwright/compare/v0.75.0...v0.76.0) (2027-01-01)
+
+
+### Features
+
+* keep the bot out of chat on a channel set in the config ([4430623](https://github.com/castwright/questwright/commit/4430623b8d3862badef8fe40d02547c465c8d4b2))
+* **server:** add page_only to channels in the config ([32d40dd](https://github.com/castwright/questwright/commit/32d40dd7223a2df2975e0e53a7398566aeca42ed))
+
 ## [0.75.0](https://github.com/castwright/questwright/compare/v0.74.0...v0.75.0) (2026-12-31)
 
 
