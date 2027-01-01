@@ -81,6 +81,9 @@ worlds:
     # channels:
     #   - network: libera
     #     channel: "#idlerpg"
+    #   - network: twitch
+    #     channel: yourname
+    #     page_only: true   # Twitch and YouTube: no bot in chat, play on the page
     # Who can run the Dungeon Master commands (!rpg pause, raid, reset…) here.
     # Name the account the platform verifies, never a nick: the numeric user ID
     # on Twitch, Kick and Discord, the channel ID (UC…) on YouTube, the services

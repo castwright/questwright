@@ -10,8 +10,8 @@ import (
 // A stored grant wakes every channel it's for, and no other.
 func TestConnectedWakesItsChannels(t *testing.T) {
 	n := mustNetwork(t, func(c *Config) {
-		c.Worlds[0].Channels = append(c.Worlds[0].Channels, ChannelBinding{"tw", "one"}, ChannelBinding{"tw", "Two"})
-		c.Worlds = append(c.Worlds, WorldConfig{ID: "other", Ruleset: "stream", Channels: []ChannelBinding{{"tw", "three"}}})
+		c.Worlds[0].Channels = append(c.Worlds[0].Channels, ChannelBinding{Network: "tw", Channel: "one"}, ChannelBinding{Network: "tw", Channel: "Two"})
+		c.Worlds = append(c.Worlds, WorldConfig{ID: "other", Ruleset: "stream", Channels: []ChannelBinding{{Network: "tw", Channel: "three"}}})
 	})
 	for _, c := range []struct {
 		target connections.Target

@@ -770,8 +770,11 @@ var pageOnly = map[string]string{
 	"youtube": "Your Super Chats still count. New memberships don't, since YouTube only tells us about those in chat.",
 }
 
+// CanPageOnly reports whether a channel on platform can play without a bot in its chat.
+func CanPageOnly(platform string) bool { return pageOnly[platform] != "" }
+
 func (s *Service) setPageOnly(ctx context.Context, c Channel, on bool) error {
-	if on && pageOnly[c.Platform] == "" {
+	if on && !CanPageOnly(c.Platform) {
 		return &problem{status: http.StatusBadRequest, title: "Not on " + login.Title(c.Platform), detail: "Playing without a bot in chat doesn't work there."}
 	}
 	return s.c.Net.SetPageOnly(ctx, c, on)
