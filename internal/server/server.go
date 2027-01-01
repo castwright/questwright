@@ -182,7 +182,7 @@ func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.St
 		s.watchTabs(w)
 		cs := make([]ChannelSpec, len(wc.Channels))
 		for i, b := range wc.Channels {
-			cs[i] = ChannelSpec{Network: b.Network, Channel: b.Channel}
+			cs[i] = ChannelSpec{Network: b.Network, Channel: b.Channel, PageOnly: b.PageOnly}
 		}
 		t = t.with(w, s.bind(w, cs))
 	}

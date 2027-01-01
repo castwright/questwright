@@ -121,6 +121,8 @@ func TestPostgresURLInTheConfigIsNotRepeated(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	cases := map[string]struct{ yaml, want string }{
+		"page-only on IRC":   {"store: memory\nadapters:\n  - {name: net, type: irc}\nworlds:\n  - id: a\n    channels: [{network: net, channel: \"#a\", page_only: true}]\n", "page_only works on Twitch and YouTube"},
+		"page-only on Kick":  {"store: memory\nadapters:\n  - {name: ki, type: kick}\nworlds:\n  - id: a\n    channels: [{network: ki, channel: a, page_only: true}]\n", "page_only works on Twitch and YouTube"},
 		"unknown announce":   {"store: memory\nworlds:\n  - id: a\n    announce: loud\n", "loud"},
 		"unknown ruleset":    {"store: memory\nworlds:\n  - id: a\n    ruleset: chaos\n", "chaos"},
 		"duplicate world":    {"store: memory\nworlds:\n  - id: a\n  - id: a\n", "duplicate world"},

@@ -606,6 +606,10 @@ worlds:
 - A channel belongs to one world. Binding it twice is a config error. Channel
   names match case-insensitively.
 - Lines from channels no world binds are ignored.
+- **`page_only: true`** on a Twitch or YouTube channel keeps the bot out of its chat: the
+  game doesn't read it and never posts there. Viewers play on the page instead.
+  [What still counts](hosted-network.md#without-a-bot-in-your-chat) is the same as for
+  streamers who pick it at `/studio`.
 - A private message has no channel, so it goes to the first world that binds a
   channel on that adapter.
 - The config always wins. If it claims a world ID or a channel that was added
@@ -852,7 +856,8 @@ connections:
 3. At `/connect`, connect **youtube — channel for world …** signed in as the
    channel owner. Optionally connect **youtube — bot account** with a second
    channel that should do the talking; without one, replies come from the
-   streamer's channel.
+   streamer's channel. Want neither? Put [`page_only: true`](#adapters-and-channels) on
+   the channel.
 
 How it plays:
 

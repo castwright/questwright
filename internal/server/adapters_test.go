@@ -158,6 +158,56 @@ func TestAdapterRoutesByChannel(t *testing.T) {
 	}
 }
 
+// page_only in the config keeps the bot out of one channel's chat, both ways. The
+// world's other channel carries on, and the stream still counts.
+func TestPageOnlyFromTheConfig(t *testing.T) {
+	cfg, err := Parse([]byte(`
+store: memory
+adapters:
+  - {name: tw, type: twitch}
+  - {name: yt, type: youtube}
+worlds:
+  - id: a
+    ruleset: stream
+    channels:
+      - {network: tw, channel: ann}
+      - {network: yt, channel: UCann, page_only: true}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw, yt := newFake(), newFake()
+	types := fakeTypes(map[string]*fakeAdapter{"tw": tw, "yt": yt})
+	types["twitch"], types["youtube"] = types["fake"], types["fake"]
+	srv, err := New(cfg, types, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startServer(t, srv)
+	twitch, youtube := hubOf(t, tw), hubOf(t, yt)
+	if twitch.PageOnly("ann") || !youtube.PageOnly("UCann") {
+		t.Errorf("page-only: Twitch %v, YouTube %v; want YouTube alone", twitch.PageOnly("ann"), youtube.PageOnly("UCann"))
+	}
+
+	youtube.Deliver(chat.Message{Channel: "UCann", Nick: "yve", Text: "!rpg"})
+	twitch.Deliver(chat.Message{Channel: "ann", Nick: "tia", Text: "!rpg"})
+	waitFor(t, "tia's welcome on Twitch", func() bool { return tw.saidTo("ann") != "" })
+	say := boundSender{s: srv, w: srv.World("a")}
+	say.Say("yt", "UCann", "news")
+	say.Say("tw", "ann", "news")
+	waitFor(t, "the news on Twitch", func() bool { return strings.Contains(tw.saidTo("ann"), "news") })
+	if got := yt.saidTo("UCann"); got != "" {
+		t.Errorf("said on YouTube: %s", got)
+	}
+	if strings.Contains(publicView(t, srv, "a"), "yve") {
+		t.Error("it read the YouTube chat")
+	}
+	youtube.Live("UCann", true)
+	if !srv.World("a").watch.onAir(bindingKey("yt", "UCann")) {
+		t.Error("it doesn't know the YouTube stream is on")
+	}
+}
+
 // A stream event goes to the world bound to its channel and nowhere else.
 func TestAdapterRoutesStreamEvents(t *testing.T) {
 	cfg := testConfig("stream", "stream")

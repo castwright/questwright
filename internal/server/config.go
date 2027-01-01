@@ -184,6 +184,8 @@ type WorldPresenceConfig struct {
 type ChannelBinding struct {
 	Network string `yaml:"network"`
 	Channel string `yaml:"channel"`
+	// PageOnly keeps the bot out of the chat: see ChannelSpec.
+	PageOnly bool `yaml:"page_only"`
 }
 
 // AdapterConfig is one entry under `adapters:`: a name (which becomes the
@@ -471,7 +473,7 @@ func (c *Config) validateAdapters() error {
 		}
 		names[a.Name] = true
 	}
-	bound := map[string]string{}
+	bound, types := map[string]string{}, c.adapterTypes()
 	for _, w := range c.Worlds {
 		for j, b := range w.Channels {
 			switch {
@@ -481,6 +483,8 @@ func (c *Config) validateAdapters() error {
 				return fmt.Errorf("worlds (%s): channels[%d]: no adapter named %q", w.ID, j, b.Network)
 			case b.Channel == "":
 				return fmt.Errorf("worlds (%s): channels[%d]: channel is required", w.ID, j)
+			case b.PageOnly && !studio.CanPageOnly(types[b.Network]):
+				return fmt.Errorf("worlds (%s): channels[%d]: page_only works on Twitch and YouTube, and %s is %s", w.ID, j, b.Network, types[b.Network])
 			}
 			k := bindingKey(b.Network, b.Channel)
 			if other, ok := bound[k]; ok {
