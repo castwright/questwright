@@ -39,7 +39,8 @@ on screen.
 - **On the play page**, their hero walks through whatever terrain they're in, with
   their sheet, the feed, a map and the leaderboards underneath. Signed in with the
   page open, they level up while the stream is live without typing a word. They can
-  run the hero from there too: class, race, gear, duels, gifts and their guild.
+  run the hero from there too: class, race, gear, duels, gifts, their guild, and
+  [hunting parties](docs/idlerpg.md#hunting-parties) of two to four.
 - **When the stream does something**, the game notices. A raid brings a world boss, a
   sub drops loot, and cheers and Super Chats are a push from the gods.
 
@@ -59,7 +60,9 @@ streams, one `!rpg` covers all of them, except worlds on the `classic` rules.
 - **Tips**, through [an endpoint](docs/live-api.md#tips) any tool can call. Castwright has
   [a plugin](docs/castwright.md) for it.
 - **Hosting other streams.** Streamers connect their own channels at `/studio` and share
-  one world or get their own. [Off until you turn it on](docs/hosted-network.md).
+  one world, which can be yours, or get their own. On Twitch and YouTube they can
+  [keep the bot out of their chat](docs/hosted-network.md#without-a-bot-in-your-chat).
+  [Off until you turn it on](docs/hosted-network.md).
 - **Two APIs** — a [live one](docs/live-api.md) per world, and a
   [public one](docs/public-api.md) across all of them.
 
