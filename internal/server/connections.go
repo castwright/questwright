@@ -129,7 +129,7 @@ func (h *hub) ChannelGrant(ctx context.Context, channel string) (oauth2.TokenSou
 		return nil, fmt.Errorf("adapter %s: channel %s isn't bound to a world", h.name, channel)
 	}
 	key := connections.ChannelKey(h.name, channel)
-	if b.w.fixed && h.s.vault != nil {
+	if b.fixed && h.s.vault != nil { // never a streamer's: that grant's the operator's
 		if _, ok, err := h.s.vault.Get(ctx, key); err != nil {
 			return nil, err
 		} else if !ok {

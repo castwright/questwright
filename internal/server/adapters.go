@@ -81,14 +81,14 @@ func (h *hub) Presence(channel string) presence.Sink {
 	}
 	w := b.w
 	list := w.listSink(b.key)
-	if !w.fixed && w.activity != nil {
+	if w.open && w.activity != nil {
 		list = leavingSink{Sink: list, a: w.activity, channel: b.channel}
 	}
 	var sink presence.Sink = networkSink{sink: list, network: h.name}
 	if w.watch != nil && w.watch.needsChatters(h.name) {
 		sink = chattersSink{Sink: sink, w: w.watch, key: b.key}
 	}
-	if !w.fixed {
+	if w.open {
 		sink = boundSink{sink: sink, b: b}
 	}
 	return sink
@@ -108,7 +108,7 @@ func (h *hub) Live(channel string, live bool) {
 			h.log.Info("stream status changed", "world", b.w.ID, "channel", channel, "live", live)
 			if live {
 				h.s.goingLive(slices.DeleteFunc(slices.Clone(b.w.channels()), func(c worldChannel) bool {
-					return c.key == b.key || !b.w.fixed && c.stream() != b.stream()
+					return c.key == b.key || c.stream() != b.stream()
 				}))
 			}
 		}
@@ -138,7 +138,7 @@ func (h *hub) Rename(oldNick, newNick string) {
 			if w.present != nil {
 				w.present.Rename(h.name, oldNick, newNick, chatSource)
 			}
-			if !w.fixed && w.activity != nil {
+			if w.open && w.activity != nil {
 				w.activity.Left(h.name, oldNick, "", "") // nobody goes by that now
 			}
 		})

@@ -43,7 +43,7 @@ type NetworkConfig struct {
 	// Enrollment is off (the default: there's no /studio), invite or open.
 	Enrollment string `yaml:"enrollment"`
 	// SharedWorld is the ID of the world streamers join unless they want their
-	// own. The server makes it, so it can't be one of Worlds.
+	// own. The server makes it, unless it's a stream world from Worlds.
 	SharedWorld string `yaml:"shared_world"`
 	// MaxWorlds is how many worlds of their own streamers can have, between them.
 	// 0 is none: everyone shares.
@@ -645,8 +645,8 @@ func (c *Config) validateNetwork() error {
 	if !store.ValidWorld(n.SharedWorld) {
 		return fmt.Errorf("network: shared_world %q: want 1-32 of [a-z0-9-]. It's in every link to the world, so pick one to keep", n.SharedWorld)
 	}
-	if slices.ContainsFunc(c.Worlds, func(w WorldConfig) bool { return w.ID == n.SharedWorld }) {
-		return fmt.Errorf("network: shared_world %s is under worlds: too, and channels can't join one of those while the server runs. Take it out of worlds, or pick another ID", n.SharedWorld)
+	if slices.ContainsFunc(c.Worlds, func(w WorldConfig) bool { return w.ID == n.SharedWorld && w.Ruleset != "stream" }) {
+		return fmt.Errorf("network: shared_world %s is a classic world under worlds:, and streamers can only share one with ruleset: stream", n.SharedWorld)
 	}
 	if len(c.enrollable()) == 0 {
 		return errors.New("network: enrollment needs a platform streamers can connect: an adapter of type twitch, youtube or kick, with a provider under both connections and login")
