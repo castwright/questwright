@@ -43,6 +43,9 @@ func TestATickAsksTheStoreLittlePerHero(t *testing.T) {
 	c := &calls{Store: store.NewMem()}
 	m, _, _ := newMgrOn(c)
 	m.SetRuleset(&Stream{})
+	// One hero at a time, so the seeded dice fall the same every run. A few unlucky
+	// rolls (a monster, a dungeon) can cost 20% more calls, which isn't what this pins.
+	m.tickWorkers = 1
 	m.interval, m.baseTTL = 10*time.Second, time.Hour
 	const heroes, ticks = 200, 20
 	for i := range heroes {
