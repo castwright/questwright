@@ -119,6 +119,7 @@ func TestSharedConfigWorldKeepsStreamersApart(t *testing.T) {
 	ann := r.browser().signIn("twitch", "1 Ann").mustConnect("twitch", "1 Ann", "shared", "")
 	annToken := once(t, ann.post("/studio/token", "world", "default"))
 	tw, w := r.hub("tw"), r.World("default")
+	goLive(r.Server, "houseband", "ann")
 	tw.Deliver(line("houseband", "housefan", "!rpg"))
 	tw.Deliver(line("ann", "annfan", "!rpg"))
 

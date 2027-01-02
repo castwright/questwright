@@ -288,6 +288,7 @@ func (s *Server) MoveChannel(ctx context.Context, world string, c ChannelSpec, w
 		}
 		if w.watch != nil && moved[0].onAir.Load() {
 			w.watch.setLive(moved[0].key, true)
+			w.recount()
 		}
 		s.log.Info("channel moved", "world", world, "network", c.Network, "channel", c.Channel, "left", len(left))
 		return nil
@@ -324,7 +325,9 @@ func (s *Server) SetWorldRules(ctx context.Context, id string, alwaysLive, stric
 		if w.watch == nil {
 			return nil
 		}
-		w.watch.always.Store(alwaysLive)
+		if w.watch.always.Swap(alwaysLive) != alwaysLive {
+			w.recount()
+		}
 		if w.watch.strict.Swap(strict) == strict {
 			return nil
 		}

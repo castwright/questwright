@@ -119,6 +119,7 @@ func TestLurkerOutlastsTheirLastMessage(t *testing.T) {
 		t.Run(first+" ends first", func(t *testing.T) {
 			srv, _, _ := loginServer(t, streamWorld)
 			w := srv.World("default")
+			twitchHub(srv).Live("somestreamer", true)
 			now := time.Now()
 			w.activity = presence.NewActivity(10*time.Minute, func() time.Time { return now })
 			t.Cleanup(w.activity.Attach(w.chatSink()))
@@ -321,6 +322,7 @@ func TestSharedNicknamesOnPlatformsThatAllowThem(t *testing.T) {
 					t.Cleanup(w.activity.Attach(w.chatSink()))
 				}
 				h := &hub{s: srv, name: "chatty", log: quietLog()}
+				h.Live("1", true)
 				says := func(id, text string) {
 					h.Deliver(chat.Message{Channel: "1", Nick: "Bob", Account: id, Text: text})
 				}

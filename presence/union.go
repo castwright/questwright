@@ -28,17 +28,28 @@ type Union struct {
 	// the first call, in a world where it matters whose channel someone is in.
 	Follow bool
 
+	// Counts says whether being in a channel makes someone present right now: a
+	// stream that's off air doesn't, say. The union remembers who's in one that
+	// doesn't count, so they're present as soon as it does. Call Recheck when the
+	// answer changes. nil means every channel counts. Set it before the first call.
+	Counts func(network, channel string) bool
+
+	// Met hears about someone a source has who isn't present, because nowhere they
+	// are counts. Like the sink, it's called with the lock held. nil is nobody asked.
+	Met func(network, nick, account, channel string)
+
 	sink Sink
 
 	mu   sync.Mutex
 	held map[string]*holding // who → who has them
 }
 
-// holding is one present person.
+// holding is one person some source has.
 type holding struct {
 	network, nick, account string
 	by                     map[string]string // source → the channel it has them in
 	last                   string            // the source the sink heard from last
+	on                     bool              // the sink has them: they're somewhere that counts
 }
 
 // NewUnion returns a union feeding sink.
@@ -46,6 +57,40 @@ func NewUnion(sink Sink) *Union { return &Union{sink: sink, held: map[string]*ho
 
 // From is the sink for one source. Sources with the same name count as one.
 func (u *Union) From(source string) Sink { return unionSource{u: u, name: source} }
+
+func (u *Union) counts(h *holding, source string) bool {
+	return u.Counts == nil || u.Counts(h.network, h.by[source])
+}
+
+// Recheck goes by what Counts says now: whoever's only in channels that no longer
+// count times out, and whoever's in one that now does is present.
+func (u *Union) Recheck() {
+	if u.Counts == nil {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	known := map[[2]string]bool{}
+	for _, h := range u.held {
+		at := [2]string{h.network, h.by[h.last]}
+		ok, asked := known[at]
+		if !asked {
+			ok = u.counts(h, h.last)
+			known[at] = ok
+		}
+		if !ok || !h.on {
+			u.moveOn(h, h.by[h.last])
+		}
+	}
+}
+
+// Present reports whether the sink has this person, through any source.
+func (u *Union) Present(network, nick, account string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	h := u.held[u.Shared.Key(network, nick, account)]
+	return h != nil && h.on
+}
 
 // Rename moves a person's sources to their new nick, except the ones in drop:
 // sources that will go on reporting them under the old nick. It's for networks
@@ -71,6 +116,7 @@ func (u *Union) Rename(network, oldNick, newNick string, drop ...string) {
 		if _, ok := h.by[h.last]; ok {
 			there.last = h.last
 		}
+		there.on = there.on || h.on
 		h = there
 	}
 	if len(h.by) == 0 {
@@ -84,14 +130,26 @@ func (u *Union) Rename(network, oldNick, newNick string, drop ...string) {
 }
 
 // moveOn makes the last source one that still has them, preferably in the
-// channel in, and with Follow tells the sink. Caller holds u.mu.
+// channel in, and with Follow tells the sink. If nowhere they are counts, they time
+// out. Caller holds u.mu.
 func (u *Union) moveOn(h *holding, in string) {
 	names := slices.Sorted(maps.Keys(h.by))
+	counting := slices.DeleteFunc(slices.Clone(names), func(s string) bool { return !u.counts(h, s) })
+	if len(counting) == 0 {
+		h.last = names[0]
+		if h.on {
+			h.on = false
+			u.sink.Absent(h.network, h.nick, h.account, Timeout)
+		}
+		return
+	}
+	names = counting
 	h.last = names[0]
 	if i := slices.IndexFunc(names, func(s string) bool { return strings.EqualFold(h.by[s], in) }); i >= 0 {
 		h.last = names[i]
 	}
-	if u.Follow {
+	if was := h.on; u.Follow || !was {
+		h.on = true
 		u.sink.Present(h.network, h.nick, h.account, h.by[h.last])
 	}
 }
@@ -102,20 +160,20 @@ func (u *Union) Release(source string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for k, h := range u.held {
-		if _, ok := h.by[source]; ok && u.letGo(k, source) {
+		if _, ok := h.by[source]; ok && u.letGo(k, source) && h.on {
 			u.sink.Absent(h.network, h.nick, h.account, Timeout)
 		}
 	}
 }
 
-// Where is the channel each person on network is in, as far as the sources know,
-// by SharedNicks.Key.
+// Where is the channel each person present on network is in, as far as the sources
+// know, by SharedNicks.Key.
 func (u *Union) Where(network string) map[string]string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	out := map[string]string{}
 	for k, h := range u.held {
-		if h.network == network {
+		if h.network == network && h.on {
 			out[k] = h.by[h.last]
 		}
 	}
@@ -172,22 +230,36 @@ func (s unionSource) Present(network, nick, account, channel string) {
 	if account != "" {
 		h.account = account
 	}
-	if was, again := h.by[s.name]; again && strings.EqualFold(was, channel) {
-		channel = h.by[h.last]
-	} else {
-		h.by[s.name], h.last = channel, s.name
+	was, again := h.by[s.name]
+	if !again || !strings.EqualFold(was, channel) {
+		h.by[s.name] = channel
+		if h.last == "" || s.u.counts(h, s.name) {
+			h.last = s.name
+		}
 	}
-	s.u.sink.Present(network, nick, account, channel)
+	if !s.u.counts(h, h.last) {
+		s.u.moveOn(h, h.by[h.last])
+		if !h.on && s.u.Met != nil {
+			s.u.Met(network, nick, account, channel)
+		}
+		return
+	}
+	h.on = true
+	s.u.sink.Present(network, nick, account, h.by[h.last])
 }
 
 func (s unionSource) Absent(network, nick, account string, reason AbsentReason) {
 	s.u.mu.Lock()
 	defer s.u.mu.Unlock()
 	k := s.u.Shared.Key(network, nick, account)
+	h := s.u.held[k]
 	oneSource := reason == Timeout || s.u.Follow && reason != Quit
 	if oneSource && !s.u.letGo(k, s.name) {
 		return
 	}
 	delete(s.u.held, k)
+	if h != nil && !h.on {
+		return // the sink has had them leave already
+	}
 	s.u.sink.Absent(network, nick, account, reason)
 }

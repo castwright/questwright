@@ -20,6 +20,7 @@ import (
 // /connect, then a viewer plays from Twitch chat and a raid raises a boss.
 func TestTwitchWorldEndToEnd(t *testing.T) {
 	f := newFakeTwitch(t)
+	f.live = []string{"100"}
 	t.Setenv("QW_KEY", base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")))
 	t.Setenv("QW_ADMIN", "let-me-in")
 	t.Setenv("QW_TWITCH_SECRET", "csecret")

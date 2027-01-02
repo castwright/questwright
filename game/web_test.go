@@ -43,7 +43,7 @@ func TestTabAndChatDontDoubleApply(t *testing.T) {
 // With RequireTab, chat enrolls but only the tab puts a hero online.
 func TestRequireTab(t *testing.T) {
 	m, _, _ := newMgr()
-	m.RequireTab(func(network string) bool { return network == "net" })
+	m.RequireTab(func(network, _ string) bool { return network == "net" })
 	enrollOnline(m, "alice")
 	if _, ok := m.HeroLevel("net|alice"); !ok {
 		t.Fatal("chat should still enroll")

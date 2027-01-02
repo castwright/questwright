@@ -45,6 +45,7 @@ func TestHiccupIsNotABadToken(t *testing.T) {
 	own.Founder = "twitch|id-cat"
 	cat := signIn(t, n, "twitch|id-cat")
 	must(t, n.AddWorld(t.Context(), own))
+	goLive(n.Server, "ann", "ann2", "cat")
 	web := httptest.NewServer(n.Handler())
 	defer web.Close()
 

@@ -76,6 +76,7 @@ func overlayServer(t *testing.T) (*Server, *httptest.Server) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = srv.Close() })
+	goLive(srv, "streamer")
 	web := httptest.NewServer(srv.Handler())
 	t.Cleanup(web.Close)
 	return srv, web

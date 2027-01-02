@@ -174,7 +174,8 @@ curl -H "Authorization: Bearer $QUESTWRIGHT_STREAM_TOKEN" http://localhost:8080/
   "chat": [{"platform": "twitch", "user_id": "1234", "login": "bob_tv"}]}]}
 ```
 
-- **Online heroes only**, highest level first, 300 at most. `class` and `race`
+- **Online heroes only**, highest level first, 300 at most. Off air that's nobody,
+  unless the world is `live: always`. `class` and `race`
   are empty until they pick one.
 - **`id`** is the hero's `key` everywhere else in this API.
 - **`chat`** lists their accounts on the platforms this world has a channel on,

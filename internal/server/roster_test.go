@@ -15,6 +15,7 @@ func TestJoinOncePlayEverywhere(t *testing.T) {
 	hubOf(t, n.tw.fakeAdapter)
 	must(t, n.AddWorld(ctx, slow("ann", tw("ann")...)))
 	must(t, n.AddWorld(ctx, slow("bob", tw("bob")...)))
+	goLive(n.Server, "ann", "bob")
 	hub := n.hub("tw")
 	hero := func(world, nick string) bool {
 		_, ok := n.World(world).Game.HeroLevel("twitch|id-" + nick)

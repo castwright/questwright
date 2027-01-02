@@ -94,7 +94,8 @@ worlds:
     #   - network: twitch
     #     account: "12345678"
 
-# In stream worlds, chatting is presence (and so is an open game tab): anyone
+# In stream worlds, chatting is presence (and so is an open game tab) while the stream's
+# live: anyone
 # who spoke within this window is idling, and they drop out after this long
 # without a word. Twitch's chatters list and IRC channel membership keep people
 # in without talking.

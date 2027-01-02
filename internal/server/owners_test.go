@@ -52,6 +52,7 @@ func TestStreamerTokensStayApart(t *testing.T) {
 	defer n.Close()
 	ann, bob := signIn(t, n, "twitch|id-ann"), signIn(t, n, "twitch|id-bob")
 	must(t, n.AddWorld(t.Context(), slow("shared", theirs("ann"), theirs("bob"))))
+	goLive(n.Server, "ann", "bob")
 	web := httptest.NewServer(n.Handler())
 	defer web.Close()
 	for _, who := range []string{"ann", "bob"} {
@@ -130,6 +131,7 @@ func TestStreamerTokenHidesOtherPlatforms(t *testing.T) {
 	ann := signIn(t, n, "twitch|id-ann")
 	yt := ChannelSpec{Network: "yt", Channel: "UCaaaaaaaaaaaaaaaaaaaaaa", ID: "UCaaaaaaaaaaaaaaaaaaaaaa"}
 	must(t, n.AddWorld(t.Context(), slow("shared", theirs("ann"), yt)))
+	goLive(s, "ann")
 	link(t, n, "twitch|id-fan", "youtube|UCfan")
 	n.hub("tw").Deliver(line("ann", "fan", "!rpg"))
 	token, err := n.NewStreamToken(t.Context(), "shared", ann)
@@ -164,6 +166,7 @@ func TestOwnershipFollowsTheIdentity(t *testing.T) {
 	own := slow("own", theirs("ann3"))
 	own.Founder = "twitch|id-ann3"
 	must(t, n.AddWorld(ctx, own))
+	goLive(n.Server, "ann", "ann2", "ann3")
 	if got := holder(t, n, "twitch|id-ann2"); got != "" {
 		t.Fatalf("holder of an identity nobody signed in with = %q", got)
 	}
@@ -437,6 +440,7 @@ func TestStreamerTokensDontGuessFromTabs(t *testing.T) {
 	ctx := t.Context()
 	ann, bob := signIn(t, n, "twitch|id-ann"), signIn(t, n, "twitch|id-bob")
 	must(t, n.AddWorld(ctx, slow("shared", theirs("ann"), theirs("bob"))))
+	goLive(n.Server, "ann", "bob")
 	web := httptest.NewServer(n.Handler())
 	defer web.Close()
 	annToken, err := n.NewStreamToken(ctx, "shared", ann)
@@ -455,7 +459,6 @@ func TestStreamerTokensDontGuessFromTabs(t *testing.T) {
 	w := n.World("shared")
 	fan := signIn(t, n, "twitch|id-bobfan")
 	n.hub("tw").Deliver(line("bob", "bobfan", "!rpg"))
-	n.hub("tw").Live("ann", true)
 	beat := func() {
 		t.Helper()
 		if r := n.heartbeat.Beat(presence.Beat{World: "shared", Account: fan, Session: "s", Tab: "t"}); !r.Present {
@@ -506,6 +509,7 @@ func TestViewerInTwoChatsIsOnBothOverlays(t *testing.T) {
 	ctx := t.Context()
 	ann, bob := signIn(t, n, "twitch|id-ann"), signIn(t, n, "twitch|id-bob")
 	must(t, n.AddWorld(ctx, slow("shared", theirs("ann"), theirs("bob"))))
+	goLive(n.Server, "ann", "bob")
 	web := httptest.NewServer(n.Handler())
 	defer web.Close()
 	annToken, err := n.NewStreamToken(ctx, "shared", ann)

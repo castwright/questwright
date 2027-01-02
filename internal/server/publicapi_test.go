@@ -53,7 +53,7 @@ func TestPublicAPIListsTheRunningWorlds(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	body := string(b)
 	for _, want := range []string{
-		`{"id":"default","ruleset":"stream","live":false,"online":1,"channels":[{"platform":"twitch","channel":"streamer"},{"platform":"youtube","channel":"UCx"}]}`,
+		`{"id":"default","ruleset":"stream","live":true,"online":1,"channels":[{"platform":"twitch","channel":"streamer"},{"platform":"youtube","channel":"UCx"}]}`,
 		`{"id":"other","ruleset":"stream","live":true,"online":0,"channels":[]}`,
 	} {
 		if !strings.Contains(body, want) {

@@ -10,8 +10,8 @@ and a page to watch it all from.
 What counts as present, and what it costs to talk, is up to the world's **ruleset**:
 
 - **`stream`** is for a streamer's chat. Talk as much as you like, leave when you
-  like. Chatting keeps your hero online, and so does having the
-  [play page](#the-play-page) open while the stream is live.
+  like. While the stream is live, chatting keeps your hero online, and so does having the
+  [play page](#the-play-page) open. Off air, heroes rest.
 - **`classic`** is IRC IdleRPG. Sit in the channel and **stay quiet**. Talking sets
   you back; leaving sets you back more.
 
@@ -540,7 +540,9 @@ http:
 - **`stream`** is for a streamer's chat. Chatting is free, and chatting is how
   you count as present: anyone who spoke within `chat_activity_window` idles,
   and drops out after that long without a word — unless they're still on
-  Twitch's chatters list or in the IRC channel, which count too. Subs, gifts, raids and cheers
+  Twitch's chatters list or in the IRC channel, which count too. It only counts while
+  the streamer whose chat it is is **live**, on that channel or another of theirs. Off
+  air, `!rpg` still answers and nobody levels. Subs, gifts, raids and cheers
   shake up the world (loot drops, world bosses, godsends). A signed-in viewer
   with the game tab open idles too, for as long as the stream is live — see
   [the heartbeat](live-api.md#the-heartbeat).
@@ -567,7 +569,7 @@ http:
     the page.
 - **Live** follows the bound Twitch, YouTube and Kick channels: any one of them
   on air counts. A world with none of those is always live. `live: always` on a
-  world counts open tabs even off air.
+  world counts chat and open tabs even off air.
 - **Strict presence** (`presence: {strict: true}` on a stream world with a
   Twitch channel) makes Twitch viewers prove it twice: an open tab *and* a spot
   on the chatters list. Typing in Twitch chat alone doesn't put them online.
@@ -789,7 +791,7 @@ What each grant does:
   endpoint is needed) and answers through Twitch's chat API.
 - **The streamer's channel grant** lets the bot into their chat
   (`channel:bot`), reads subs, resubs, gift subs, cheers, raids and follows,
-  and reads the chatters list. Lurkers who never type count as present.
+  and reads the chatters list. Lurkers who never type count as present while the stream's live.
 - **The Chat Bot badge** shows next to the bot's name in any channel with a grant,
   or where the bot is a moderator. Nothing to set up. It never shows when the bot
   and the streamer are the same account. In a shared chat, those lines stay in the

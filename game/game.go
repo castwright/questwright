@@ -131,9 +131,9 @@ type Manager struct {
 
 	pub pubHook // structured events for the live API
 
-	shared   presence.SharedNicks      // networks where a nick isn't enough to tell people apart
-	needsTab func(network string) bool // networks where chat alone doesn't put a hero online
-	plays    func(key string) bool     // whether someone with no hero here already plays; see SetPlays
+	shared   presence.SharedNicks               // networks where a nick isn't enough to tell people apart
+	needsTab func(network, channel string) bool // chats that don't put a hero online by themselves
+	plays    func(key string) bool              // whether someone with no hero here already plays; see SetPlays
 
 	streams func(network, channel string) string // whose stream a channel is, nil when they're all one
 	stays   map[stay]time.Time                   // since when, zero once it's been counted; see wanderTick
@@ -435,12 +435,20 @@ func (m *Manager) command(msg chat.Message, fields []string) {
 		m.enroll(ctx, pkey)
 		m.markArrived(ctx, pkey) // the welcome says it
 		m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
-		m.out.Say(msg.Network, msg.Channel, m.rules.Welcome(msg.Nick)+m.follow())
+		welcome := m.rules.Welcome(msg.Nick)
+		if !m.IsOnline(pkey) {
+			welcome += " it's resting until you're watching a live stream."
+		}
+		m.out.Say(msg.Network, msg.Channel, welcome+m.follow())
 		return
 	}
 	m.setOnline(msg.Network, msg.Nick, msg.Account, msg.Channel, pkey)
+	note := m.rules.StatusNote()
+	if !m.IsOnline(pkey) { // chat doesn't count here, or not now: see RequireTab
+		note = "resting until you're watching a live stream."
+	}
 	m.out.Say(msg.Network, msg.Channel, fmt.Sprintf("%s — level %d, %s to the next. (%s)",
-		m.charLine(ctx, msg.Nick, pkey, sheet), sheet["level"], dur(sheet["ttl"]), m.rules.StatusNote()))
+		m.charLine(ctx, msg.Nick, pkey, sheet), sheet["level"], dur(sheet["ttl"]), note))
 }
 
 // charDesc builds a character's title, e.g. "evil dwarf fighter" — alignment, then
@@ -1773,7 +1781,7 @@ func (m *Manager) setOnline(network, nick, account, channel, key string) {
 	// Not on a rename: an IRC hero keyed by nick stays under the old one.
 	m.sawNick(network, nick, key)
 	m.nameHero(network, nick, account, key)
-	if m.needsTab != nil && m.needsTab(network) {
+	if m.needsTab != nil && m.needsTab(network, channel) {
 		return
 	}
 	m.mu.Lock()
