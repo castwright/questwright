@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math/rand"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,10 +16,19 @@ import (
 	"github.com/castwright/questwright/store"
 )
 
-type recorder struct{ lines []string }
+// recorder keeps what the game says. A big tick says things from several heroes
+// at once (#443), so saying locks; reading after Tick returns needn't.
+type recorder struct {
+	mu    sync.Mutex
+	lines []string
+}
 
-func (r *recorder) Say(_, _, text string)    { r.lines = append(r.lines, text) }
-func (r *recorder) Action(_, _, text string) { r.lines = append(r.lines, text) }
+func (r *recorder) Say(_, _, text string) {
+	r.mu.Lock()
+	r.lines = append(r.lines, text)
+	r.mu.Unlock()
+}
+func (r *recorder) Action(_, _, text string) { r.Say("", "", text) }
 func (r *recorder) has(sub string) bool {
 	for _, l := range r.lines {
 		if strings.Contains(l, sub) {
