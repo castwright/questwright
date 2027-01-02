@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.78.1](https://github.com/castwright/questwright/compare/v0.78.0...v0.78.1) (2027-01-02)
+
+
+### Performance
+
+* **game:** tick a big roster several heroes at a time ([4a966a5](https://github.com/castwright/questwright/commit/4a966a5f57f269805377f8a4124175747dd94119))
+* **game:** tick a big roster several heroes at a time ([#443](https://github.com/castwright/questwright/issues/443)) ([1c4140e](https://github.com/castwright/questwright/commit/1c4140e58f952322a03024f6020e01c5bfd4734f))
+
 ## [0.78.0](https://github.com/castwright/questwright/compare/v0.77.0...v0.78.0) (2027-01-02)
 
 
