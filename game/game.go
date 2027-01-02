@@ -121,6 +121,10 @@ type Manager struct {
 	arrivals     []string             // heroes who came online and chat hasn't heard about
 	arrivalsTold map[string]time.Time // channel -> its last arrival line; only Tick touches it
 
+	// tickWorkers overrides how many heroes a big tick works on at once (0 is
+	// the default, tickWorkers; 1 is one at a time).
+	tickWorkers int
+
 	rmu sync.Mutex
 	rng *rand.Rand
 
@@ -1342,25 +1346,64 @@ func (m *Manager) Tick() {
 	m.wanderTick(context.Background())
 	roster := m.snapshot()
 	fellows := fellowshipPct(len(roster)) // idling together speeds everyone up
-	for _, p := range roster {
+	m.eachHero(roster, func(p player) {
 		ctx := context.Background()
 		if m.tickBody(ctx, p) {
-			continue // downed and recovering — no progress this tick
+			return // downed and recovering — no progress this tick
 		}
 		pstep := m.speedUp(step, fellows, m.guildPct(p.key, roster)+m.guildSwiftness(p.key)) // guildmates + vault perks
 		lvl, ok := m.advance(ctx, p.key, pstep)
 		if !ok {
-			continue
+			return
 		}
 		m.drama(p.network, p.channel, "✨ %s has attained level %d! the idle is strong with this one.", p, lvl)
 		m.publish(Event{Kind: EventLevel, Hero: p.key, Level: lvl})
 		m.findItem(ctx, p, lvl)
 		m.battle(ctx, p, lvl)
-	}
+	})
 	for _, p := range roster { // every online sheet moved this tick
 		m.publish(Event{Kind: EventHero, Hero: p.key})
 	}
 	m.publish(Event{Kind: EventMoves})
+}
+
+// A hero's tick is several store calls, one after another: about 8, or 4 ms a hero
+// over Redis (#443). One hero after another, a world of 2,400 took 10 s a tick. So
+// a big roster is ticked tickWorkers heroes at a time. Nothing new can race: chat
+// commands already change sheets while a tick runs, which is what the Manager's
+// locks are for. A small roster stays in order, so a seeded game plays the same.
+const (
+	tickWorkers      = 16
+	tickParallelFrom = 32 // heroes online before a tick works on several at once
+)
+
+// eachHero runs one hero's tick for everyone on the roster, and returns when all
+// of them are done.
+func (m *Manager) eachHero(roster []player, tick func(player)) {
+	workers := m.tickWorkers
+	if workers == 0 {
+		workers = tickWorkers
+	}
+	if workers < 2 || len(roster) < tickParallelFrom {
+		for _, p := range roster {
+			tick(p)
+		}
+		return
+	}
+	heroes := make(chan player)
+	var wg sync.WaitGroup
+	for range min(workers, len(roster)) {
+		wg.Go(func() {
+			for p := range heroes {
+				tick(p)
+			}
+		})
+	}
+	for _, p := range roster {
+		heroes <- p
+	}
+	close(heroes)
+	wg.Wait()
 }
 
 // tickBody is a tick for everything about a hero but their level: where they are, what
