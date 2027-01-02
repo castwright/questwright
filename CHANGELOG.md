@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.77.0](https://github.com/castwright/questwright/compare/v0.76.0...v0.77.0) (2027-01-02)
+
+
+### Features
+
+* **server:** let the shared world be one from the config ([eeea039](https://github.com/castwright/questwright/commit/eeea03920067a09ec156ba536488473c91b76e60))
+* **studio:** streamers can join the operator's own world ([ec20997](https://github.com/castwright/questwright/commit/ec20997956b962a880bf93db4d689e8011228a61))
+
 ## [0.76.0](https://github.com/castwright/questwright/compare/v0.75.0...v0.76.0) (2027-01-01)
 
 
