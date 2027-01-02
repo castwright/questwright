@@ -3,35 +3,37 @@ package game
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/castwright/questwright/store"
 )
 
-// calls counts what a Manager asks its store. Every one is a trip to Redis.
+// calls counts what a Manager asks its store. Every one is a trip to Redis. A big
+// tick asks for several heroes at once (#443), so it counts atomically.
 type calls struct {
 	store.Store
-	n int
+	n atomic.Int64
 }
 
 func (c *calls) HGetAll(ctx context.Context, key string) (map[string]int64, error) {
-	c.n++
+	c.n.Add(1)
 	return c.Store.HGetAll(ctx, key)
 }
 
 func (c *calls) HSet(ctx context.Context, key, field string, v int64) error {
-	c.n++
+	c.n.Add(1)
 	return c.Store.HSet(ctx, key, field, v)
 }
 
 func (c *calls) HIncr(ctx context.Context, key, field string, d int64) (int64, error) {
-	c.n++
+	c.n.Add(1)
 	return c.Store.HIncr(ctx, key, field, d)
 }
 
 func (c *calls) GetStr(ctx context.Context, key string) (string, error) {
-	c.n++
+	c.n.Add(1)
 	return c.Store.GetStr(ctx, key)
 }
 
@@ -47,11 +49,11 @@ func TestATickAsksTheStoreLittlePerHero(t *testing.T) {
 		enrollOnline(m, fmt.Sprintf("h%d", i))
 	}
 	m.Tick() // onto the map
-	c.n = 0
+	c.n.Store(0)
 	for range ticks {
 		m.Tick()
 	}
-	if per := float64(c.n) / heroes / ticks; per > 13 { // about 10 when this was written, and 21 before that
+	if per := float64(c.n.Load()) / heroes / ticks; per > 13 { // about 10 when this was written, and 21 before that
 		t.Errorf("%.1f calls per hero per tick", per)
 	}
 }
