@@ -27,7 +27,7 @@ func (s *Server) liveNow() []front.Stream {
 	var out []front.Stream
 	for _, w := range t.worlds {
 		for _, b := range t.bound[w] {
-			if !b.onAir.Load() || !platformsWithStreams[b.platform] || !b.listed.Load() && (!w.fixed || !public[w.ID]) {
+			if !b.onAir.Load() || !platformsWithStreams[b.platform] || !b.listed.Load() && (!b.fixed || !public[w.ID]) {
 				continue
 			}
 			out = append(out, front.Stream{Channel: front.Channel{Platform: b.platform, Channel: b.channel, Title: b.title}, World: w.ID, Shared: w.ID == s.cfg.Network.SharedWorld, PageOnly: b.pageOnly.Load()})
@@ -38,17 +38,21 @@ func (s *Server) liveNow() []front.Stream {
 
 // frontWorlds is the worlds the front page may name: all of them if the public
 // API already does, else the config's own if there's just the one. Any others
-// are for whoever runs them to tell people about.
+// are for whoever runs them to tell people about. Streamers who've joined the
+// config's world aren't named: the ones who want to be are in liveNow.
 func (s *Server) frontWorlds() []front.World {
 	var out []front.World
-	for _, w := range s.topo.Load().worlds {
+	t := s.topo.Load()
+	for _, w := range t.worlds {
 		if !s.cfg.HTTP.PublicAPI && !w.fixed {
 			continue
 		}
 		info := w.streamInfo()
 		fw := front.World{ID: w.ID, Classic: info.Ruleset == "classic", Live: info.Live && w.watch != nil && w.watch.waits()}
-		for _, c := range info.Channels {
-			fw.Channels = append(fw.Channels, front.Channel{Platform: c.Platform, Channel: c.Channel})
+		for _, b := range t.bound[w] {
+			if w.watch != nil && platformsWithStreams[b.platform] && (b.fixed || s.cfg.HTTP.PublicAPI) {
+				fw.Channels = append(fw.Channels, front.Channel{Platform: b.platform, Channel: b.channel})
+			}
 		}
 		out = append(out, fw)
 	}

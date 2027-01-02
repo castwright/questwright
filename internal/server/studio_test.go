@@ -1373,7 +1373,7 @@ func TestNetworkConfig(t *testing.T) {
 		"network: {enrollment: maybe}":                                                                   "off, invite or open",
 		"network: {enrollment: open}":                                                                    "shared_world",
 		"network: {enrollment: open, shared_world: No Spaces}":                                           "shared_world",
-		"network: {enrollment: open, shared_world: default}":                                             "under worlds:",
+		"network: {enrollment: open, shared_world: default}":                                             "ruleset: stream",
 		"network: {enrollment: open, shared_world: x, max_worlds: -1}":                                   "max_worlds",
 		`network: {enrollment: open, shared_world: x, contact: {url: "https://a.example"}}`:              "no name",
 		`network: {enrollment: open, shared_world: x, contact: {name: Ann, url: "javascript:alert(1)"}}`: "contact url",

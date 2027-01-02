@@ -103,7 +103,7 @@ func (s *Server) ensureShared(ctx context.Context, id string) error {
 		}
 		switch {
 		case w.FromConfig:
-			return errors.New("it's under worlds:, and nobody can join one of those while the server runs. Pick another ID")
+			return s.shareConfigWorld(ctx, id)
 		case w.Founder != "" || w.Owner != "":
 			return errors.New("a streamer already has a world of their own by that name. Pick another ID")
 		case w.Ruleset != "stream":
@@ -115,6 +115,27 @@ func (s *Server) ensureShared(ctx context.Context, id string) error {
 		return errors.New("it's in the store but couldn't be started: the log says why") // don't write over who's in it
 	}
 	return s.AddWorld(ctx, WorldSpec{ID: id, Ruleset: "stream"})
+}
+
+// shareConfigWorld makes sure there's somewhere to keep who joins a world from the
+// config. The config's own channels and settings aren't in there.
+func (s *Server) shareConfigWorld(ctx context.Context, id string) error {
+	return s.inTurn(ctx, func() error {
+		i := slices.IndexFunc(s.stored, func(o WorldSpec) bool { return o.ID == id })
+		switch {
+		case i < 0 && s.founders[id] != "", i >= 0 && !s.stored[i].joinable():
+			return errors.New("a streamer already has a world of their own by that name. Pick another ID")
+		case i >= 0:
+			return nil
+		}
+		return s.saveWorlds(ctx, append(forget(s.stored, nil), WorldSpec{ID: id, Ruleset: "stream"}))
+	})
+}
+
+// joinable is whether a stored world is nobody's in particular, so what's in it can
+// play in the config's world by that name.
+func (spec WorldSpec) joinable() bool {
+	return spec.Founder == "" && spec.Owner == "" && spec.Ruleset == "stream"
 }
 
 // studioNet is the server as the studio sees it.
@@ -138,7 +159,7 @@ func spec(c studio.Channel) ChannelSpec {
 func (n studioNet) Worlds() []studio.World {
 	var out []studio.World
 	for _, w := range n.Server.Worlds() {
-		sw := studio.World{ID: w.ID, Founder: w.Founder, FromConfig: w.FromConfig, AlwaysLive: w.AlwaysLive, Strict: w.Strict}
+		sw := studio.World{ID: w.ID, Founder: w.Founder, FromConfig: w.FromConfig && !w.Open, AlwaysLive: w.AlwaysLive, Strict: w.Strict}
 		for _, c := range w.Channels {
 			sw.Channels = append(sw.Channels, n.channel(c))
 		}

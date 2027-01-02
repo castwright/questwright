@@ -47,6 +47,7 @@ type binding struct {
 	platform         string // the adapter's type
 	id, title        string // the platform's own ID for it, and what people call it; "" when nobody proved it
 	w                *World
+	fixed            bool // it's in the config, so it stays
 	calls            inflight
 	onAir            atomic.Bool // as the adapter last said
 	listed           atomic.Bool // see ChannelSpec
@@ -74,8 +75,11 @@ func (b *binding) ident() string {
 }
 
 // stream names whose stream this is: the same for all of one owner's channels,
-// and the channel's own when it has no owner.
+// and the channel's own when it has no owner. The config's are the operator's.
 func (b *binding) stream() string {
+	if b.fixed {
+		return "config"
+	}
 	if o := b.ownedBy(); o != "" {
 		return "owner:" + o
 	}
@@ -83,7 +87,7 @@ func (b *binding) stream() string {
 }
 
 func (b *binding) info() ChannelInfo {
-	return ChannelInfo{World: b.w.ID, Network: b.network, Channel: b.channel, ID: b.id, Title: b.title, Owner: b.ownedBy(), FromConfig: b.w.fixed, Listed: b.listed.Load(), PageOnly: b.pageOnly.Load()}
+	return ChannelInfo{World: b.w.ID, Network: b.network, Channel: b.channel, ID: b.id, Title: b.title, Owner: b.ownedBy(), FromConfig: b.fixed, Listed: b.listed.Load(), PageOnly: b.pageOnly.Load()}
 }
 
 func newTopology(worlds []*World, bound map[*World][]*binding) *topology {

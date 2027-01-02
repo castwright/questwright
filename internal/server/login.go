@@ -83,9 +83,6 @@ func (s *Server) runs(ctx context.Context, acct, ident string) login.Runs {
 		if _, ok := s.HasStreamToken(ctx, w.ID, acct); ok {
 			out.Tokens = append(out.Tokens, w.ID)
 		}
-		if w.FromConfig {
-			continue
-		}
 		if w.Founder == ident {
 			out.Worlds = append(out.Worlds, w.ID)
 		}

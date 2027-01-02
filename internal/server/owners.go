@@ -281,7 +281,7 @@ func (s *Server) dropTokens(ctx context.Context, hashes []string) error {
 		}
 		t := s.topo.Load()
 		for _, spec := range next {
-			if w := t.byID[spec.ID]; w != nil && !w.fixed {
+			if w := t.byID[spec.ID]; w != nil && w.open {
 				w.setTokens(spec.Tokens)
 			}
 		}
@@ -318,6 +318,13 @@ func (s *Server) changeTokens(ctx context.Context, world string, change func([]S
 // and nothing about anyone else. It's an error if there's no telling right now
 // whose token it is.
 func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Streamer, bool, error) {
+	if w.streamToken != "" {
+		got, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(w.streamToken))
+		if subtle.ConstantTimeCompare(got[:], want[:]) == 1 { // the operator's own, from the config
+			mine := slices.DeleteFunc(slices.Clone(w.channels()), func(c worldChannel) bool { return !c.b.fixed })
+			return s.streamerOn(ctx, w, "", mine), true, nil
+		}
+	}
 	hash, acct := hashToken(token), ""
 	for _, t := range w.streamTokens() {
 		if subtle.ConstantTimeCompare([]byte(t.Hash), []byte(hash)) == 1 {
@@ -354,6 +361,11 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 	if len(mine) == 0 {
 		return live.Streamer{}, false, nil
 	}
+	return s.streamerOn(ctx, w, acct, mine), true, nil
+}
+
+// streamerOn is the streamer whose channels in w are mine.
+func (s *Server) streamerOn(ctx context.Context, w *World, key string, mine []worldChannel) live.Streamer {
 	among := func(network, channel string) bool {
 		key := bindingKey(network, channel)
 		return slices.ContainsFunc(mine, func(c worldChannel) bool { return c.key == key })
@@ -365,10 +377,10 @@ func (s *Server) streamer(ctx context.Context, w *World, token string) (live.Str
 		}, func(hero string) bool { return w.inChatOn(ctx, hero, mine) })
 	}
 	return live.Streamer{
-		Key: acct, Online: viewers,
+		Key: key, Online: viewers,
 		Chatters: func(ctx context.Context, key string) []live.Chatter { return w.chattersOn(ctx, key, mine) },
 		Tip:      func(cents int64) bool { return w.tipAmong(mine, viewers(), cents) },
 
 		GoingLive: func() int { return s.goingLive(mine) },
-	}, true, nil
+	}
 }

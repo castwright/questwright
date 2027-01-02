@@ -141,5 +141,5 @@ http:
 # network:
 #   enrollment: invite      # off (default), invite (codes from /studio/invites) or open
 #   shared_world: everyone  # where they play unless they want their own world. The
-#                           # server makes it, so don't list it under worlds
+#                           # server makes it, or name a stream world of yours from worlds
 #   max_worlds: 20          # how many worlds of their own, all told; 0 is none

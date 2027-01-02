@@ -52,7 +52,8 @@ type World struct {
 	streamToken string            // for stream overlays and tips; empty turns them off
 	netPlatform map[string]string // network → adapter type
 
-	fixed    bool   // the config's: it never changes while we run
+	fixed    bool   // the config's: its settings never change while we run
+	open     bool   // streamers' channels can come and go: every world but the config's, and its shared one
 	owner    string // whoever added it, if it isn't
 	founder  string // the platform identity whose holder runs it, if anyone's; see owners.go
 	tokens   atomic.Pointer[[]StreamToken]
@@ -184,7 +185,11 @@ func newServer(cfg *Config, types adapter.Types, log *slog.Logger, base store.St
 		for i, b := range wc.Channels {
 			cs[i] = ChannelSpec{Network: b.Network, Channel: b.Channel, PageOnly: b.PageOnly}
 		}
-		t = t.with(w, s.bind(w, cs))
+		bs := s.bind(w, cs)
+		for _, b := range bs {
+			b.fixed = true
+		}
+		t = t.with(w, bs)
 	}
 	t, err := s.loadWorlds(context.Background(), t)
 	if err != nil {
@@ -211,13 +216,14 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 	if err != nil {
 		return nil, fmt.Errorf("world %s: %w", wc.ID, err)
 	}
-	w := &World{ID: wc.ID, Store: store.Scoped(s.base, wc.ID), netPlatform: s.platforms, fixed: fixed}
+	open := !fixed || wc.ID == s.cfg.Network.SharedWorld
+	w := &World{ID: wc.ID, Store: store.Scoped(s.base, wc.ID), netPlatform: s.platforms, fixed: fixed, open: open}
 	w.channels = func() []worldChannel { return s.topo.Load().played[w] }
 	// Accounts are global (the unscoped store); each world gets its own
 	// account front end only so replies go out through that world's sender.
 	w.accounts = s.newAccounts()
 	var out Sender = s.out
-	if !fixed {
+	if open {
 		out = boundSender{s: s, w: w}
 	}
 	log := s.log.With("world", wc.ID)
@@ -238,21 +244,21 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		g.SetGuide(strings.TrimRight(s.cfg.HTTP.PublicURL, "/") + "/w/" + wc.ID + "/#help")
 	}
 	streaming := rules.Name() == "stream"
-	if streaming || !fixed {
+	if streaming || open {
 		w.present = presence.NewUnion(g)
-		w.present.Shared, w.present.Follow = shared, !fixed
+		w.present.Shared, w.present.Follow = shared, open
 	}
 	if streaming { // in classic, talking costs you: that you have to ask for
 		g.SetPlays(func(key string) bool { return s.roster.playsOutside(w, key, s.topo.Load) })
 		w.activity = presence.NewActivity(s.cfg.Presence.ChatActivityWindow.D(), time.Now)
-		w.activity.Shared, w.activity.Follow = shared, !fixed
+		w.activity.Shared, w.activity.Follow = shared, open
 		w.watch = newWatch(wc, s.platforms)
-		w.watch.channels, w.watch.shared = w.channels, !fixed
+		w.watch.channels, w.watch.shared = w.channels, open
 		if w.watch.strict.Load() || !fixed { // the others can turn strict on later
 			g.RequireTab(w.watch.needsChatters)
 		}
 	}
-	if !fixed {
+	if open {
 		g.SetStreams(func(network, channel string) string {
 			if b := s.topo.Load().bindings[bindingKey(network, channel)]; b != nil && b.w == w {
 				return b.stream()
@@ -270,8 +276,9 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		GoingLive: func() int { return s.goingLive(w.channels()) },
 		NoAdmins:  len(wc.Admins) == 0,
 	}
-	if !fixed {
+	if open {
 		lc.Streamer = func(ctx context.Context, token string) (live.Streamer, bool, error) { return s.streamer(ctx, w, token) }
+		lc.StreamToken = "" // streamer knows the config's one too, and who it's for
 	}
 	if w.watch != nil {
 		lc.Enlist = w.enlist

@@ -42,7 +42,7 @@ func (w *World) setupOverlay(wc WorldConfig, taken map[string]string) error {
 // sawLogin remembers the login a Twitch user chats under. It comes from chat
 // and nowhere else: the name a viewer signs in with on the web isn't one.
 func (w *World) sawLogin(msg chat.Message) {
-	if w.streamToken == "" && w.fixed || msg.Account == "" || msg.Nick == "" || w.netPlatform[msg.Network] != "twitch" {
+	if w.streamToken == "" && !w.open || msg.Account == "" || msg.Nick == "" || w.netPlatform[msg.Network] != "twitch" {
 		return
 	}
 	ctx, login := context.Background(), strings.ToLower(msg.Nick)

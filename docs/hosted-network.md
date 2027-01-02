@@ -37,10 +37,36 @@ network:
    haven't. The bot is the one doing the talking in everyone's chat.
 4. Restart. The server makes the shared world itself, with the `stream` ruleset.
 
-**Don't put the shared world under `worlds:`.** Channels can't join a world from the
-config while the server's running, so it refuses to start if you do. Pick an ID you
-like, too — it's in every link to the world, and naming another one later starts an
-empty world beside it.
+Pick an ID you like — it's in every link to the world, and naming another one later
+starts an empty world beside it.
+
+### Sharing your own world
+
+Stream yourself? Name your own world from `worlds:` as the `shared_world`, and
+everyone who joins plays in it with you. One hero, on your stream and on theirs.
+
+```yaml
+worlds:
+  - id: live
+    ruleset: stream        # it has to be a stream world
+    channels:
+      - {network: twitch, channel: you}
+
+network:
+  enrollment: open
+  shared_world: live
+```
+
+- **Your heroes and links stay as they are.** It's the same world, with company.
+- **The config still runs it.** Nobody can change its settings or take your channels out
+  while the server's up.
+- **Your channels count as one stream: yours.** Subs, raids and cheers on them help your
+  viewers, and nobody else's chat hears about them.
+- **Its `stream_token_env` only reaches your own viewers**, the same as
+  [a streamer's token](#your-overlay-token).
+- **Changed your mind?** Point `shared_world` somewhere else and the streamers who joined
+  stop playing until you point it back or they join again. Nobody's moved for them, so
+  tell them first.
 
 The [front page](self-hosting.md#the-front-page) gets an **Add it to your channel**
 button that goes to `/studio`, so that's the address to give people.
@@ -240,7 +266,7 @@ A world of your own has two:
 - **Strict** — Twitch viewers need the game open *and* a spot in your chat. Chat
   alone doesn't count.
 
-They take effect as soon as you save. The shared world has neither, since it isn't
+They take effect as soon as you save. The shared world has neither here, since it isn't
 any one streamer's.
 
 ### Your overlay token

@@ -70,7 +70,7 @@ func (c Channel) ident() string {
 type World struct {
 	ID                 string
 	Founder            string // the platform identity it was made for; "" if it's nobody's
-	FromConfig         bool
+	FromConfig         bool   // and streamers can't join it
 	AlwaysLive, Strict bool
 	Channels           []Channel
 }

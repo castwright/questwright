@@ -74,7 +74,8 @@ type WorldInfo struct {
 	Ruleset    string
 	Owner      string // empty for the config's worlds
 	Founder    string // see WorldSpec
-	FromConfig bool   // set in the config file, so it can't be changed here
+	FromConfig bool   // set in the config file, so its settings can't be changed here
+	Open       bool   // streamers' channels can come and go
 	AlwaysLive bool
 	Strict     bool
 	Channels   []ChannelInfo // in the order they were bound
@@ -170,6 +171,9 @@ func (s *Server) RemoveWorld(ctx context.Context, id string) error {
 	err := s.inTurn(ctx, func() error {
 		t := s.topo.Load()
 		w := t.byID[id]
+		if w != nil && w.fixed && w.open { // what's stored is who has joined it
+			return fmt.Errorf("world %s: %w", id, ErrConfigWorld)
+		}
 		next := slices.DeleteFunc(slices.Clone(s.stored), func(o WorldSpec) bool { return o.ID == id })
 		if len(next) == len(s.stored) {
 			if w != nil {
@@ -254,7 +258,7 @@ func (s *Server) MoveChannel(ctx context.Context, world string, c ChannelSpec, w
 			if b == nil || slices.Contains(left, b) {
 				continue
 			}
-			if b.w.fixed {
+			if b.fixed {
 				return fmt.Errorf("%s %s: %w", o.Network, o.Channel, ErrConfigWorld)
 			}
 			left = append(left, b)
@@ -304,6 +308,9 @@ func (s *Server) SetWorldRules(ctx context.Context, id string, alwaysLive, stric
 		w, err := s.topo.Load().changeable(id)
 		if err != nil {
 			return err
+		}
+		if w.fixed {
+			return fmt.Errorf("world %s: %w", id, ErrConfigWorld)
 		}
 		next := forget(s.stored, nil)
 		i := slices.IndexFunc(next, func(o WorldSpec) bool { return o.ID == id })
@@ -358,7 +365,7 @@ func (s *Server) setChannel(ctx context.Context, network, channel string, stored
 	c := ChannelSpec{Network: network, Channel: channel}
 	return s.inTurn(ctx, func() error {
 		b := s.topo.Load().bindings[bindingKey(network, channel)]
-		if b == nil || b.w.fixed {
+		if b == nil || b.fixed {
 			return fmt.Errorf("%s %s: %w", network, channel, ErrConfigWorld)
 		}
 		next := forget(s.stored, nil)
@@ -385,6 +392,9 @@ func (s *Server) Unbind(ctx context.Context, world, network, channel string) err
 	err := s.inTurn(ctx, func() error {
 		t := s.topo.Load()
 		w := t.byID[world]
+		if b := t.bindings[bindingKey(network, channel)]; b != nil && b.fixed && b.w == w {
+			return fmt.Errorf("%s %s: %w", network, channel, ErrConfigWorld)
+		}
 		i := slices.IndexFunc(s.stored, func(o WorldSpec) bool { return o.ID == world })
 		if i < 0 {
 			_, err := t.changeable(world)
@@ -418,7 +428,7 @@ func (s *Server) Worlds() []WorldInfo {
 	t := s.topo.Load()
 	out := make([]WorldInfo, 0, len(t.worlds))
 	for _, w := range t.worlds {
-		wi := WorldInfo{ID: w.ID, Ruleset: w.Game.Ruleset().Name(), Owner: w.owner, Founder: w.founder, FromConfig: w.fixed}
+		wi := WorldInfo{ID: w.ID, Ruleset: w.Game.Ruleset().Name(), Owner: w.owner, Founder: w.founder, FromConfig: w.fixed, Open: w.open}
 		if w.watch != nil {
 			wi.AlwaysLive, wi.Strict = w.watch.always.Load(), w.watch.strict.Load()
 		}
@@ -489,13 +499,13 @@ func (s *Server) inTurn(ctx context.Context, change func() error) error {
 	return change()
 }
 
-// changeable is the running world with id, if it isn't the config's.
+// changeable is the running world with id, if channels can come and go in it.
 func (t *topology) changeable(id string) (*World, error) {
 	w := t.byID[id]
 	switch {
 	case w == nil:
 		return nil, fmt.Errorf("world %s: %w", id, ErrNoWorld)
-	case w.fixed:
+	case !w.open:
 		return nil, fmt.Errorf("world %s: %w", id, ErrConfigWorld)
 	}
 	return w, nil
@@ -672,7 +682,8 @@ func (s *Server) bind(w *World, cs []ChannelSpec) []*binding {
 
 // loadWorlds reads the stored worlds at start and adds them to t. The config
 // always wins: a stored world or channel it now claims is skipped, and kept in
-// the store for when it doesn't. A list we can't read is an error, though:
+// the store for when it doesn't. If it's the world streamers share, whoever's in
+// the stored one plays in the config's. A list we can't read is an error, though:
 // running without it would look like a network nobody had joined.
 func (s *Server) loadWorlds(ctx context.Context, t *topology) (*topology, error) {
 	if err := s.rememberConfigured(ctx, t); err != nil {
@@ -695,7 +706,8 @@ func (s *Server) loadWorlds(ctx context.Context, t *topology) (*topology, error)
 	s.stored, s.past, s.founders = saved.Worlds, saved.Past, saved.Founders
 	for _, spec := range saved.Worlds {
 		log := s.log.With("world", spec.ID)
-		if w := t.byID[spec.ID]; w != nil {
+		w := t.byID[spec.ID]
+		if w != nil && (!w.fixed || !w.open || !spec.joinable()) {
 			log.Warn("stored world skipped: another world has its id", "from_config", w.fixed)
 			continue
 		}
@@ -711,14 +723,15 @@ func (s *Server) loadWorlds(ctx context.Context, t *topology) (*topology, error)
 			}
 			return err != nil
 		})
-		w, err := s.newWorld(spec.config(), false, nil)
-		if err != nil {
-			return nil, err
+		if w == nil {
+			if w, err = s.newWorld(spec.config(), false, nil); err != nil {
+				return nil, err
+			}
+			w.owner, w.founder = spec.Owner, spec.Founder
+			s.watchTabs(w)
 		}
-		w.owner, w.founder = spec.Owner, spec.Founder
 		w.setTokens(spec.Tokens)
-		s.watchTabs(w)
-		t = t.with(w, s.bind(w, spec.Channels))
+		t = t.with(w, append(slices.Clone(t.bound[w]), s.bind(w, spec.Channels)...))
 	}
 	return t, nil
 }
