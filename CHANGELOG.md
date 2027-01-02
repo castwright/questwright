@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.78.0](https://github.com/castwright/questwright/compare/v0.77.0...v0.78.0) (2027-01-02)
+
+
+### Features
+
+* **game:** heroes level while you watch someone who's live ([1b0350b](https://github.com/castwright/questwright/commit/1b0350bfe03c91d660f64f1bff8fddd0fe36061b))
+* **server:** count chat as watching only while its streamer is live ([7e9d4ef](https://github.com/castwright/questwright/commit/7e9d4ef7e78c1d6f8b2368d904ebdc285d41a33d))
+
 ## [0.77.0](https://github.com/castwright/questwright/compare/v0.76.0...v0.77.0) (2027-01-02)
 
 
