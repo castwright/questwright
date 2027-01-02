@@ -230,6 +230,10 @@ connected in the same world. Otherwise, make a [stream token](#your-overlay-toke
 Castwright.
 Another streamer going live doesn't count.
 
+**Heroes level while their player's watching someone who's live.** Being in your chat
+counts while you are, and not when you're off air. In the shared world they can go and
+watch somebody else, and it's the same hero.
+
 In the shared world, your subs, raids and cheers help your viewers, and nobody else's
 chat hears about them. A viewer who's in two chats counts for the one they were last
 seen in.
@@ -261,7 +265,8 @@ chat to type in.
 
 A world of your own has two:
 
-- **Always live** — viewers with the game open gain levels when you're off air too.
+- **Always live** — viewers in your chat or with the game open gain levels when you're
+  off air too.
   Normally that only counts while you're streaming.
 - **Strict** — Twitch viewers need the game open *and* a spot in your chat. Chat
   alone doesn't count.

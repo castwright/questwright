@@ -34,8 +34,8 @@ on screen.
 
 ## What a viewer sees
 
-- **In chat**, `!rpg` makes a hero. After that, chatting keeps them online, and the
-  bot calls out the fights, loot and level-ups.
+- **In chat**, `!rpg` makes a hero. After that, they level up whenever their player's in
+  the chat of someone who's live, and the bot calls out the fights, loot and level-ups.
 - **On the play page**, their hero walks through whatever terrain they're in, with
   their sheet, the feed, a map and the leaderboards underneath. Signed in with the
   page open, they level up while the stream is live without typing a word. They can

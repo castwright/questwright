@@ -104,6 +104,13 @@ func line(channel, nick, text string) chat.Message {
 	return chat.Message{Channel: channel, Nick: nick, Account: "id-" + nick, Text: text}
 }
 
+// goLive puts Twitch channels on air.
+func goLive(s *Server, channels ...string) {
+	for _, c := range channels {
+		(&hub{s: s, name: "tw", log: quietLog()}).Live(c, true)
+	}
+}
+
 func tw(channels ...string) (out []ChannelSpec) {
 	for _, c := range channels {
 		out = append(out, ChannelSpec{Network: "tw", Channel: c, Owner: "acct-" + c})
@@ -127,6 +134,7 @@ func TestAddAndRemoveWorldWhileRunning(t *testing.T) {
 	spec := slow("ann", tw("ann")...)
 	spec.Interval, spec.BaseTTL, spec.Owner = time.Second, time.Second, "acct-ann"
 	must(t, n.AddWorld(ctx, spec))
+	goLive(n.Server, "ann")
 	if n.tw.nudged() != "ann" {
 		t.Fatalf("nudged %q; want ann", n.tw.nudged())
 	}
@@ -380,6 +388,7 @@ func TestUnbindClearsItsPeople(t *testing.T) {
 	defer n.Close()
 	must(t, n.AddWorld(t.Context(), slow("w", tw("ann", "bob")...)))
 	h, g := n.hub("tw"), n.World("w").Game
+	goLive(n.Server, "ann", "bob")
 	defer n.World("w").activity.Attach(n.World("w").chatSink())()
 	ann, bob := h.Presence("ann"), h.Presence("bob")
 	for _, who := range []string{"onlyann", "both", "talker"} {
@@ -388,7 +397,6 @@ func TestUnbindClearsItsPeople(t *testing.T) {
 	ann.Present("", "onlyann", "id-onlyann", "ann")
 	ann.Present("", "both", "id-both", "ann")
 	bob.Present("", "both", "id-both", "bob")
-	h.Live("ann", true)
 	if !n.World("w").watch.isLive() {
 		t.Fatal("not live with ann on air")
 	}
@@ -399,9 +407,11 @@ func TestUnbindClearsItsPeople(t *testing.T) {
 			t.Errorf("%s online = %v; want %v", who, got, want)
 		}
 	}
+	h.Live("bob", false)
 	if n.World("w").watch.isLive() {
 		t.Error("still live on a channel that's gone")
 	}
+	h.Live("bob", true)
 	ann.Present("", "onlyann", "id-onlyann", "ann") // an adapter holding on to the old sink
 	if g.IsOnline("twitch|id-onlyann") {
 		t.Error("an unbound channel's sink still works")
@@ -432,6 +442,9 @@ func shared(t *testing.T, tweak func(*WorldSpec)) (*network, *World) {
 // What happens on one streamer's channel is never talked about on the other's.
 func TestSharedWorldKeepsStreamersApart(t *testing.T) {
 	n, w := shared(t, nil)
+	goLive(n.Server, "ann", "bob")
+	n.hub("tw").Deliver(line("ann", "annfan", "!rpg"))
+	n.hub("tw").Deliver(line("bob", "bobfan", "!rpg"))
 	quiet := n.tw.saidTo("bob")
 	h := n.hub("tw")
 	for range 10 {

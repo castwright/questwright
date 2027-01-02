@@ -197,6 +197,7 @@ func (h *hosted) saidIn(channel string, from int) (lines []string, next int) {
 // server restarts, exactly the other is back.
 func TestHostedNetworkEndToEnd(t *testing.T) {
 	f := newFakeTwitch(t)
+	f.live = []string{"100", "200"}
 	t.Setenv("QW_KEY", base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")))
 	t.Setenv("QW_ADMIN", "let-me-in")
 	t.Setenv("QW_TWITCH_SECRET", "csecret")

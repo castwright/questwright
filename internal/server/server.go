@@ -67,7 +67,12 @@ type World struct {
 // start runs the world's own goroutines until ctx ends or stop is called.
 func (w *World) start(ctx context.Context) {
 	ctx, w.stop = context.WithCancel(ctx)
-	w.running.Go(func() { tickLoop(ctx, w.Game.Interval(), w.Game.Tick) })
+	w.running.Go(func() {
+		tickLoop(ctx, w.Game.Interval(), func() {
+			w.recount() // whose stream a channel is can change without anyone saying
+			w.Game.Tick()
+		})
+	})
 	w.running.Go(func() { _ = w.live.Run(ctx) })
 	if w.activity != nil {
 		w.running.Go(func() { _ = w.activity.Run(ctx, w.chatSink()) })
@@ -254,9 +259,11 @@ func (s *Server) newWorld(wc WorldConfig, fixed bool, streamTokens map[string]st
 		w.activity.Shared, w.activity.Follow = shared, open
 		w.watch = newWatch(wc, s.platforms)
 		w.watch.channels, w.watch.shared = w.channels, open
-		if w.watch.strict.Load() || !fixed { // the others can turn strict on later
-			g.RequireTab(w.watch.needsChatters)
-		}
+		w.present.Counts = w.watch.counts
+		w.present.Met = g.Present // it has a hero for whoever plays elsewhere, and RequireTab keeps them offline
+		g.RequireTab(func(network, channel string) bool {
+			return w.watch.needsChatters(network) || !w.watch.counts(network, channel)
+		})
 	}
 	if open {
 		g.SetStreams(func(network, channel string) string {
@@ -340,7 +347,9 @@ func (w *World) deliver(msg chat.Message) {
 		return
 	}
 	w.sawLogin(msg)
-	if w.activity != nil {
+	// The chat they typed in last is the one they're in, as far as activity knows.
+	// Don't let an offline one take them out of a live one.
+	if w.activity != nil && (w.watch.counts(msg.Network, msg.Channel) || !w.present.Present(msg.Network, msg.Nick, msg.Account)) {
 		w.activity.Observe(msg)
 	}
 	w.Game.Handle(msg)

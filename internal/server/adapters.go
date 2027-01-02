@@ -106,6 +106,7 @@ func (h *hub) Live(channel string, live bool) {
 		}
 		if changed {
 			h.log.Info("stream status changed", "world", b.w.ID, "channel", channel, "live", live)
+			b.w.recount()
 			if live {
 				h.s.goingLive(slices.DeleteFunc(slices.Clone(b.w.channels()), func(c worldChannel) bool {
 					return c.key == b.key || c.stream() != b.stream()

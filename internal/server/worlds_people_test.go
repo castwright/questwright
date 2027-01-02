@@ -23,6 +23,7 @@ func TestUnbindLeavesPeopleElsewhere(t *testing.T) {
 			defer n.Close()
 			must(t, n.AddWorld(t.Context(), slow("w", tw("ann", "bob")...)))
 			w, h := n.World("w"), n.hub("tw")
+			goLive(n.Server, "ann", "bob")
 			defer w.activity.Attach(w.chatSink())()
 			h.Deliver(line("ann", "v", "!rpg"))
 			there(h)
@@ -109,6 +110,7 @@ func TestQuittingLeavesEveryChannel(t *testing.T) {
 // A raid needs one of the raided streamer's viewers. The boss is everyone's.
 func TestRaidNeedsItsOwnViewers(t *testing.T) {
 	n, w := shared(t, nil)
+	goLive(n.Server, "ann", "bob")
 	raid := game.StreamEvent{Kind: game.Raid, Network: "tw", Channel: "ann", Actor: "r", Count: 5}
 	w.Game.Absent("tw", "annfan", "id-annfan", presence.Timeout)
 	if w.Game.StreamEvent(raid) {

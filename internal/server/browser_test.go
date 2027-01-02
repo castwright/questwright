@@ -1924,6 +1924,7 @@ func browserSlowSnapshot(_ *testing.T, pw *playWorld, b *tab) {
     return new Response(body, { status: 200 });
   };
 })()`)
+	pw.live(true)
 	pw.aliceJoins()
 	b.load("")
 	b.sees("presence", "1 hero online")
@@ -2124,6 +2125,7 @@ func browserComesBack(_ *testing.T, pw *playWorld, b *tab) {
 	b.must(`window.kept = 'yes', ''`)
 	b.load("")
 	b.scenery()
+	pw.live(true)
 	pw.tw.Deliver(chat.Message{Channel: "somestreamer", Nick: "Bob", Account: "666", Text: "!rpg"})
 	b.sees("presence", "1 hero online")
 	b.must(`setTimeout(() => history.go(-2), 0), ''`) // past about:blank

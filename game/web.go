@@ -73,26 +73,29 @@ func (m *Manager) Enlist(key, network, name string) bool {
 	return true
 }
 
-// RequireTab makes chat on the networks fn picks stop putting heroes online:
+// RequireTab makes the chats fn picks stop putting heroes online:
 // they need PresentHero. Chat there still enrolls, commands and earns the
 // ruleset's chat bonus. Call it before the world starts. If fn's answer can
 // change after that, call DropChat when it does.
-func (m *Manager) RequireTab(fn func(network string) bool) { m.needsTab = fn }
+func (m *Manager) RequireTab(fn func(network, channel string) bool) { m.needsTab = fn }
 
-// DropChat takes everyone offline who's only here through chat on a network that
+// DropChat takes everyone offline who's only here through a chat that
 // RequireTab now picks. It costs them nothing.
 func (m *Manager) DropChat() {
 	if m.needsTab == nil {
 		return
 	}
-	need := map[string]bool{}
-	for _, p := range m.entries() {
-		need[p.network] = m.needsTab(p.network) // it may look things up, so not under m.mu
+	need := map[[2]string]bool{}
+	for _, p := range m.entries() { // it may look things up, so not under m.mu
+		at := [2]string{p.network, p.channel}
+		if _, asked := need[at]; !asked && !p.web {
+			need[at] = m.needsTab(p.network, p.channel)
+		}
 	}
 	var gone []string
 	m.mu.Lock()
 	for entry, p := range m.online {
-		if !p.web && need[p.network] {
+		if !p.web && need[[2]string{p.network, p.channel}] {
 			delete(m.online, entry)
 			gone = append(gone, p.key)
 		}
@@ -110,7 +113,7 @@ func (m *Manager) speaker(msg chat.Message) (player, bool) {
 	if p, ok := m.onlinePlayer(msg.Network, msg.Nick, msg.Account); ok {
 		return p, true
 	}
-	if m.needsTab == nil || !m.needsTab(msg.Network) {
+	if m.needsTab == nil || !m.needsTab(msg.Network, msg.Channel) {
 		return player{}, false
 	}
 	key := m.resolve(msg.Network, msg.Account, msg.Nick)

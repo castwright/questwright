@@ -185,7 +185,7 @@ var homePage = page("home", `studio`, `{{define "join"}}<form method="post" acti
 {{range .Worlds}}<h2>Your world: {{.ID}}</h2>
 <p><a href="/w/{{.ID}}/">Open its play page</a></p>
 <form method="post" action="/studio/world"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="world" value="{{.ID}}">
-<label><input type="checkbox" name="always_live" value="1"{{if .AlwaysLive}} checked{{end}}> <strong>Always live.</strong> Viewers with the game open gain levels even when you're not streaming.</label>
+<label><input type="checkbox" name="always_live" value="1"{{if .AlwaysLive}} checked{{end}}> <strong>Always live.</strong> Viewers in your chat or with the game open gain levels even when you're not streaming.</label>
 <label><input type="checkbox" name="strict" value="1"{{if .Strict}} checked{{end}}> <strong>Strict.</strong> Twitch viewers need the game open and a spot in your chat.{{if not .Twitch}} It does nothing until there's a Twitch channel here.{{end}}</label>
 <button>Save</button></form>
 <details><summary>Remove this world</summary>

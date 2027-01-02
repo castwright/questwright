@@ -98,6 +98,16 @@ func (s leavingSink) Absent(network, nick, account string, reason presence.Absen
 	s.Sink.Absent(network, nick, account, reason)
 }
 
+// recount goes by which streams are live now: being in the chat of one that isn't
+// keeps nobody online, and whoever's in the chat of one that is, is.
+func (w *World) recount() {
+	if w.watch == nil {
+		return
+	}
+	w.present.Recheck()
+	w.Game.DropChat()
+}
+
 // leaveChannel forgets whatever w knew from b, which is no longer bound.
 // Whoever was only here through it goes offline. Anyone another of its channels
 // still has, in chat or on its list, stays.
@@ -230,6 +240,19 @@ func (w *watch) liveStreams() map[string]bool {
 		}
 	}
 	return out
+}
+
+// counts reports whether being in a channel's chat is watching: its streamer has to
+// be live, on that channel or another of theirs. Where there's no stream to wait for,
+// it always is.
+func (w *watch) counts(network, channel string) bool {
+	if !w.waits() {
+		return true
+	}
+	key := bindingKey(network, channel)
+	cs := w.channels()
+	i := slices.IndexFunc(cs, func(c worldChannel) bool { return bindingKey(c.network, c.channel) == key })
+	return i >= 0 && w.liveStreams()[cs[i].stream()]
 }
 
 // needsChatters reports whether network's chat presence is only half of what
